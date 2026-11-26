@@ -13,7 +13,9 @@ readonly orca_source_tree=14e2e8cd7fec8600577ff4374a44a872a3ec0a66
 readonly orca_source_repository=https://github.com/AdamCoulterOz/OrcaSlicer.git
 readonly limit_bytes=$((500 * 1024 * 1024))
 readonly out="$GITHUB_WORKSPACE/orca-artifact"
-readonly temp_dir="$(mktemp -d)"
+temp_dir="$(mktemp -d)"
+readonly temp_dir
+readonly checksum_file="$temp_dir/SHA256SUMS"
 trap 'rm -rf "$temp_dir"' EXIT
 printf 'Disk before reclaim:\n'
 df -h / "$GITHUB_WORKSPACE"
@@ -59,7 +61,8 @@ printf '%s\n' "$orca_source_tree" > "$temp_dir/payload/ORCA_SOURCE_TREE"
 printf '%s\n' "${GITHUB_SHA:?}" > "$temp_dir/payload/BUILD_REPOSITORY_COMMIT"
 (
   cd "$temp_dir/payload"
-  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > "$checksum_file"
+  mv "$checksum_file" SHA256SUMS
   sha256sum -c SHA256SUMS
   tar -czf "$out/orca-dev-linux-amd64.tar.gz" .
 )
