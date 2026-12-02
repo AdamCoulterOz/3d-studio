@@ -88,3 +88,28 @@ launcher/adapter is an external private prerequisite, and authenticated client
 invocation plus a real user-client attachment handoff remain unverified. Source
 and Compose validation do not prove OAuth, printer readiness, successful
 slicing, dispatch or a physical print.
+
+## Model search service
+
+[model-search.compose.yaml](model-search.compose.yaml) runs the model search
+MCP and web page ([product source](https://github.com/AdamCoulterOz/model-search-mcp)).
+It searches Printables, MakerWorld and Thingiverse.
+
+- The MCP listens on host loopback `8190` at `/3d-printing/models`. It is
+  public only through the gateway, as a third resource with scope
+  `models_access`. Turn that on with
+  [auth/auth.models.compose.yaml](auth/auth.models.compose.yaml).
+- The web page listens on `MODEL_SEARCH_WEB_BIND:8191`. Bind it to the LAN or
+  tailnet address, never a public one. It is locked by its own passphrase.
+- The secrets directory (`0700`, owner 1000) holds `vault-key`
+  (`openssl rand -hex 32`), `mcp-bearer` (the same value as the gateway's
+  `models-backend-bearer`) and `web-passphrase`. Optionally it also holds
+  the Thingiverse app's `thingiverse-client-id` and `thingiverse-client-secret`.
+  Every file must be mode `0600`.
+- The state directory holds `sessions.enc`, the MakerWorld and Thingiverse
+  sign-ins encrypted with `vault-key`. Back up both together, or neither.
+- The gateway's Entra app registration must expose a `models_access` scope
+  alongside `mcp_access` and `slicer_access`. Otherwise sign-in fails for the
+  new resource.
+- Build the image from the product repository with
+  `docker build -t local/model-search-mcp:<version> .`.

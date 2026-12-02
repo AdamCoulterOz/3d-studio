@@ -94,3 +94,15 @@ docker compose --env-file zimaos/auth/.env.example -f zimaos/auth/auth.compose.y
 
 This source has not performed a live login, proxy stream, printer action,
 slicer action, deployment, or cutover.
+
+## Optional model search resource
+
+`dual_runtime.py` can serve a third resource, `/3d-printing/models` (scope
+`models_access`), for the model search MCP on fixed loopback port `8190`. It
+is off unless `MODELS_BACKEND_URL` is set. Enable it with
+`auth.models.compose.yaml` on top of `auth.compose.yaml`. That overlay mounts
+its own state directory and its own JWT key, Fernet storage key and backend
+bearer. The gateway refuses to start if any of them match the printer or
+slicer ones. The Entra app registration must expose the `models_access`
+scope. `test_models_route.py` covers the routing, auth requirement and backend
+pinning.
