@@ -130,6 +130,9 @@ test("web page is locked until the passphrase is given", async () => {
     assert.equal(status.status, 200);
     const forged = await fetch(`${base}/api/status`, { headers: { cookie: "ms_session=99999999999999.AAAA" } });
     assert.equal(forged.status, 401);
+    const viaProxy = await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search", "x-forwarded-proto": "https" }, body: JSON.stringify({ passphrase: "correct horse battery" }) });
+    assert.match(viaProxy.headers.get("set-cookie"), /; Secure/);
+    assert.doesNotMatch(cookie, /; Secure/);
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);

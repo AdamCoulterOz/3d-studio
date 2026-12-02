@@ -26,6 +26,7 @@ export interface WebOptions {
   cookieKey: Buffer;
   /** Public address of the page, e.g. http://zimaos:8191 — used for the Thingiverse callback. */
   publicUrl?: string;
+  /** Always mark cookies Secure. Otherwise they are Secure only on requests a proxy says came in over HTTPS. */
   secureCookie: boolean;
 }
 
@@ -72,10 +73,16 @@ function safeEqual(a: string, b: string) {
 export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiverse, opts: WebOptions) {
   const failures = new Map<string, { count: number; until: number }>();
 
-  function sessionCookie(): string {
+  // Behind Caddy the page is HTTPS; on the LAN it is plain HTTP, where a
+  // Secure cookie would be dropped. Follow the scheme the request came in on.
+  function secure(req: IncomingMessage) {
+    return opts.secureCookie || req.headers["x-forwarded-proto"] === "https";
+  }
+
+  function sessionCookie(req: IncomingMessage): string {
     const expires = Date.now() + SESSION_DAYS * 86400_000;
     const value = `${expires}.${sign(opts.cookieKey, `ui:${expires}`)}`;
-    return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${opts.secureCookie ? "; Secure" : ""}`;
+    return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure(req) ? "; Secure" : ""}`;
   }
 
   function signedIn(req: IncomingMessage): boolean {
@@ -88,7 +95,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
   }
 
   function callbackUrl(req: IncomingMessage) {
-    const base = opts.publicUrl ?? `http://${req.headers.host}`;
+    const base = opts.publicUrl ?? `${req.headers["x-forwarded-proto"] === "https" ? "https" : "http"}://${req.headers.host}`;
     return `${base.replace(/\/$/, "")}/auth/thingiverse/callback`;
   }
 
@@ -127,7 +134,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         const body = await readJson(req);
         if (!opts.passphrase || safeEqual(String(body.passphrase ?? ""), opts.passphrase)) {
           failures.delete(who);
-          return send(res, 200, { ok: true }, { "set-cookie": sessionCookie() });
+          return send(res, 200, { ok: true }, { "set-cookie": sessionCookie(req) });
         }
         const count = (f?.count ?? 0) + 1;
         failures.set(who, { count, until: count >= 5 ? Date.now() + 60_000 : 0 });
@@ -238,7 +245,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         res.writeHead(302, {
           location: tv.authorizeUrl(callbackUrl(req), state),
           // Lax so the cookie comes back on Thingiverse's top-level redirect.
-          "set-cookie": `ms_tv_state=${state}.${sign(opts.cookieKey, `tv:${state}`)}; Path=/auth/thingiverse; HttpOnly; SameSite=Lax; Max-Age=600${opts.secureCookie ? "; Secure" : ""}`,
+          "set-cookie": `ms_tv_state=${state}.${sign(opts.cookieKey, `tv:${state}`)}; Path=/auth/thingiverse; HttpOnly; SameSite=Lax; Max-Age=600${secure(req) ? "; Secure" : ""}`,
           ...security,
         });
         return res.end();

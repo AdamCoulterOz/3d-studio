@@ -122,7 +122,7 @@ if (env.MCP_TRANSPORT === "stdio") {
       passphrase,
       cookieKey: createHash("sha256").update(key).update("web-cookie").digest(),
       publicUrl: webUrl,
-      secureCookie: (webUrl ?? "").startsWith("https:"),
+      secureCookie: env.WEB_SECURE_COOKIE === "1",
     });
     createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
   }
