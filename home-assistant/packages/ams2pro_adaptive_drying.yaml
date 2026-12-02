@@ -1,0 +1,744 @@
+# Experimental AMS 2 Pro maintenance. Bind placeholders and commission before enabling.
+input_boolean:
+  ams_adaptive_enabled:
+    name: AMS adaptive drying enabled
+  ams_adaptive_observation_pending:
+    name: AMS snapshot refresh pending
+  ams_adaptive_cooling_required:
+    name: AMS post-cycle cooling assessment required
+
+input_button:
+  ams_adaptive_rearm:
+    name: Rearm AMS adaptive drying after review
+
+input_number:
+  ams_adaptive_start_humidity:
+    name: AMS start humidity
+    min: 25
+    max: 80
+    step: 1
+    unit_of_measurement: '%'
+    initial: 35
+  ams_adaptive_reset_humidity:
+    name: AMS reset humidity
+    min: 10
+    max: 50
+    step: 1
+    unit_of_measurement: '%'
+    initial: 25
+
+input_select:
+  ams_adaptive_phase:
+    name: AMS adaptive drying phase
+    options: [idle, waiting_materials, waiting_unsupported, waiting_native_blocker, starting, running, manual, cooling, suspended]
+
+input_text:
+  ams_adaptive_cohort:
+    name: AMS detected cohort hash
+    max: 80
+  ams_adaptive_plan:
+    name: AMS automatically selected drying plan
+    max: 255
+  ams_adaptive_cycle_hours:
+    name: AMS selected cycle duration
+    max: 20
+  ams_adaptive_reason:
+    name: AMS adaptive drying reason
+    max: 255
+  ams_adaptive_humid_since:
+    name: AMS humid observation start
+    max: 20
+  ams_adaptive_cool_since:
+    name: AMS cool observation start
+    max: 20
+  ams_adaptive_last_drying:
+    name: AMS last drying observation
+    max: 20
+  ams_adaptive_started:
+    name: AMS automatic drying start
+    max: 20
+  ams_adaptive_last_observation:
+    name: AMS previous valid observation
+    max: 20
+
+script:
+  ams_adaptive_suspend:
+    alias: Suspend AMS adaptive drying
+    mode: queued
+    fields:
+      reason:
+        required: true
+        selector:
+          text:
+    sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ams_adaptive_enabled
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_reason
+        data:
+          value: "{{ reason }}"
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.ams_adaptive_phase
+        data:
+          option: suspended
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: ams_adaptive_drying_pending
+      - action: persistent_notification.create
+        data:
+          notification_id: ams_adaptive_drying_attention
+          title: AMS adaptive drying needs attention
+          message: "{{ reason }} No automatic stop command was sent."
+
+  ams_adaptive_wait:
+    alias: Wait for AMS adaptive drying prerequisites
+    mode: queued
+    fields:
+      phase:
+        required: true
+      reason:
+        required: true
+    sequence:
+      - variables:
+          previous: "{{ states('input_select.ams_adaptive_phase') }}"
+      - action: input_text.set_value
+        target:
+          entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since, input_text.ams_adaptive_last_observation]
+        data:
+          value: '0'
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_reason
+        data:
+          value: "{{ reason }}"
+      - if: "{{ phase != 'waiting_native_blocker' }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_plan
+            data:
+              value: Waiting for a complete supported RFID material set.
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.ams_adaptive_phase
+        data:
+          option: "{{ phase }}"
+      - if: "{{ previous != phase }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: ams_adaptive_drying_waiting
+              title: AMS adaptive drying waiting
+              message: "{{ reason }} No heat command was sent."
+
+automation:
+  - id: ams2pro_adaptive_drying_maintenance
+    alias: AMS 2 Pro adaptive drying maintenance
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: homeassistant
+        event: start
+        id: startup
+      - trigger: time_pattern
+        minutes: '/5'
+        id: poll
+      - trigger: state
+        entity_id: input_button.ams_adaptive_rearm
+        id: rearm
+    actions:
+      # Re-establish a conservative 24 h cooldown after HA restarts. Never
+      # infer whether an interrupted cycle completed while HA was offline.
+      - if: "{{ trigger.id == 'startup' }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_last_drying
+            data:
+              value: "{{ now().timestamp() | int | string }}"
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since, input_text.ams_adaptive_last_observation]
+            data:
+              value: '0'
+          - if: "{{ states('input_select.ams_adaptive_phase') in ['starting', 'running', 'manual', 'cooling'] or is_state('input_boolean.ams_adaptive_observation_pending', 'on') or is_state('input_boolean.ams_adaptive_cooling_required', 'on') }}"
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: Home Assistant restarted during or after an unresolved drying cycle; inspect the AMS before rearming.
+          - stop: Startup is never a heating decision.
+      - condition: template
+        value_template: >-
+          {{ (trigger.id == 'rearm' and is_state('input_boolean.ams_adaptive_enabled', 'off'))
+             or (trigger.id != 'rearm' and is_state('input_boolean.ams_adaptive_enabled', 'on')
+                 and not is_state('input_select.ams_adaptive_phase', 'suspended')) }}
+      - if: "{{ trigger.id == 'rearm' }}"
+        then:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.ams_adaptive_observation_pending
+      - if: "{{ is_state('input_boolean.ams_adaptive_observation_pending', 'on') }}"
+        then:
+          - if: "{{ states('input_select.ams_adaptive_phase') in ['starting', 'running', 'manual', 'cooling'] }}"
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: Refresh was interrupted during an unresolved cycle; inspect the AMS before rearming.
+            else:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.ams_adaptive_observation_pending
+              - action: script.ams_adaptive_wait
+                data:
+                  phase: waiting_materials
+                  reason: Waiting for a fresh AMS observation after a failed refresh.
+          - stop: Previous refresh failed or was interrupted.
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.ams_adaptive_observation_pending
+      - variables:
+          requested_at: "{{ now().timestamp() }}"
+      - action: button.press
+        target:
+          entity_id: button.office_x2d_printer_force_refresh
+      - wait_template: >-
+          {{ as_timestamp(states('sensor.office_x2d_ams_1_drying_telemetry'), 0) > requested_at | float(0) }}
+        timeout: '00:00:20'
+        continue_on_timeout: true
+      - if: "{{ not wait.completed }}"
+        then:
+          - if: "{{ states('input_select.ams_adaptive_phase') in ['starting', 'running', 'manual', 'cooling'] }}"
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: Fresh telemetry was lost during an unresolved cycle; inspect the AMS before rearming.
+            else:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.ams_adaptive_observation_pending
+              - action: script.ams_adaptive_wait
+                data:
+                  phase: waiting_materials
+                  reason: Waiting for a newer complete AMS observation.
+          - stop: Fresh snapshot required.
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ams_adaptive_observation_pending
+      - variables:
+          catalog: {"GFA00":{"status":"resolved","type":"PLA","brand":"PLA Basic","name":"Bambu PLA Basic","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA01":{"status":"resolved","type":"PLA","brand":"PLA Matte","name":"Bambu PLA Matte","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA02":{"status":"resolved","type":"PLA","brand":"PLA Metal","name":"Bambu PLA Metal","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA05":{"status":"resolved","type":"PLA","brand":"PLA Silk","name":"Bambu PLA Silk","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA06":{"status":"resolved","type":"PLA","brand":"PLA Silk+","name":"Bambu PLA Silk+","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA07":{"status":"resolved","type":"PLA","brand":"PLA Marble","name":"Bambu PLA Marble","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA08":{"status":"resolved","type":"PLA","brand":"PLA Sparkle","name":"Bambu PLA Sparkle","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA09":{"status":"resolved","type":"PLA","brand":"PLA Tough","name":"Bambu PLA Tough","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA10":{"status":"resolved","type":"PLA","brand":"PLA Tough+","name":"Bambu PLA Tough+","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA11":{"status":"resolved","type":"PLA-AERO","brand":"PLA Aero","name":"Bambu PLA Aero","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA12":{"status":"resolved","type":"PLA","brand":"PLA Glow","name":"Bambu PLA Glow","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA13":{"status":"resolved","type":"PLA","brand":"PLA Dynamic","name":"Bambu PLA Dynamic","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA15":{"status":"resolved","type":"PLA","brand":"PLA Galaxy","name":"Bambu PLA Galaxy","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA16":{"status":"resolved","type":"PLA","brand":"PLA Wood","name":"Bambu PLA Wood","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA17":{"status":"resolved","type":"PLA","brand":"PLA Translucent","name":"Bambu PLA Translucent","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA18":{"status":"resolved","type":"PLA","brand":"PLA Lite","name":"Bambu PLA Lite","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA19":{"status":"resolved","type":"PLA","brand":"PLA Pure","name":"Bambu PLA Pure","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA20":{"status":"resolved","type":"PLA","brand":"PLA Palette","name":"Bambu PLA Palette","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFA50":{"status":"resolved","type":"PLA-CF","brand":"PLA-CF","name":"Bambu PLA-CF","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFB00":{"status":"resolved","type":"ABS","brand":"ABS","name":"Bambu ABS","temp":65.0,"duration":12.0,"distortion":90.0,"limits":["1","2","3"]},"GFB01":{"status":"resolved","type":"ASA","brand":"ASA","name":"Bambu ASA","temp":65.0,"duration":12.0,"distortion":100.0,"limits":["1","2","3"]},"GFB02":{"status":"resolved","type":"ASA-AERO","brand":"ASA-Aero","name":"Bambu ASA-Aero","temp":65.0,"duration":12.0,"distortion":100.0,"limits":["1","2","3"]},"GFB50":{"status":"resolved","type":"ABS-GF","brand":"ABS-GF","name":"Bambu ABS-GF","temp":65.0,"duration":12.0,"distortion":90.0,"limits":["1","2","3"]},"GFB51":{"status":"resolved","type":"ASA-CF","brand":"ASA-CF","name":"Bambu ASA-CF","temp":65.0,"duration":12.0,"distortion":100.0,"limits":["1","2","3"]},"GFC00":{"status":"resolved","type":"PC","brand":"PC","name":"Bambu PC","temp":65.0,"duration":12.0,"distortion":105.0,"limits":["1","2","3"]},"GFC01":{"status":"resolved","type":"PC","brand":"PC FR","name":"Bambu PC FR","temp":65.0,"duration":12.0,"distortion":105.0,"limits":["1","2","3"]},"GFG00":{"status":"resolved","type":"PETG","brand":"PETG Basic","name":"Bambu PETG Basic","temp":65.0,"duration":12.0,"distortion":75.0,"limits":["1","0","2","3"]},"GFG01":{"status":"resolved","type":"PETG","brand":"PETG Translucent","name":"Bambu PETG Translucent","temp":65.0,"duration":12.0,"distortion":75.0,"limits":["1","0","2","3"]},"GFG02":{"status":"resolved","type":"PETG","brand":"PETG HF","name":"Bambu PETG HF","temp":65.0,"duration":12.0,"distortion":75.0,"limits":["1","0","2","3"]},"GFG03":{"status":"resolved","type":"PETG","brand":"PETG Matte","name":"Bambu PETG Matte","temp":65.0,"duration":12.0,"distortion":75.0,"limits":["1","0","2","3"]},"GFG50":{"status":"resolved","type":"PETG-CF","brand":"PETG-CF","name":"Bambu PETG-CF","temp":65.0,"duration":12.0,"distortion":75.0,"limits":["1","0","2","3"]},"GFN03":{"status":"resolved","type":"PA-CF","brand":"PA-CF","name":"Bambu PA-CF","temp":65.0,"duration":12.0,"distortion":165.0,"limits":["1","2","3"]},"GFN04":{"status":"resolved","type":"PA-CF","brand":"PAHT-CF","name":"Bambu PAHT-CF","temp":65.0,"duration":12.0,"distortion":165.0,"limits":["1","2","3"]},"GFN05":{"status":"resolved","type":"PA6-CF","brand":"PA6-CF","name":"Bambu PA6-CF","temp":65.0,"duration":12.0,"distortion":165.0,"limits":["1","2","3"]},"GFN06":{"status":"resolved","type":"PPA-CF","brand":"PPA-CF","name":"Bambu PPA-CF","temp":65.0,"duration":12.0,"distortion":165.0,"limits":["-1"]},"GFN08":{"status":"resolved","type":"PA-GF","brand":"PA6-GF","name":"Bambu PA6-GF","temp":65.0,"duration":12.0,"distortion":165.0,"limits":["1","2","3"]},"GFS00":{"status":"resolved","type":"PLA","brand":"Support W","name":"Bambu Support W","temp":45.0,"duration":12.0,"distortion":45.0,"limits":["1","0","2","3"]},"GFS01":{"status":"resolved","type":"PA","brand":"Support G","name":"Bambu Support G","temp":65.0,"duration":12.0,"distortion":90.0,"limits":["1","2","3"]},"GFS02":{"status":"resolved","type":"PLA","brand":"Support For PLA","name":"Bambu Support For PLA","temp":60.0,"duration":12.0,"distortion":50.0,"limits":["1","0","2","3"]},"GFS03":{"status":"resolved","type":"PA","brand":"Support For PA/PET","name":"Bambu Support For PA/PET","temp":65.0,"duration":12.0,"distortion":90.0,"limits":["1","2","3"]},"GFS04":{"status":"resolved","type":"PVA","brand":"PVA","name":"Bambu PVA","temp":65.0,"duration":12.0,"distortion":75.0,"limits":["1","2","3"]},"GFS05":{"status":"resolved","type":"PLA","brand":"Support For PLA/PETG","name":"Bambu Support For PLA/PETG","temp":60.0,"duration":12.0,"distortion":50.0,"limits":["1","0","2","3"]},"GFS06":{"status":"resolved","type":"ABS","brand":"Support for ABS","name":"Bambu Support for ABS","temp":65.0,"duration":12.0,"distortion":90.0,"limits":["1","2","3"]},"GFT01":{"status":"resolved","type":"PET-CF","brand":"PET-CF","name":"Bambu PET-CF","temp":65.0,"duration":12.0,"distortion":165.0,"limits":["1","2","3"]},"GFU00":{"status":"resolved","type":"TPU","brand":"TPU 95A HF","name":"Bambu TPU 95A HF","temp":65.0,"duration":12.0,"distortion":45.0,"limits":["1","2","3"]},"GFU01":{"status":"resolved","type":"TPU","brand":"TPU 95A","name":"Bambu TPU 95A","temp":65.0,"duration":12.0,"distortion":45.0,"limits":["1","2","3"]},"GFU02":{"status":"resolved","type":"TPU-AMS","brand":"TPU for AMS","name":"Bambu TPU for AMS","temp":65.0,"duration":12.0,"distortion":45.0,"limits":["1","2","3"]},"GFU03":{"status":"resolved","type":"TPU","brand":"TPU 90A","name":"Bambu TPU 90A","temp":65.0,"duration":12.0,"distortion":45.0,"limits":["1","2","3"]},"GFU04":{"status":"resolved","type":"TPU","brand":"TPU 85A","name":"Bambu TPU 85A","temp":65.0,"duration":12.0,"distortion":45.0,"limits":["1","2","3"]}}
+      - variables:
+          snapshot_valid: &snapshot_valid_template >-
+            {% set entity = 'sensor.office_x2d_ams_1_drying_telemetry' %}
+            {% set ts = as_timestamp(states(entity), 0) %}
+            {% set age = now().timestamp() - ts %}
+            {% set humidity = state_attr(entity, 'humidity') %}
+            {% set temperature = state_attr(entity, 'temperature') %}
+            {% set remaining = state_attr(entity, 'remaining_drying_minutes') %}
+            {% set printer = state_attr(entity, 'printer_state') %}
+            {% set ams = state_attr(entity, 'ams_status') %}
+            {% set active = state_attr(entity, 'active_tray') %}
+            {{ 0 <= age <= 90 and ts > requested_at | float(0)
+               and humidity is number and humidity is not boolean and 0 <= humidity <= 100
+               and temperature is number and temperature is not boolean and -20 <= temperature <= 100
+               and remaining is number and remaining is not boolean and 0 <= remaining <= 1440
+               and printer is string and printer == printer | lower and printer | length > 0
+               and ams is integer and ams is not boolean and 0 <= ams <= 4294967295
+               and active is integer and active is not boolean and 0 <= active <= 65535 }}
+          humidity: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'humidity') }}"
+          temperature: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'temperature') }}"
+          remaining: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'remaining_drying_minutes') }}"
+          printer: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'printer_state') }}"
+          ams: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'ams_status') }}"
+          active: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'active_tray') }}"
+          phase: "{{ states('input_select.ams_adaptive_phase') }}"
+          now_epoch: "{{ now().timestamp() }}"
+          plan: &plan_template >-
+            {% set trays = state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'trays') %}
+            {% set complete = state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'material_detection_complete') %}
+            {% set ns = namespace(valid=true, unsupported=false, parts=[], ids=[], names=[], temperatures=[], durations=[], distortions=[]) %}
+            {% if complete is not true or trays is not list or trays | length != 4 %}
+              {% set ns.valid = false %}
+            {% else %}
+              {% for t in trays %}
+                {% if t is not mapping or t.get('id') != loop.index0 or t.get('id') is boolean or t.get('type') is not string or t.get('sub_brand') is not string %}
+                  {% set ns.valid = false %}
+                {% elif t.get('type') == '' and t.get('sub_brand') == '' and t.get('filament_id') is none and t.get('identity_hash') is none %}
+                  {% set ns.parts = ns.parts + [loop.index0 ~ ':empty'] %}
+                {% else %}
+                  {% set fid = t.get('filament_id') %}
+                  {% set identity = t.get('identity_hash') %}
+                  {% set profile = catalog.get(fid) if fid is string else none %}
+                  {% if t.get('rfid_read_complete') is not true or t.get('reported_bambu') is not true or identity is not string or not (identity | regex_match('^[0-9a-f]{64}$')) or identity == '0' * 64 or identity in ns.ids or profile is none %}
+                    {% set ns.valid = false %}
+                  {% elif profile.get('status') != 'resolved' or profile.get('type') != t.get('type') or profile.get('brand') != t.get('sub_brand') %}
+                    {% set ns.valid = false %}
+                  {% elif profile.get('limits') is not list or '0' not in profile.get('limits') %}
+                    {% set ns.unsupported = true %}
+                  {% elif profile.get('temp') is not number or profile.get('duration') is not number or profile.get('distortion') is not number or profile.get('temp') is boolean or profile.get('duration') is boolean or profile.get('distortion') is boolean or profile.get('temp') != (profile.get('temp') | int) or profile.get('duration') != (profile.get('duration') | int) or not 1 <= profile.get('duration') <= 24 %}
+                    {% set ns.unsupported = true %}
+                  {% else %}
+                    {% set ns.parts = ns.parts + [loop.index0 ~ ':' ~ fid ~ ':' ~ identity] %}
+                    {% set ns.ids = ns.ids + [identity] %}
+                    {% set ns.names = ns.names + [profile.get('name')] %}
+                    {% set ns.temperatures = ns.temperatures + [profile.get('temp')] %}
+                    {% set ns.durations = ns.durations + [profile.get('duration')] %}
+                    {% set ns.distortions = ns.distortions + [profile.get('distortion')] %}
+                  {% endif %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+            {% if ns.temperatures | length == 0 %}{% set ns.valid = false %}{% endif %}
+            {% set selected = (ns.temperatures | min) if ns.temperatures else 0 %}
+            {% set choice = namespace(duration=0) %}
+            {% for t in ns.temperatures %}{% if t == selected and ns.durations[loop.index0] > choice.duration %}{% set choice.duration = ns.durations[loop.index0] %}{% endif %}{% endfor %}
+            {% if ns.temperatures and (selected < 45 or selected > 65 or (ns.distortions and selected > (ns.distortions | min))) %}{% set ns.unsupported = true %}{% endif %}
+            {{ {'status': 'waiting_unsupported' if ns.unsupported else 'waiting_materials' if not ns.valid else 'ready',
+                'cohort': (ns.parts | join('|') | sha256), 'temperature': selected | int,
+                'duration': choice.duration | int, 'names': ns.names,
+                'limited': (ns.temperatures | max > selected) if ns.temperatures else false} }}
+      - if: "{{ not snapshot_valid }}"
+        then:
+          - if: "{{ phase in ['starting', 'running', 'manual', 'cooling'] }}"
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: A cycle has an invalid or stale AMS observation; inspect the AMS.
+            else:
+              - action: script.ams_adaptive_wait
+                data:
+                  phase: waiting_materials
+                  reason: Waiting for a valid fresh AMS observation.
+          - stop: Snapshot invalid.
+      # Display the currently resolved recommendation before native-cycle or
+      # cohort-change exits. This does not describe settings of a manual cycle.
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_plan
+        data:
+          value: >-
+            {% if plan.status == 'ready' %}
+              {{ ('Recommended: ' ~ plan.names | join(', ') ~ ': ' ~ plan.temperature ~ ' °C / ' ~ plan.duration ~ ' h' ~
+                  ('; higher-temperature materials may dry incompletely' if plan.limited else ''))[:255] }}
+            {% elif plan.status == 'waiting_unsupported' %}
+              No supported automatic recommendation for the loaded filaments.
+            {% else %}
+              Waiting for a complete supported RFID material set.
+            {% endif %}
+      - if: "{{ trigger.id == 'rearm' }}"
+        then:
+          - if: >-
+              {{ plan.status != 'ready' or remaining | float(-1) != 0 or printer not in ['idle', 'finish'] or
+                 ams | int(-1) != 0 or active | int(-1) != 255 }}
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: Rearm refused because the fresh snapshot shows active drying or a busy printer or AMS.
+              - stop: Cannot rearm while busy.
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since, input_text.ams_adaptive_last_observation]
+            data:
+              value: '0'
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_reason
+            data:
+              value: Rearmed after a fresh idle snapshot; enable maintenance when ready.
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.ams_adaptive_phase
+            data:
+              option: idle
+          - stop: Rearm does not enable or start drying.
+      # A new or incomplete cohort never inherits old humidity/cooling evidence.
+      - if: "{{ plan.status == 'ready' and plan.cohort != states('input_text.ams_adaptive_cohort') }}"
+        then:
+          - if: "{{ phase in ['starting', 'running', 'manual'] }}"
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: Loaded RFID cohort changed during an unresolved cycle; inspect the AMS before rearming.
+              - stop: No automatic stop is sent.
+          # A truly new known cohort supersedes the old cohort's post-cycle
+          # assessment; the independently tracked 24-hour cooldown remains.
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.ams_adaptive_cooling_required
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_cohort
+            data:
+              value: "{{ plan.cohort }}"
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since, input_text.ams_adaptive_last_observation]
+            data:
+              value: '0'
+          - if: "{{ phase == 'cooling' }}"
+            then:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.ams_adaptive_phase
+                data:
+                  option: idle
+          - stop: New cohort must establish new observations.
+      - if: "{{ plan.status != 'ready' and phase in ['starting', 'running', 'manual'] }}"
+        then:
+          - action: script.ams_adaptive_suspend
+            data:
+              reason: RFID materials became unknown or unsupported during an unresolved cycle; inspect the AMS.
+          - stop: No automatic stop is sent.
+      # An observation gap breaks sustained-condition evidence.
+      - if: >-
+          {{ states('input_text.ams_adaptive_last_observation') | float(0) <= 0 or
+             now_epoch | float(0) - states('input_text.ams_adaptive_last_observation') | float(0) > 390 or
+             now_epoch | float(0) < states('input_text.ams_adaptive_last_observation') | float(0) }}
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since]
+            data:
+              value: '0'
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_last_observation
+        data:
+          value: "{{ now_epoch | int | string }}"
+      - if: "{{ states('input_number.ams_adaptive_reset_humidity') | float(0) >= states('input_number.ams_adaptive_start_humidity') | float(0) }}"
+        then:
+          - action: script.ams_adaptive_suspend
+            data:
+              reason: Reset humidity must be lower than the start humidity.
+          - stop: Invalid thresholds.
+      - if: "{{ phase == 'starting' }}"
+        then:
+          - action: script.ams_adaptive_suspend
+            data:
+              reason: The previous start attempt has an ambiguous outcome; inspect the AMS before rearming.
+          - stop: Never retry an ambiguous start.
+      # Native or manually initiated drying always takes precedence.
+      - if: "{{ remaining | float(0) > 0 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_reason
+            data:
+              value: Drying in progress; automatic starts are paused.
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_last_drying
+            data:
+              value: "{{ now_epoch | int | string }}"
+          - if: "{{ phase in ['idle', 'manual', 'waiting_materials', 'waiting_unsupported', 'waiting_native_blocker'] }}"
+            then:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.ams_adaptive_phase
+                data:
+                  option: manual
+          - if: >-
+              {{ phase in ['running', 'starting'] and
+                 now_epoch | float(0) - states('input_text.ams_adaptive_started') | float(0) > ((states('input_text.ams_adaptive_cycle_hours') | float(0) * 3600) + 1800) }}
+            then:
+              - action: script.ams_adaptive_suspend
+                data:
+                  reason: Drying remains active beyond the selected duration plus 30 minutes; inspect the AMS and any manual replacement cycle.
+          - stop: A native drying cycle is active; never stop it automatically.
+      - if: "{{ phase == 'manual' }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_reason
+            data:
+              value: Manual or native drying ended; the 24-hour cooldown has started.
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_last_drying
+            data:
+              value: "{{ now_epoch | int | string }}"
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since]
+            data:
+              value: '0'
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.ams_adaptive_phase
+            data:
+              option: idle
+          - stop: Manual drying ended; cooldown begins.
+      - if: "{{ phase == 'running' }}"
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.ams_adaptive_cooling_required
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_last_drying
+            data:
+              value: "{{ now_epoch | int | string }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_cool_since
+            data:
+              value: '0'
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.ams_adaptive_phase
+            data:
+              option: cooling
+          - stop: Wait for cooled observations before reassessment.
+      - if: "{{ plan.status != 'ready' }}"
+        then:
+          - action: script.ams_adaptive_wait
+            data:
+              phase: "{{ plan.status }}"
+              reason: >-
+                {{ 'Vendor does not list AMS 2 Pro for full drying, or the selected recipe exceeds a material safety bound.'
+                   if plan.status == 'waiting_unsupported' else 'Waiting for a complete, known official RFID material set.' }}
+          - stop: Materials not ready for unattended drying.
+      - if: "{{ state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'drying_refusal_reasons') != [] }}"
+        then:
+          - action: script.ams_adaptive_wait
+            data:
+              phase: waiting_native_blocker
+              reason: Waiting for the printer to report no native drying blockers.
+          - stop: Native blocker or missing blocker status.
+      - if: "{{ phase in ['waiting_materials', 'waiting_unsupported', 'waiting_native_blocker'] }}"
+        then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.ams_adaptive_phase
+            data:
+              option: idle
+      - if: "{{ is_state('input_boolean.ams_adaptive_cooling_required', 'on') }}"
+        then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.ams_adaptive_phase
+            data:
+              option: cooling
+          - variables:
+              phase: cooling
+      - if: "{{ printer not in ['idle', 'finish'] or ams | int(-1) != 0 or active | int(-1) != 255 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since]
+            data:
+              value: '0'
+          - stop: Printer or AMS is busy; no heating decision.
+      - variables:
+          cool_since: "{{ states('input_text.ams_adaptive_cool_since') | float(0) }}"
+          humid_since: "{{ states('input_text.ams_adaptive_humid_since') | float(0) }}"
+      - if: "{{ temperature | float(1000) > 35 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: [input_text.ams_adaptive_cool_since, input_text.ams_adaptive_humid_since]
+            data:
+              value: '0'
+        else:
+          - if: "{{ cool_since | float(0) <= 0 or cool_since | float(0) > now_epoch | float(0) }}"
+            then:
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.ams_adaptive_cool_since
+                data:
+                  value: "{{ now_epoch | int | string }}"
+      - if: "{{ temperature | float(1000) > 35 }}"
+        then:
+          - stop: Warm observations cannot contribute to either sustained streak.
+      - if: "{{ phase == 'cooling' }}"
+        then:
+          - if: >-
+              {{ temperature | float(1000) <= 35 and cool_since | float(0) > 0 and
+                 1800 <= now_epoch | float(0) - cool_since | float(0) }}
+            then:
+              - if: "{{ humidity | float(100) >= states('input_number.ams_adaptive_start_humidity') | float(35) }}"
+                then:
+                  - action: script.ams_adaptive_suspend
+                    data:
+                      reason: Humidity remains high after drying and cooling; inspect the AMS before considering another cycle.
+                  - stop: Do not repeat a humid post-cycle.
+              - if: "{{ humidity | float(100) <= states('input_number.ams_adaptive_reset_humidity') | float(25) }}"
+                then:
+                  - action: input_boolean.turn_off
+                    target:
+                      entity_id: input_boolean.ams_adaptive_cooling_required
+                  - action: input_text.set_value
+                    target:
+                      entity_id: input_text.ams_adaptive_humid_since
+                    data:
+                      value: '0'
+                  - action: input_select.select_option
+                    target:
+                      entity_id: input_select.ams_adaptive_phase
+                    data:
+                      option: idle
+          - stop: Post-cycle cooling and hysteresis do not start another cycle.
+      - if: "{{ humidity | float(0) < states('input_number.ams_adaptive_start_humidity') | float(35) }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_humid_since
+            data:
+              value: '0'
+          - stop: Humidity is below the start threshold.
+      - if: "{{ humid_since | float(0) <= 0 or humid_since | float(0) > now_epoch | float(0) }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ams_adaptive_humid_since
+            data:
+              value: "{{ now_epoch | int | string }}"
+          - stop: Start the sustained-humidity observation.
+      - condition: template
+        value_template: >-
+          {{ temperature | float(1000) <= 35 and cool_since | float(0) > 0
+             and now_epoch | float(0) - cool_since | float(0) >= 1800
+             and now_epoch | float(0) - humid_since | float(0) >= 1800
+             and states('input_text.ams_adaptive_last_drying') | float(0) > 0
+             and now_epoch | float(0) - states('input_text.ams_adaptive_last_drying') | float(0) >= 86400 }}
+      - condition: state
+        entity_id: input_boolean.ams_adaptive_enabled
+        state: 'on'
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.ams_adaptive_phase
+        data:
+          option: starting
+      - action: input_text.set_value
+        target:
+          entity_id: [input_text.ams_adaptive_started, input_text.ams_adaptive_last_drying]
+        data:
+          value: "{{ now().timestamp() | int | string }}"
+      - action: persistent_notification.create
+        data:
+          notification_id: ams_adaptive_drying_pending
+          title: AMS drying start awaiting observation
+          message: A start is being attempted once. If no fresh drying observation follows, inspect the AMS; no retry or stop is automatic.
+      - variables:
+          snapshot_valid: *snapshot_valid_template
+          fresh_plan: *plan_template
+      - if: >-
+          {{ not snapshot_valid or fresh_plan.status != 'ready' or fresh_plan.cohort != plan.cohort
+             or fresh_plan.temperature != plan.temperature or fresh_plan.duration != plan.duration
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'drying_refusal_reasons') != [] or not is_state('input_boolean.ams_adaptive_enabled', 'on')
+             or not is_state('input_select.ams_adaptive_phase', 'starting')
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'remaining_drying_minutes') != 0
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'temperature') | float(1000) > 35
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'humidity') | float(-1) < states('input_number.ams_adaptive_start_humidity') | float(35)
+             or states('input_number.ams_adaptive_reset_humidity') | float(0) >= states('input_number.ams_adaptive_start_humidity') | float(0)
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'printer_state') not in ['idle', 'finish']
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'ams_status') != 0
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'active_tray') != 255 }}
+        then:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: ams_adaptive_drying_pending
+          - action: script.ams_adaptive_wait
+            data:
+              phase: >-
+                {{ 'waiting_native_blocker' if state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'drying_refusal_reasons') != [] else 'waiting_materials' }}
+              reason: Conditions changed before the drying command; waiting for a fresh stable material set and idle printer.
+          - stop: No command sent after changed conditions.
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_cycle_hours
+        data:
+          value: "{{ plan.duration | string }}"
+      - variables:
+          attempt_at: "{{ now().timestamp() }}"
+      - action: bambu_lab.start_filament_drying
+        data:
+          device_id: c4bdfe395d192b393c9259d83ab7c48d
+          temp: "{{ plan.temperature }}"
+          duration: "{{ plan.duration }}"
+          rotate_tray: false
+      - wait_template: >-
+          {{ as_timestamp(states('sensor.office_x2d_ams_1_drying_telemetry'), 0) > attempt_at | float(0)
+             and state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'remaining_drying_minutes') is number
+             and state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'remaining_drying_minutes') is not boolean
+             and state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'remaining_drying_minutes') > 0 }}
+        timeout: '00:02:00'
+        continue_on_timeout: true
+      - if: "{{ not wait.completed }}"
+        then:
+          - action: script.ams_adaptive_suspend
+            data:
+              reason: No fresh drying acknowledgement arrived within two minutes; inspect the AMS. The start will not be retried.
+          - stop: Unacknowledged start.
+      - variables:
+          snapshot_valid: *snapshot_valid_template
+          fresh_plan: *plan_template
+      - if: >-
+          {{ not snapshot_valid or fresh_plan.status != 'ready' or fresh_plan.cohort != plan.cohort
+             or not is_state('input_boolean.ams_adaptive_enabled', 'on')
+             or not is_state('input_select.ams_adaptive_phase', 'starting')
+             or state_attr('sensor.office_x2d_ams_1_drying_telemetry', 'remaining_drying_minutes') | float(0) <= 0 }}
+        then:
+          - action: script.ams_adaptive_suspend
+            data:
+              reason: The post-attempt drying observation was stale, incomplete or mismatched; inspect the AMS before rearming.
+          - stop: Invalid post-attempt observation.
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: ams_adaptive_drying_pending
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.ams_adaptive_phase
+        data:
+          option: running
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_reason
+        data:
+          value: Drying was observed after the request; its initiator cannot be independently confirmed.
+  - id: ams2pro_adaptive_drying_disconnect
+    alias: AMS adaptive drying suspend on telemetry loss
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: sensor.office_x2d_ams_1_drying_telemetry
+        to: unavailable
+      - trigger: state
+        entity_id: sensor.office_x2d_ams_1_drying_telemetry
+        to: unknown
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ams_adaptive_enabled
+        state: 'on'
+    actions:
+      - if: "{{ states('input_select.ams_adaptive_phase') in ['starting', 'running', 'manual', 'cooling'] }}"
+        then:
+          - action: script.ams_adaptive_suspend
+            data:
+              reason: AMS telemetry disconnected during an unresolved cycle; inspect before rearming.
+        else:
+          - action: script.ams_adaptive_wait
+            data:
+              phase: waiting_materials
+              reason: Waiting for fresh AMS telemetry after disconnect.
+  - id: ams2pro_adaptive_drying_reenable_cooldown
+    alias: AMS adaptive drying wait after re-enabling
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.ams_adaptive_enabled
+        from: 'off'
+        to: 'on'
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ams_adaptive_last_drying
+        data:
+          value: "{{ now().timestamp() | int | string }}"
+      - action: input_text.set_value
+        target:
+          entity_id: [input_text.ams_adaptive_humid_since, input_text.ams_adaptive_cool_since, input_text.ams_adaptive_last_observation]
+        data:
+          value: '0'

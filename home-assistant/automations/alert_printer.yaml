@@ -1,0 +1,58 @@
+- id: alert_printer
+  alias: 'Alert: 3D printer'
+  description: Notifies the phone when a Bambu printer finishes, fails, pauses or
+    reports an error, with its camera attached. Add each new printer's print status,
+    HMS errors and print error entities to the triggers.
+  triggers:
+  - trigger: state
+    entity_id:
+    - sensor.office_bambu_a1_print_status
+    to: finish
+    id: finish
+  - trigger: state
+    entity_id:
+    - sensor.office_bambu_a1_print_status
+    to: failed
+    id: failed
+  - trigger: state
+    entity_id:
+    - sensor.office_bambu_a1_print_status
+    from: running
+    to: pause
+    id: pause
+  - trigger: state
+    entity_id:
+    - binary_sensor.office_bambu_a1_hms_errors
+    - binary_sensor.office_bambu_a1_print_error
+    from: 'off'
+    to: 'on'
+    id: error
+  actions:
+  - action: notify.mobile_app_adams_iphone
+    data:
+      title: '{{ printer }}: {{ titles[trigger.id] }}'
+      message: '{{ detail }}'
+      data:
+        push:
+          thread-id: printer
+        entity_id: '{{ camera }}'
+  mode: queued
+  variables:
+    dev: '{{ device_id(trigger.entity_id) }}'
+    printer: '{{ device_attr(dev, ''name_by_user'') or device_attr(dev, ''name'')
+      }}'
+    ents: '{{ device_entities(dev) }}'
+    task_entity: '{{ ents | select(''search'', ''_task_name$'') | first | default('''')
+      }}'
+    camera: '{{ ents | select(''match'', ''camera\.'') | first | default('''') }}'
+    job: '{{ (states(task_entity) if task_entity else '''') | regex_replace(''^checked-[0-9a-f-]{36}-'',
+      '''') | regex_replace(''_sliced$'', '''') }}'
+    titles:
+      finish: Print finished
+      failed: Print failed
+      pause: Print paused
+      error: Printer needs attention
+    detail: '{% if trigger.id == ''error'' %}{% set a = trigger.to_state.attributes
+      %}{{ state_attr(trigger.entity_id, ''friendly_name'') }}{% for k, v in a.items()
+      if k not in [''device_class'', ''friendly_name'', ''icon''] %}; {{ k }}: {{
+      v }}{% endfor %}{% elif job %}{{ job }}{% else %}{{ printer }}{% endif %}'

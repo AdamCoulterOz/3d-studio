@@ -1,0 +1,42 @@
+{
+  "title": "Filament Drying",
+  "views": [
+    {
+      "title": "Filament Drying",
+      "path": "overview",
+      "cards": [
+        {
+          "type": "vertical-stack",
+          "cards": [
+            {
+              "type": "markdown",
+              "title": "AMS filament care",
+              "content": "{% set e = 'sensor.office_x2d_ams_1_drying_telemetry' %} {% set phase = states('input_select.ams_adaptive_phase') %} {% set labels = {\n  'idle': 'Watching humidity',\n  'waiting_materials': 'Reading filaments',\n  'waiting_unsupported': 'Materials need attention',\n  'waiting_native_blocker': 'Waiting for printer',\n  'starting': 'Starting drying',\n  'running': 'Drying',\n  'manual': 'Drying',\n  'cooling': 'Cooling',\n  'suspended': 'Paused for review'\n} %} {% set reasons = {\n  0: 'Printer is busy',\n  1: 'Insufficient power',\n  2: 'AMS is busy',\n  3: 'Filament is at the AMS outlet',\n  4: 'Drying is starting',\n  5: 'Drying is unavailable in this printer mode',\n  6: 'Drying is in progress',\n  7: 'Printer or AMS is updating',\n  8: 'An external power connection is required',\n  9: 'Drying is stopping',\n  10: 'Filament at the AMS outlet needs manual unloading'\n} %} {% set available = states(e) not in ['unknown', 'unavailable', 'none', ''] %} {% set humidity = state_attr(e, 'humidity') if available else none %} {% set temperature = state_attr(e, 'temperature') if available else none %} {% set remaining = state_attr(e, 'remaining_drying_minutes') if available else none %} {% set blockers = state_attr(e, 'drying_refusal_reasons') if available else none %} {% set reported = as_timestamp(states(e), none) if available else none %} {% set plan = states('input_text.ams_adaptive_plan') %} **{{ labels.get(phase, 'Waiting for status') }}**\nAutomatic care runs when the printer is idle, the AMS is ready and power is available. It waits for printing to finish.\n**Humidity:** {{ (humidity ~ '%') if humidity is not none else 'Unknown' }} · **Temperature:** {{ (temperature ~ ' °C') if temperature is not none else 'Unknown' }} · **Drying remaining:** {{ (remaining ~ ' min') if remaining is not none else 'Unknown' }}\n**Selected materials and plan:** {{ plan if plan not in ['unknown', 'unavailable', ''] else 'Reading filaments' }}\n{% if blockers is list and blockers | length > 0 %} **Printer status:** {% for reason in blockers %} - {{ reasons.get(reason, 'Printer reported blocker') }} {% endfor %} {% elif blockers is not list %} **Printer status:** Waiting for a report {% endif %} {% if reported is not none %} **Last report:** {{ reported | timestamp_custom('%d %b %Y, %I:%M %p') }} {% else %} **Last report:** Not available {% endif %}"
+            },
+            {
+              "type": "entities",
+              "entities": [
+                {
+                  "entity": "input_boolean.ams_adaptive_enabled",
+                  "name": "Automatic filament care"
+                },
+                {
+                  "entity": "input_button.ams_adaptive_rearm",
+                  "name": "Resume after review"
+                },
+                {
+                  "entity": "input_number.ams_adaptive_start_humidity",
+                  "name": "Start humidity"
+                },
+                {
+                  "entity": "input_number.ams_adaptive_reset_humidity",
+                  "name": "Reset humidity"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
