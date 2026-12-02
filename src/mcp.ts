@@ -1,0 +1,260 @@
+// MCP tools. Each call builds a fresh McpServer bound to the shared service,
+// so the streamable-HTTP endpoint can run stateless behind the gateway.
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { request } from "./http.js";
+import { previewUrl, sniffImageType } from "./text.js";
+import { parseModelUrl, type ModelSearch } from "./service.js";
+import { SITES, SiteError, type SiteId } from "./types.js";
+
+const VERSION = "0.1.0";
+const site = z.enum(SITES as [SiteId, ...SiteId[]]);
+
+const modelRef = {
+  site: site.optional().describe("printables, makerworld or thingiverse. Not needed when url is given."),
+  id: z.string().optional().describe("The model id from search_models."),
+  url: z.string().optional().describe("A model page URL from any of the three sites, instead of site + id."),
+};
+
+function resolve(args: { site?: SiteId; id?: string; url?: string }): { site: SiteId; id: string } {
+  if (args.url) {
+    const parsed = parseModelUrl(args.url);
+    if (!parsed) throw new Error("That URL is not a Printables, MakerWorld or Thingiverse model page.");
+    return parsed;
+  }
+  if (!args.site || !args.id) throw new Error("Give either url, or both site and id.");
+  return { site: args.site, id: args.id };
+}
+
+function ok(data: unknown, text?: string): CallToolResult {
+  return {
+    content: [{ type: "text", text: text ?? JSON.stringify(data, null, 2) }],
+    structuredContent: data as Record<string, unknown>,
+  };
+}
+
+function fail(error: unknown): CallToolResult {
+  const e = error as Error;
+  const code = e instanceof SiteError ? e.code : "error";
+  const hint =
+    code === "needs_sign_in"
+      ? " Ask the person to sign in on the model search web page (see site_status for its address)."
+      : code === "blocked"
+        ? " This is the site's bot protection; the service will not try to get around it."
+        : "";
+  return { content: [{ type: "text", text: `Error (${code}): ${e.message}${hint}` }], isError: true };
+}
+
+async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await fn();
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export interface McpOptions {
+  webUrl?: string;
+  maxInlineBytes: number;
+  maxImageBytes: number;
+}
+
+export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
+  const server = new McpServer(
+    { name: "model-search", version: VERSION },
+    {
+      instructions:
+        "Search Printables, MakerWorld and Thingiverse together. Start with search_models, then get_model for full details, " +
+        "list_model_files for the downloadable files, list_comments for what makers said, and view_images to look at photos. " +
+        "To hand a file to the printer service, call get_download_link and pass its url to the printer's workspace_import_file " +
+        "(links expire, so get a fresh one right before importing). Respect each model's licence when suggesting what to do with it. " +
+        "If a site says it needs a sign-in, call site_status and ask the person to sign in on the web page it names.",
+    },
+  );
+
+  server.registerTool(
+    "search_models",
+    {
+      title: "Search models",
+      description:
+        "Search Printables, MakerWorld and Thingiverse at once. Returns model summaries mixed across sites (best of each site first), " +
+        "plus a per-site status line so you can tell when a site failed or needs a sign-in.",
+      inputSchema: {
+        query: z.string().min(1).describe("What to look for, e.g. 'gridfinity 2x3 bin'."),
+        sites: z.array(site).optional().describe("Limit to these sites. Default: all three."),
+        limit: z.number().int().min(1).max(50).default(10).describe("Results per site."),
+        sort: z.enum(["relevance", "popular", "newest", "downloads"]).default("relevance"),
+        free_only: z.boolean().default(false).describe("Hide paid / points-locked models where the site says so."),
+        cursor: z.string().optional().describe("The `next` value from a previous call, for the next page."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const r = await svc.search(a.query, { sites: a.sites, limit: a.limit, sort: a.sort, freeOnly: a.free_only, cursor: a.cursor });
+        return ok(r);
+      }),
+  );
+
+  server.registerTool(
+    "get_model",
+    {
+      title: "Get model details",
+      description: "Full details of one model: description, author, licence, stats, tags, category, image and video links, remix sources and print settings.",
+      inputSchema: modelRef,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const ref = resolve(a);
+        return ok(await svc.site(ref.site).details(ref.id));
+      }),
+  );
+
+  server.registerTool(
+    "list_model_files",
+    {
+      title: "List model files",
+      description:
+        "List the files a model offers: meshes/CAD (STL, 3MF, STEP…), print profiles (MakerWorld 3MF projects with settings), G-code and zip packs. " +
+        "Each has a file_id for get_download_link or download_file, and needsSignIn when the site wants an account first.",
+      inputSchema: modelRef,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const ref = resolve(a);
+        const files = await svc.site(ref.site).files(ref.id);
+        return ok({ site: ref.site, id: ref.id, files });
+      }),
+  );
+
+  server.registerTool(
+    "get_download_link",
+    {
+      title: "Get a download link",
+      description:
+        "Get a fresh direct HTTPS link for one file. Links expire (MakerWorld after about 5 minutes), so fetch one just before use. " +
+        "Pass the url to the printer service's workspace_import_file as source_url with the given filename.",
+      inputSchema: { ...modelRef, file_id: z.string().describe("A file_id from list_model_files.") },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const ref = resolve(a);
+        const link = await svc.site(ref.site).downloadLink(ref.id, a.file_id);
+        if (link.headers) {
+          return ok({ site: ref.site, id: ref.id, file_id: a.file_id, filename: link.name, note: "This link needs a sign-in header, so use download_file instead." });
+        }
+        return ok({ site: ref.site, id: ref.id, file_id: a.file_id, filename: link.name, url: link.url, expires_in_seconds: link.expiresIn });
+      }),
+  );
+
+  server.registerTool(
+    "download_file",
+    {
+      title: "Download a file",
+      description:
+        `Download one file through this server and return it inline (up to ${Math.round(opts.maxInlineBytes / 1e6)} MB), with its size and SHA-256. ` +
+        "Use it to inspect a file yourself; to send a file to the printer service, get_download_link is lighter.",
+      inputSchema: { ...modelRef, file_id: z.string().describe("A file_id from list_model_files.") },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const ref = resolve(a);
+        const f = await svc.fetchFile(ref.site, ref.id, a.file_id, opts.maxInlineBytes);
+        const meta = { site: ref.site, id: ref.id, file_id: a.file_id, filename: f.link.name, size_bytes: f.size, sha256: f.sha256, content_type: f.contentType };
+        return {
+          content: [
+            { type: "text", text: JSON.stringify(meta, null, 2) },
+            {
+              type: "resource",
+              resource: { uri: `model-search://${ref.site}/${ref.id}/${encodeURIComponent(f.link.name)}`, mimeType: f.contentType, blob: f.bytes.toString("base64") },
+            },
+          ],
+          structuredContent: meta,
+        };
+      }),
+  );
+
+  server.registerTool(
+    "list_comments",
+    {
+      title: "List comments",
+      description: "Read the comments (and MakerWorld ratings) on a model, newest first where the site allows, with replies when the site includes them.",
+      inputSchema: {
+        ...modelRef,
+        limit: z.number().int().min(1).max(100).default(20),
+        cursor: z.string().optional().describe("The `next` value from a previous call."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const ref = resolve(a);
+        const page = await svc.site(ref.site).comments(ref.id, { limit: a.limit, cursor: a.cursor });
+        return ok({ site: ref.site, id: ref.id, ...page });
+      }),
+  );
+
+  server.registerTool(
+    "view_images",
+    {
+      title: "View model images",
+      description: "Return a model's pictures as images you can look at (default the first 4). Use get_model first to see how many there are.",
+      inputSchema: {
+        ...modelRef,
+        indexes: z.array(z.number().int().min(0)).max(8).optional().describe("0-based picture numbers from get_model's images list."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      guard(async () => {
+        const ref = resolve(a);
+        const d = await svc.site(ref.site).details(ref.id);
+        const picks = (a.indexes ?? [0, 1, 2, 3]).filter((i) => i < d.images.length);
+        const content: CallToolResult["content"] = [
+          { type: "text", text: `${d.title} — showing ${picks.length} of ${d.images.length} images.` },
+        ];
+        for (const i of picks) {
+          const img = d.images[i];
+          try {
+            const tryFetch = async (u: string) => {
+              const res: Response = await request(ref.site, u, { raw: true, headers: { accept: "image/*" } });
+              const buf = Buffer.from(await res.arrayBuffer());
+              return { res, buf, type: sniffImageType(buf) };
+            };
+            let got = await tryFetch(previewUrl(img.url));
+            if ((!got.res.ok || !got.type) && previewUrl(img.url) !== img.url) got = await tryFetch(img.url);
+            const { res, buf, type } = got;
+            if (!res.ok || !type || buf.length > opts.maxImageBytes) {
+              content.push({ type: "text", text: `Image ${i}: could not inline (${res.status}, ${type ?? "unknown type"}, ${buf.length} bytes) — ${img.url}` });
+              continue;
+            }
+            content.push({ type: "text", text: `Image ${i}${img.caption ? ` (${img.caption})` : ""}: ${img.url}` });
+            content.push({ type: "image", data: buf.toString("base64"), mimeType: type });
+          } catch (error) {
+            content.push({ type: "text", text: `Image ${i}: ${(error as Error).message} — ${img.url}` });
+          }
+        }
+        if (d.videos.length) content.push({ type: "text", text: `Videos:\n${d.videos.map((v) => `- ${v.url}`).join("\n")}` });
+        return { content };
+      }),
+  );
+
+  server.registerTool(
+    "site_status",
+    {
+      title: "Site sign-in status",
+      description: "Which sites are signed in, what works without a sign-in, the last error per site, and the web page address for signing in.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () => guard(async () => ok({ web_page: opts.webUrl ?? "(not configured)", sites: await svc.statuses() })),
+  );
+
+  return server;
+}

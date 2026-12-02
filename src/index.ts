@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// Starts two listeners:
+//  - the MCP endpoint (streamable HTTP, stateless), meant to sit behind an
+//    OAuth gateway that adds a fixed backend bearer token, and
+//  - the personal web page for searching and for site sign-ins.
+// Or, with MCP_TRANSPORT=stdio, just the MCP server on stdin/stdout.
+
+import { createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import path from "node:path";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { buildMcpServer } from "./mcp.js";
+import { ModelSearch } from "./service.js";
+import { MakerWorld } from "./sites/makerworld.js";
+import { Printables } from "./sites/printables.js";
+import { Thingiverse } from "./sites/thingiverse.js";
+import { readKeyFile, Vault } from "./vault.js";
+import { createWebHandler } from "./web.js";
+
+const env = process.env;
+
+function secretFile(name: string): string | undefined {
+  const file = env[name];
+  if (!file) return undefined;
+  const value = readFileSync(file, "utf8").trim();
+  if (!value) throw new Error(`${name} points at an empty file`);
+  return value;
+}
+
+const stateDir = env.MODEL_SEARCH_STATE_DIR ?? path.join(process.cwd(), ".state");
+const keyFile = env.MODEL_SEARCH_KEY_FILE;
+if (!keyFile) {
+  console.error("MODEL_SEARCH_KEY_FILE is required: a private (chmod 600) file holding a 32-byte key (openssl rand -hex 32).");
+  process.exit(64);
+}
+const key = readKeyFile(keyFile);
+const vault = new Vault(path.join(stateDir, "sessions.enc"), key);
+
+const makerworld = new MakerWorld(vault);
+const thingiverse = new Thingiverse(vault, {
+  clientId: secretFile("THINGIVERSE_CLIENT_ID_FILE") ?? env.THINGIVERSE_CLIENT_ID,
+  clientSecret: secretFile("THINGIVERSE_CLIENT_SECRET_FILE"),
+});
+const svc = new ModelSearch([new Printables(), makerworld, thingiverse]);
+
+const webUrl = env.MODEL_SEARCH_WEB_URL;
+const mcpOptions = {
+  webUrl,
+  maxInlineBytes: Number(env.MODEL_SEARCH_MAX_INLINE_BYTES ?? 25 * 1024 * 1024),
+  maxImageBytes: Number(env.MODEL_SEARCH_MAX_IMAGE_BYTES ?? 4 * 1024 * 1024),
+};
+
+if (env.MCP_TRANSPORT === "stdio") {
+  const server = buildMcpServer(svc, mcpOptions);
+  await server.connect(new StdioServerTransport());
+  console.error("model-search MCP running on stdio");
+} else {
+  // ---- MCP over HTTP ----
+  const mcpHost = env.MCP_HTTP_HOST ?? "127.0.0.1";
+  const mcpPort = Number(env.MCP_HTTP_PORT ?? 3000);
+  const mcpPath = env.MCP_HTTP_PATH ?? "/mcp";
+  const bearer = secretFile("MCP_BEARER_FILE");
+  if (!bearer && mcpHost !== "127.0.0.1" && mcpHost !== "::1") {
+    console.error("MCP_BEARER_FILE is required when MCP_HTTP_HOST is not loopback.");
+    process.exit(64);
+  }
+  const bearerHash = bearer ? createHash("sha256").update(bearer).digest() : undefined;
+
+  const mcpHttp = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", "http://local");
+    if (url.pathname === "/healthz") {
+      res.writeHead(200).end("ok");
+      return;
+    }
+    if (url.pathname !== mcpPath) {
+      res.writeHead(404).end("Not found");
+      return;
+    }
+    if (bearerHash) {
+      const given = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? "";
+      if (!timingSafeEqual(createHash("sha256").update(given).digest(), bearerHash)) {
+        res.writeHead(401, { "www-authenticate": "Bearer" }).end("Unauthorized");
+        return;
+      }
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: "POST" }).end("Method not allowed");
+      return;
+    }
+    const server = buildMcpServer(svc, mcpOptions);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res);
+    } catch (error) {
+      console.error("[mcp]", error);
+      if (!res.headersSent) res.writeHead(500).end("Internal error");
+    }
+  });
+  mcpHttp.listen(mcpPort, mcpHost, () => console.error(`model-search MCP on http://${mcpHost}:${mcpPort}${mcpPath}`));
+
+  // ---- web page ----
+  const webPort = Number(env.WEB_PORT ?? 3001);
+  if (webPort > 0) {
+    const webHost = env.WEB_HOST ?? "127.0.0.1";
+    const passphrase = secretFile("WEB_PASSPHRASE_FILE");
+    if (!passphrase && webHost !== "127.0.0.1" && webHost !== "::1") {
+      console.error("WEB_PASSPHRASE_FILE is required when WEB_HOST is not loopback.");
+      process.exit(64);
+    }
+    if (passphrase && passphrase.length < 12) {
+      console.error("The web passphrase must be at least 12 characters.");
+      process.exit(64);
+    }
+    const handler = createWebHandler(svc, makerworld, thingiverse, {
+      passphrase,
+      cookieKey: createHash("sha256").update(key).update("web-cookie").digest(),
+      publicUrl: webUrl,
+      secureCookie: (webUrl ?? "").startsWith("https:"),
+    });
+    createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
+  }
+
+  const stop = () => process.exit(0);
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+}

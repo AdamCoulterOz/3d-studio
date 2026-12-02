@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Search</title>
+<style>
+:root {
+  --bg: #f6f6f4; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --accent: #2f6fdb; --accent-text: #fff; --bad: #b3261e; --ok: #1e7b34;
+  --printables: #fa6831; --makerworld: #00ae42; --thingiverse: #248bfb;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151515; --panel: #1f1f1f; --text: #ececea; --muted: #a2a29c; --line: #333331; --accent: #5b8ff0; --bad: #ff8a80; --ok: #7fd18f; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 16px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 1200px; margin: 0 auto; }
+.bar h1 { font-size: 17px; margin: 0 8px 0 0; }
+input[type=search], input[type=text], input[type=email], input[type=password] { padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+input[type=search] { flex: 1 1 260px; min-width: 0; }
+button, select { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button:disabled { opacity: .6; cursor: default; }
+label.chip { display: inline-flex; gap: 5px; align-items: center; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; font-size: 14px; }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+.status { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+.status span.bad { color: var(--bad); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+.card:hover { border-color: var(--accent); }
+.card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--line); display: block; }
+.card .body { padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.card .title { font-weight: 600; line-height: 1.25; }
+.meta { font-size: 13px; color: var(--muted); }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: #fff; text-transform: uppercase; letter-spacing: .03em; }
+.badge.printables { background: var(--printables); } .badge.makerworld { background: var(--makerworld); } .badge.thingiverse { background: var(--thingiverse); }
+.more { text-align: center; margin: 18px 0; }
+dialog { width: min(1000px, calc(100vw - 24px)); max-height: calc(100vh - 24px); border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--panel); color: var(--text); }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+.dlg-head { position: sticky; top: 0; background: var(--panel); display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.dlg-head h2 { font-size: 18px; margin: 0; flex: 1; }
+.dlg-body { padding: 16px; }
+.gallery { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.gallery img { height: 220px; border-radius: 8px; cursor: zoom-in; }
+.videos iframe, .videos video { width: 100%; max-width: 640px; aspect-ratio: 16/9; border: 0; border-radius: 8px; }
+.tabs { display: flex; gap: 6px; margin: 16px 0 10px; flex-wrap: wrap; }
+.tabs button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.desc { white-space: pre-wrap; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.comment { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.comment .reply { margin: 8px 0 0 18px; padding-left: 10px; border-left: 2px solid var(--line); }
+.notice { max-width: 1200px; margin: 10px auto 0; padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+.error { color: var(--bad); }
+.okc { color: var(--ok); }
+.accounts section { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; }
+.accounts h3 { margin: 0 0 6px; font-size: 16px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.lock { max-width: 380px; margin: 12vh auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+.hidden { display: none !important; }
+code { font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+@media (max-width: 600px) { .gallery img { height: 160px; } .bar h1 { width: 100%; } }
+</style>
+</head>
+<body>
+<div id="lock" class="lock hidden">
+  <h2 style="margin-top:0">Model Search</h2>
+  <p class="meta">Enter the passphrase for this page.</p>
+  <form id="lockForm" class="row"><input id="pass" type="password" autocomplete="current-password" style="flex:1" required><button class="primary">Open</button></form>
+  <p id="lockErr" class="error"></p>
+</div>
+
+<div id="app" class="hidden">
+<header>
+  <form id="searchForm" class="bar">
+    <h1>Model Search</h1>
+    <input id="q" type="search" placeholder="Search Printables, MakerWorld and Thingiverse" required>
+    <label class="chip"><input type="checkbox" name="site" value="printables" checked> Printables</label>
+    <label class="chip"><input type="checkbox" name="site" value="makerworld" checked> MakerWorld</label>
+    <label class="chip"><input type="checkbox" name="site" value="thingiverse" checked> Thingiverse</label>
+    <select id="sort" aria-label="Sort"><option value="relevance">Best match</option><option value="popular">Popular</option><option value="newest">Newest</option></select>
+    <label class="chip"><input type="checkbox" id="free"> Free only</label>
+    <button class="primary">Search</button>
+    <button type="button" id="accountsBtn">Sign-ins</button>
+  </form>
+</header>
+<div id="notice" class="notice hidden"></div>
+<main>
+  <div id="siteStatus" class="status"></div>
+  <div id="results" class="grid"></div>
+  <div class="more"><button id="moreBtn" class="hidden">More results</button></div>
+</main>
+</div>
+
+<dialog id="model"><div class="dlg-head"><h2 id="mTitle"></h2><a id="mLink" target="_blank" rel="noopener">Open on site</a><button id="mClose">Close</button></div><div class="dlg-body" id="mBody"></div></dialog>
+
+<dialog id="accounts"><div class="dlg-head"><h2>Sign-ins</h2><button id="aClose">Close</button></div><div class="dlg-body accounts" id="aBody"></div></dialog>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n) => n == null ? "" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
+const LABEL = { printables: "Printables", makerworld: "MakerWorld", thingiverse: "Thingiverse" };
+let lastQuery = null, nextCursor = null;
+
+async function api(path, opts = {}) {
+  const init = { headers: { "x-requested-with": "model-search" }, credentials: "same-origin" };
+  if (opts.body !== undefined) { init.method = "POST"; init.headers["content-type"] = "application/json"; init.body = JSON.stringify(opts.body); }
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.error === "locked") { showLock(); throw new Error("locked"); }
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function notice(text, bad) {
+  const n = $("#notice"); n.textContent = text; n.className = "notice" + (bad ? " error" : ""); n.classList.remove("hidden");
+}
+
+function showLock() { $("#app").classList.add("hidden"); $("#lock").classList.remove("hidden"); $("#pass").focus(); }
+async function start() {
+  try { await api("/api/status"); } catch { return; }
+  $("#lock").classList.add("hidden"); $("#app").classList.remove("hidden");
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("notice")) { notice(h.get("notice"), /fail|cancel/i.test(h.get("notice"))); history.replaceState(null, "", "/"); openAccounts(); }
+  $("#q").focus();
+}
+$("#lockForm").onsubmit = async (e) => {
+  e.preventDefault(); $("#lockErr").textContent = "";
+  try { await api("/api/login", { body: { passphrase: $("#pass").value } }); $("#pass").value = ""; start(); }
+  catch (err) { $("#lockErr").textContent = err.message; }
+};
+
+function card(m) {
+  const el = document.createElement("div"); el.className = "card";
+  el.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(m.thumbnail || "")}" alt="">
+    <div class="body"><div><span class="badge ${m.site}">${LABEL[m.site]}</span> ${m.paid ? '<span class="meta">paid</span>' : ""}</div>
+    <div class="title">${esc(m.title)}</div>
+    <div class="meta">${esc(m.author?.name || "")}${m.license ? " · " + esc(m.license) : ""}</div>
+    <div class="meta">♥ ${num(m.stats.likes)} · ⤓ ${num(m.stats.downloads)}${m.stats.makes != null ? " · makes " + num(m.stats.makes) : ""}</div></div>`;
+  el.onclick = () => openModel(m.site, m.id, m.title, m.url);
+  return el;
+}
+
+async function search(more) {
+  const sites = [...document.querySelectorAll("input[name=site]:checked")].map((i) => i.value);
+  const params = new URLSearchParams({ q: $("#q").value, sites: sites.join(","), sort: $("#sort").value, free: $("#free").checked ? "1" : "0" });
+  if (more && nextCursor) params.set("cursor", nextCursor);
+  if (!more) { $("#results").innerHTML = ""; $("#siteStatus").textContent = "Searching…"; }
+  $("#moreBtn").disabled = true;
+  try {
+    const r = await api("/api/search?" + params);
+    nextCursor = r.next || null;
+    $("#siteStatus").innerHTML = r.sites.map((s) => s.ok
+      ? `<span><span class="badge ${s.site}">${LABEL[s.site]}</span> ${s.total != null ? num(s.total) + " found" : s.count + " shown"}</span>`
+      : `<span class="bad"><span class="badge ${s.site}">${LABEL[s.site]}</span> ${esc(s.error)}</span>`).join("");
+    r.results.forEach((m) => $("#results").appendChild(card(m)));
+    if (!r.results.length && !more) $("#results").innerHTML = '<p class="meta">No results.</p>';
+  } catch (err) { if (err.message !== "locked") $("#siteStatus").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  $("#moreBtn").disabled = false;
+  $("#moreBtn").classList.toggle("hidden", !nextCursor);
+}
+$("#searchForm").onsubmit = (e) => { e.preventDefault(); search(false); };
+$("#moreBtn").onclick = () => search(true);
+
+function videoEmbed(url) {
+  const yt = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/.exec(url);
+  if (yt) return `<iframe src="https://www.youtube-nocookie.com/embed/${esc(yt[1])}" allowfullscreen loading="lazy"></iframe>`;
+  const vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(url);
+  if (vm) return `<iframe src="https://player.vimeo.com/video/${esc(vm[1])}" allowfullscreen loading="lazy"></iframe>`;
+  if (/\.(mp4|webm|mov)(\?|$)/i.test(url)) return `<video controls preload="metadata" src="${esc(url)}"></video>`;
+  return `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
+}
+
+async function openModel(site, id, title, url) {
+  const dlg = $("#model"); $("#mTitle").textContent = title; $("#mLink").href = url;
+  $("#mBody").innerHTML = '<p class="meta">Loading…</p>'; dlg.showModal();
+  const q = `site=${site}&id=${encodeURIComponent(id)}`;
+  try {
+    const m = await api("/api/model?" + q);
+    $("#mBody").innerHTML = `
+      <div class="meta"><span class="badge ${site}">${LABEL[site]}</span> by ${m.author?.url ? `<a href="${esc(m.author.url)}" target="_blank" rel="noopener">${esc(m.author.name)}</a>` : esc(m.author?.name || "")}
+        ${m.license ? " · licence " + esc(m.license) : ""}${m.published ? " · " + esc(m.published.slice(0, 10)) : ""}
+        · ♥ ${num(m.stats.likes)} · ⤓ ${num(m.stats.downloads)}${m.stats.makes != null ? " · makes " + num(m.stats.makes) : ""}${m.stats.comments != null ? " · comments " + num(m.stats.comments) : ""}</div>
+      <div class="gallery">${m.images.map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noopener"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(i.preview || i.url)}" alt="${esc(i.caption || "")}"></a>`).join("")}</div>
+      <div class="tabs"><button data-t="about" class="on">About</button><button data-t="files">Files</button><button data-t="comments">Comments</button>${m.videos.length ? '<button data-t="videos">Videos (' + m.videos.length + ")</button>" : ""}</div>
+      <div id="tab-about"><p class="meta">${(m.tags || []).map(esc).join(" · ")}${m.category ? "<br>Category: " + esc(m.category) : ""}</p>
+        ${m.remixOf?.length ? `<p class="meta">Remix of: ${m.remixOf.map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a>`).join(", ")}</p>` : ""}
+        <div class="desc">${esc(m.description || "")}</div></div>
+      <div id="tab-files" class="hidden"><p class="meta">Loading files…</p></div>
+      <div id="tab-comments" class="hidden"><p class="meta">Loading comments…</p></div>
+      <div id="tab-videos" class="hidden videos">${m.videos.map((v) => `<p>${videoEmbed(v.url)}</p>`).join("")}</div>`;
+    let filesLoaded = false, commentsLoaded = false;
+    $("#mBody").querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+      $("#mBody").querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+      ["about", "files", "comments", "videos"].forEach((t) => $("#tab-" + t)?.classList.toggle("hidden", t !== b.dataset.t));
+      if (b.dataset.t === "files" && !filesLoaded) { filesLoaded = true; loadFiles(site, id, q); }
+      if (b.dataset.t === "comments" && !commentsLoaded) { commentsLoaded = true; loadComments(site, id, q); }
+    });
+  } catch (err) { $("#mBody").innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+}
+
+async function loadFiles(site, id, q) {
+  const el = $("#tab-files");
+  try {
+    const files = await api("/api/files?" + q);
+    if (!files.length) { el.innerHTML = '<p class="meta">No files listed.</p>'; return; }
+    el.innerHTML = `<table><tr><th>File</th><th>Type</th><th>Size</th><th></th></tr>${files.map((f) => `<tr>
+      <td>${esc(f.name)}${f.note ? `<div class="meta">${esc(f.note)}</div>` : ""}${f.details ? `<div class="meta">${esc(Object.entries(f.details).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)).map(([k, v]) => k + ": " + (Array.isArray(v) ? v.join(", ") : v)).join(" · "))}</div>` : ""}</td>
+      <td>${esc(f.kind)}${f.format ? " · " + esc(f.format) : ""}</td><td>${f.size ? (f.size / 1048576).toFixed(f.size > 1048576 ? 1 : 2) + " MB" : ""}</td>
+      <td><a href="/api/download?${q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">Download</a>${f.needsSignIn ? '<div class="meta">needs sign-in</div>' : ""}</td></tr>`).join("")}</table>`;
+  } catch (err) { el.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+}
+
+function commentHtml(c) {
+  return `<div class="comment"><div class="meta"><b>${esc(c.author?.name || "")}</b> · ${esc((c.created || "").slice(0, 10))}${c.rating ? " · rating " + esc(c.rating) : ""}${c.likes ? " · ♥ " + c.likes : ""}</div>
+    <div class="desc">${esc(c.text)}</div>${(c.images || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" referrerpolicy="no-referrer" style="height:90px;border-radius:6px;margin:4px 4px 0 0"></a>`).join("")}
+    ${(c.replies || []).map((r) => `<div class="reply">${commentHtml(r)}</div>`).join("")}${!c.replies?.length && c.replyCount ? `<div class="meta">${c.replyCount} replies on the site</div>` : ""}</div>`;
+}
+
+async function loadComments(site, id, q, cursor) {
+  const el = $("#tab-comments");
+  try {
+    const page = await api("/api/comments?" + q + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    if (!cursor) el.innerHTML = "";
+    el.querySelector(".more")?.remove();
+    el.insertAdjacentHTML("beforeend", page.items.map(commentHtml).join("") || '<p class="meta">No comments.</p>');
+    if (page.next) {
+      const b = document.createElement("div"); b.className = "more"; b.innerHTML = "<button>More comments</button>";
+      b.firstChild.onclick = () => loadComments(site, id, q, page.next); el.appendChild(b);
+    }
+  } catch (err) { el.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+}
+
+$("#mClose").onclick = () => $("#model").close();
+$("#aClose").onclick = () => $("#accounts").close();
+$("#accountsBtn").onclick = () => openAccounts();
+
+async function openAccounts() {
+  const dlg = $("#accounts"); if (!dlg.open) dlg.showModal();
+  const body = $("#aBody"); body.innerHTML = '<p class="meta">Loading…</p>';
+  let st; try { st = await api("/api/status"); } catch (err) { body.innerHTML = `<p class="error">${esc(err.message)}</p>`; return; }
+  const by = Object.fromEntries(st.sites.map((s) => [s.site, s]));
+  const line = (s) => `<p>${s.signedIn ? `<span class="okc">Signed in${s.account ? " as " + esc(s.account) : ""}.</span>` : "Not signed in."} <span class="meta">${esc(s.note)}</span></p>${s.lastError ? `<p class="error">Last problem: ${esc(s.lastError)}</p>` : ""}`;
+  body.innerHTML = `
+    <section><h3><span class="badge printables">Printables</span></h3>${line(by.printables)}</section>
+    <section><h3><span class="badge makerworld">MakerWorld</span></h3>${line(by.makerworld)}
+      <p class="meta">Sign in with your Bambu Lab account. Bambu emails you a 6-digit code. Your password is never asked for.</p>
+      <div class="row"><input id="mwEmail" type="email" placeholder="Bambu account email" autocomplete="email"><button id="mwSend">Send code</button></div>
+      <div class="row"><input id="mwCode" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code"><button id="mwVerify" class="primary">Sign in</button>
+      ${by.makerworld.signedIn ? '<button id="mwOut">Sign out</button>' : ""}</div><p id="mwMsg" class="meta"></p></section>
+    <section><h3><span class="badge thingiverse">Thingiverse</span></h3>${line(by.thingiverse)}
+      ${st.thingiverseOAuth ? `<div class="row"><a href="/auth/thingiverse/start"><button class="primary" type="button">Sign in with Thingiverse</button></a></div>` : ""}
+      <p class="meta">Or paste the App Token from your app at thingiverse.com/developers. ${st.thingiverseOAuth ? "" : `To use the sign-in button instead, set the app's callback URL to <code>${esc(st.callbackUrl)}</code> and give this service the app's client id and secret.`}</p>
+      <div class="row"><input id="tvToken" type="password" placeholder="Thingiverse App Token" style="flex:1"><button id="tvSave">Save token</button>
+      ${by.thingiverse.signedIn ? '<button id="tvOut">Sign out</button>' : ""}</div><p id="tvMsg" class="meta"></p></section>
+    <div class="row"><button id="lockBtn">Lock this page</button></div>`;
+  const act = (btn, msgEl, fn) => { $(btn).onclick = async () => { $(btn).disabled = true; $(msgEl).className = "meta"; $(msgEl).textContent = "Working…";
+    try { $(msgEl).textContent = await fn(); $(msgEl).className = "okc"; } catch (err) { $(msgEl).textContent = err.message; $(msgEl).className = "error"; } $(btn).disabled = false; }; };
+  act("#mwSend", "#mwMsg", async () => (await api("/api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
+  act("#mwVerify", "#mwMsg", async () => { const r = await api("/api/makerworld/verify", { body: { email: $("#mwEmail").value, code: $("#mwCode").value } }); setTimeout(openAccounts, 800); return "Signed in as " + r.account; });
+  act("#tvSave", "#tvMsg", async () => { const r = await api("/api/thingiverse/token", { body: { token: $("#tvToken").value } }); setTimeout(openAccounts, 800); return "Saved (" + r.account + ")"; });
+  if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("/api/signout", { body: { site: "makerworld" } }); setTimeout(openAccounts, 500); return "Signed out"; });
+  if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("/api/signout", { body: { site: "thingiverse" } }); setTimeout(openAccounts, 500); return "Signed out"; });
+  $("#lockBtn").onclick = async () => { await api("/api/logout", { body: {} }).catch(() => {}); $("#accounts").close(); showLock(); };
+}
+
+start();
+</script>
+</body>
+</html>
