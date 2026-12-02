@@ -1,0 +1,105 @@
+{
+  "title": "AMS Drying",
+  "views": [
+    {
+      "title": "AMS Drying",
+      "path": "overview",
+      "cards": [
+        {
+          "type": "markdown",
+          "content": "Drying is run by the printer service. **Keep dry** heats gently whenever the air in the AMS holds more water than the set point, and stops a little below it. **Full** runs the filament's drying recipe when it stays humid. Heating only starts while the printer is idle and every loaded spool is a known Bambu RFID filament. Tasks below come from the printer service; tick one when it is done and it is checked."
+        },
+        {
+          "type": "vertical-stack",
+          "cards": [
+            {
+              "type": "markdown",
+              "title": "AMS 2 Pro (AMS 1)",
+              "content": "{% set s = 'sensor.office_x2d_ams_1_drying' %}{% set labels = {'idle':'Watching','heating':'Heating','cooling':'Cooling down','manual':'Drying (started on the printer)','suspended':'Stopped, needs a look'} %}**{{ labels.get(states(s), 'Waiting for the printer service') }}**  \n{{ state_attr(s, 'reason') or '' }}\n\n**Absolute humidity:** {{ states('sensor.office_x2d_ams_1_absolute_humidity') }} g/m³ (set point {{ states('number.office_x2d_ams_1_humidity_set_point') }} g/m³)  \n**Relative humidity:** {{ state_attr(s, 'humidity') }}% at {{ state_attr(s, 'temperature') }} °C  \n**Loaded:** {{ (state_attr(s, 'materials') or []) | join(', ') or 'nothing it can dry' }}  \n{% if state_attr(s, 'typical_dry_hours') %}**Usually stays dry for:** {{ state_attr(s, 'typical_dry_hours') }} h  \n{% endif %}**Desiccant:** {{ {'ok':'OK','replace':'Replace it','verifying':'Checking the new desiccant'}.get(states('sensor.office_x2d_ams_1_desiccant'), 'Unknown') }}"
+            },
+            {
+              "type": "entities",
+              "entities": [
+                {
+                  "entity": "select.office_x2d_ams_1_drying_mode",
+                  "name": "Mode"
+                },
+                {
+                  "entity": "number.office_x2d_ams_1_humidity_set_point",
+                  "name": "Keep below (g/m³)"
+                },
+                {
+                  "entity": "number.office_x2d_ams_1_keep_dry_temperature",
+                  "name": "Keep-dry heat"
+                },
+                {
+                  "entity": "number.office_x2d_ams_1_keep_dry_margin",
+                  "name": "Stop this far below"
+                },
+                {
+                  "entity": "number.office_x2d_ams_1_keep_dry_longest_run",
+                  "name": "Longest keep-dry run"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "vertical-stack",
+          "cards": [
+            {
+              "type": "markdown",
+              "title": "AMS HT",
+              "content": "{% set s = 'sensor.x2d_20p8bj682901354_ams_128_drying' %}{% set labels = {'idle':'Watching','heating':'Heating','cooling':'Cooling down','manual':'Drying (started on the printer)','suspended':'Stopped, needs a look'} %}**{{ labels.get(states(s), 'Waiting for the printer service') }}**  \n{{ state_attr(s, 'reason') or '' }}\n\n**Absolute humidity:** {{ states('sensor.x2d_20p8bj682901354_ams_128_absolute_humidity') }} g/m³ (set point {{ states('number.x2d_20p8bj682901354_ams_128_humidity_set_point') }} g/m³)  \n**Relative humidity:** {{ state_attr(s, 'humidity') }}% at {{ state_attr(s, 'temperature') }} °C  \n**Loaded:** {{ (state_attr(s, 'materials') or []) | join(', ') or 'nothing it can dry' }}  \n{% if state_attr(s, 'typical_dry_hours') %}**Usually stays dry for:** {{ state_attr(s, 'typical_dry_hours') }} h  \n{% endif %}**Desiccant:** {{ {'ok':'OK','replace':'Replace it','verifying':'Checking the new desiccant'}.get(states('sensor.x2d_20p8bj682901354_ams_128_desiccant'), 'Unknown') }}"
+            },
+            {
+              "type": "entities",
+              "entities": [
+                {
+                  "entity": "select.x2d_20p8bj682901354_ams_128_drying_mode",
+                  "name": "Mode"
+                },
+                {
+                  "entity": "number.x2d_20p8bj682901354_ams_128_humidity_set_point",
+                  "name": "Keep below (g/m³)"
+                },
+                {
+                  "entity": "number.x2d_20p8bj682901354_ams_128_keep_dry_temperature",
+                  "name": "Keep-dry heat"
+                },
+                {
+                  "entity": "number.x2d_20p8bj682901354_ams_128_keep_dry_margin",
+                  "name": "Stop this far below"
+                },
+                {
+                  "entity": "number.x2d_20p8bj682901354_ams_128_keep_dry_longest_run",
+                  "name": "Longest keep-dry run"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "history-graph",
+          "title": "Absolute humidity (g/m³)",
+          "hours_to_show": 72,
+          "entities": [
+            {
+              "entity": "sensor.office_x2d_ams_1_absolute_humidity",
+              "name": "AMS 2 Pro (AMS 1)"
+            },
+            {
+              "entity": "sensor.x2d_20p8bj682901354_ams_128_absolute_humidity",
+              "name": "AMS HT"
+            }
+          ]
+        },
+        {
+          "type": "todo-list",
+          "entity": "todo.3d_printing_tasks",
+          "title": "3D printing tasks"
+        }
+      ]
+    }
+  ]
+}
