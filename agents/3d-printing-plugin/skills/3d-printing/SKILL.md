@@ -1,12 +1,13 @@
 ---
 name: 3d-printing
-description: Prepare, slice, inspect, troubleshoot, or operate an FDM 3D printer using connected printer and slicer services, including OrcaSlicer.
+description: Find models on Printables, MakerWorld and Thingiverse, and prepare, slice, inspect, troubleshoot, or operate an FDM 3D printer using connected printer and slicer services, including OrcaSlicer.
 ---
 
 # 3D printing
 
 ## Reference map
 
+- [Finding models](references/model-search.md): search Printables, MakerWorld and Thingiverse together, read details and comments, look at pictures, and hand files to the printer service. Read when the person wants to find or download a model.
 - [Printer and slicer workflow](references/workflow.md): discovery, status, filament assignment, shared workspaces, file transfer, slicing and authorized printing. Read for connected-service work.
 - [FDM print quality](references/quality.md): geometry-specific slicing, toolpath inspection, variant comparison and defect diagnosis. Read when quality, strength or slicing tradeoffs matter.
 - [Advanced OrcaSlicer guide](references/orca/guide.md): tool operation, settings, scene, jobs and links to detailed task references. Read for Orca-specific operations. [Source and license](references/orca/SOURCE.txt), [AGPL license](references/orca/LICENSE).

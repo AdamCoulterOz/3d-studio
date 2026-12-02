@@ -35,6 +35,24 @@
           }
         }
       }
+    },
+    "models": {
+      "type": "streamable-http",
+      "url": "https://mcp.adamcoulter.au/3d-printing/models",
+      "headers": {},
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "models_access"
+            ]
+          }
+        }
+      }
     }
   }
 }
