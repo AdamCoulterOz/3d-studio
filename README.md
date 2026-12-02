@@ -62,14 +62,16 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 
 | Variable | Meaning |
 |---|---|
-| `MODEL_SEARCH_KEY_FILE` | **Required.** Private file (`chmod 600`, owned by the service user) holding a 32-byte key, as hex or base64. It encrypts the saved sign-ins. |
+| `MODEL_SEARCH_KEY_FILE` | **Required** (or `MODEL_SEARCH_KEY`). Private file (`chmod 600`, owned by the service user) holding a 32-byte key, as hex or base64. It encrypts the saved sign-ins. |
+| `MODEL_SEARCH_KEY` | The same key given directly as an environment variable, for platforms that pass secrets that way. |
+| `MODEL_SEARCH_PLATFORM_AUTH` | Set to `1` when a platform in front does all sign-in and is the only way in. Then a request is let in only if it carries `X-Auth-User` (the platform must strip any copy a caller sends), no bearer or passphrase is needed, and both listeners default to `0.0.0.0`. |
 | `MODEL_SEARCH_STATE_DIR` | Where the encrypted `sessions.enc` lives (default `./.state`, or `/state` in the container). |
-| `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | MCP listener (default `127.0.0.1`, `3000`, `/mcp`). |
+| `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | MCP listener (default `127.0.0.1`, `3000`, `/mcp`). `MCP_PORT` also sets the port. |
 | `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by an OAuth gateway in front. |
 | `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
 | `WEB_PASSPHRASE_FILE` | Passphrase for the web page, at least 12 characters. Required when the page listens beyond loopback. |
-| `MODEL_SEARCH_WEB_URL` | The address you open the page at, such as `http://zimaos:8191`. Used for the Thingiverse callback and shown by `site_status`. |
-| `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. |
+| `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://zimaos:8191`. Used for the Thingiverse callback and shown by `site_status`. |
+| `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` work too. |
 | `MODEL_SEARCH_MIN_GAP_MS` / `MODEL_SEARCH_MAX_PER_HOST` | Politeness settings (default `350` ms and `2`). |
 | `MODEL_SEARCH_MAX_INLINE_BYTES` / `MODEL_SEARCH_MAX_IMAGE_BYTES` | Size caps for `download_file` and `view_images`. |
 

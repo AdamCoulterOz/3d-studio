@@ -28,9 +28,14 @@ export function readKeyFile(file: string): Buffer {
   if (process.platform !== "win32" && (info.mode & 0o077) !== 0) {
     throw new Error(`${file} must be readable by its owner only (chmod 600)`);
   }
-  const text = readFileSync(file, "utf8").trim();
+  return parseKey(readFileSync(file, "utf8"), file);
+}
+
+/** A 32-byte key written as 64 hex characters or base64. */
+export function parseKey(value: string, from = "The key"): Buffer {
+  const text = value.trim();
   const key = /^[0-9a-f]{64}$/i.test(text) ? Buffer.from(text, "hex") : Buffer.from(text, "base64");
-  if (key.length !== 32) throw new Error(`${file} must hold a 32-byte key (64 hex chars or base64)`);
+  if (key.length !== 32) throw new Error(`${from} must hold a 32-byte key (64 hex chars or base64)`);
   return key;
 }
 

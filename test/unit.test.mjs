@@ -148,3 +148,18 @@ test("thingiverse callback refuses a state it did not issue", async () => {
     assert.match(decodeURIComponent(r.headers.get("location")), /did not match/);
   });
 });
+
+test("platform sign-in mode trusts only the platform's user header", async () => {
+  const svc = new ModelSearch([fakeAdapter("printables")]);
+  const handler = createWebHandler(svc, {}, { oauth: {} }, { platformAuth: true, cookieKey: Buffer.alloc(32, 1), secureCookie: true });
+  const server = createServer(handler);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/api/status`)).status, 401);
+    assert.equal((await fetch(`${base}/api/status`, { headers: { cookie: "ms_session=1.x" } })).status, 401);
+    assert.equal((await fetch(`${base}/api/status`, { headers: { "x-auth-user": "adam" } })).status, 200);
+  } finally {
+    server.close();
+  }
+});

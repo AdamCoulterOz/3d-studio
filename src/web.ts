@@ -28,6 +28,12 @@ export interface WebOptions {
   publicUrl?: string;
   /** Always mark cookies Secure. Otherwise they are Secure only on requests a proxy says came in over HTTPS. */
   secureCookie: boolean;
+  /**
+   * Trust the sign-in done by the HomeLab platform in front of this app: a
+   * request carrying X-Auth-User is signed in. Only safe when the platform is
+   * the only way in, because it strips any copy a caller sends.
+   */
+  platformAuth?: boolean;
 }
 
 function sign(key: Buffer, value: string) {
@@ -86,6 +92,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
   }
 
   function signedIn(req: IncomingMessage): boolean {
+    if (opts.platformAuth) return typeof req.headers["x-auth-user"] === "string" && req.headers["x-auth-user"] !== "";
     if (!opts.passphrase) return true; // only allowed when bound to loopback (checked at startup)
     const raw = cookies(req)[COOKIE];
     if (!raw) return false;

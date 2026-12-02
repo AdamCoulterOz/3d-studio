@@ -16,10 +16,15 @@ import { ModelSearch } from "./service.js";
 import { MakerWorld } from "./sites/makerworld.js";
 import { Printables } from "./sites/printables.js";
 import { Thingiverse } from "./sites/thingiverse.js";
-import { readKeyFile, Vault } from "./vault.js";
+import { parseKey, readKeyFile, Vault } from "./vault.js";
 import { createWebHandler } from "./web.js";
 
 const env = process.env;
+
+// Under the HomeLab platform (MODEL_SEARCH_PLATFORM_AUTH=1) secrets arrive as
+// environment variables and the platform does all sign-in; elsewhere they are
+// private files and this app checks a bearer and a passphrase itself.
+const platformAuth = env.MODEL_SEARCH_PLATFORM_AUTH === "1";
 
 function secretFile(name: string): string | undefined {
   const file = env[name];
@@ -31,21 +36,21 @@ function secretFile(name: string): string | undefined {
 
 const stateDir = env.MODEL_SEARCH_STATE_DIR ?? path.join(process.cwd(), ".state");
 const keyFile = env.MODEL_SEARCH_KEY_FILE;
-if (!keyFile) {
-  console.error("MODEL_SEARCH_KEY_FILE is required: a private (chmod 600) file holding a 32-byte key (openssl rand -hex 32).");
+if (!keyFile && !env.MODEL_SEARCH_KEY) {
+  console.error("MODEL_SEARCH_KEY_FILE (a chmod 600 file) or MODEL_SEARCH_KEY is required: a 32-byte key (openssl rand -hex 32).");
   process.exit(64);
 }
-const key = readKeyFile(keyFile);
+const key = keyFile ? readKeyFile(keyFile) : parseKey(env.MODEL_SEARCH_KEY!, "MODEL_SEARCH_KEY");
 const vault = new Vault(path.join(stateDir, "sessions.enc"), key);
 
 const makerworld = new MakerWorld(vault);
 const thingiverse = new Thingiverse(vault, {
   clientId: secretFile("THINGIVERSE_CLIENT_ID_FILE") ?? env.THINGIVERSE_CLIENT_ID,
-  clientSecret: secretFile("THINGIVERSE_CLIENT_SECRET_FILE"),
+  clientSecret: secretFile("THINGIVERSE_CLIENT_SECRET_FILE") ?? env.THINGIVERSE_CLIENT_SECRET,
 });
 const svc = new ModelSearch([new Printables(), makerworld, thingiverse]);
 
-const webUrl = env.MODEL_SEARCH_WEB_URL;
+const webUrl = env.MODEL_SEARCH_WEB_URL ?? env.PUBLIC_URL;
 const mcpOptions = {
   webUrl,
   maxInlineBytes: Number(env.MODEL_SEARCH_MAX_INLINE_BYTES ?? 25 * 1024 * 1024),
@@ -58,11 +63,11 @@ if (env.MCP_TRANSPORT === "stdio") {
   console.error("model-search MCP running on stdio");
 } else {
   // ---- MCP over HTTP ----
-  const mcpHost = env.MCP_HTTP_HOST ?? "127.0.0.1";
-  const mcpPort = Number(env.MCP_HTTP_PORT ?? 3000);
+  const mcpHost = env.MCP_HTTP_HOST ?? (platformAuth ? "0.0.0.0" : "127.0.0.1");
+  const mcpPort = Number(env.MCP_HTTP_PORT ?? env.MCP_PORT ?? 3000);
   const mcpPath = env.MCP_HTTP_PATH ?? "/mcp";
   const bearer = secretFile("MCP_BEARER_FILE");
-  if (!bearer && mcpHost !== "127.0.0.1" && mcpHost !== "::1") {
+  if (!bearer && !platformAuth && mcpHost !== "127.0.0.1" && mcpHost !== "::1") {
     console.error("MCP_BEARER_FILE is required when MCP_HTTP_HOST is not loopback.");
     process.exit(64);
   }
@@ -76,6 +81,10 @@ if (env.MCP_TRANSPORT === "stdio") {
     }
     if (url.pathname !== mcpPath) {
       res.writeHead(404).end("Not found");
+      return;
+    }
+    if (platformAuth && !req.headers["x-auth-user"]) {
+      res.writeHead(401).end("Unauthorized");
       return;
     }
     if (bearerHash) {
@@ -108,9 +117,9 @@ if (env.MCP_TRANSPORT === "stdio") {
   // ---- web page ----
   const webPort = Number(env.WEB_PORT ?? 3001);
   if (webPort > 0) {
-    const webHost = env.WEB_HOST ?? "127.0.0.1";
+    const webHost = env.WEB_HOST ?? (platformAuth ? "0.0.0.0" : "127.0.0.1");
     const passphrase = secretFile("WEB_PASSPHRASE_FILE");
-    if (!passphrase && webHost !== "127.0.0.1" && webHost !== "::1") {
+    if (!passphrase && !platformAuth && webHost !== "127.0.0.1" && webHost !== "::1") {
       console.error("WEB_PASSPHRASE_FILE is required when WEB_HOST is not loopback.");
       process.exit(64);
     }
@@ -120,6 +129,7 @@ if (env.MCP_TRANSPORT === "stdio") {
     }
     const handler = createWebHandler(svc, makerworld, thingiverse, {
       passphrase,
+      platformAuth,
       cookieKey: createHash("sha256").update(key).update("web-cookie").digest(),
       publicUrl: webUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",
