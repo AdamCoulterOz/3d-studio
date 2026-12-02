@@ -173,7 +173,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
       if (!i.profileId) continue;
       const full = (design.instances ?? []).find((x: any) => x.id === i.id) ?? {};
       files.push({
-        id: `profile:${i.profileId}:${design.modelId}`,
+        id: `profile:${i.id}`,
         name: `${i.title || `profile-${i.profileId}`}.3mf`,
         kind: "profile",
         format: "3mf",
@@ -198,7 +198,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         kind: "model",
         format: m.modelType || /\.([a-z0-9]+)$/i.exec(m.modelName ?? "")?.[1],
         size: m.modelSize || undefined,
-        note: "Raw model file. MakerWorld serves raw files together as one zip; use the 'raw:all' file id.",
+        note: "Raw model file. Only downloadable on the MakerWorld website; print profiles (3MF) contain the same models.",
         needsSignIn: true,
       });
     }
@@ -208,7 +208,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         name: `${design.slug || design.id}-models.zip`,
         kind: "pack",
         format: "zip",
-        note: "All raw model files (STL/3MF/STEP) as one zip, if the designer allows it.",
+        note: "All raw model files as one zip. Only downloadable on the MakerWorld website.",
         needsSignIn: true,
       });
     }
@@ -217,19 +217,24 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
 
   async downloadLink(modelId: string, fileId: string): Promise<DownloadLink> {
     if (fileId.startsWith("profile:")) {
-      const [, profileId, internalModelId] = fileId.split(":");
-      const r = await this.get(
-        `/v1/iot-service/api/user/profile/${encodeURIComponent(profileId)}?model_id=${encodeURIComponent(internalModelId ?? "")}`,
-        true,
-      );
+      // profile:<instanceId>. Older ids were profile:<profileId>:<modelId>; those are refused below.
+      const parts = fileId.split(":");
+      if (parts.length !== 2 || !/^\d+$/.test(parts[1])) {
+        throw new SiteError("makerworld", "That MakerWorld file id is out of date; call list_model_files again.", "bad_request");
+      }
+      const r = await this.get(`/v1/design-service/instance/${parts[1]}/f3mf?type=download`, true);
       if (!r.url) throw new SiteError("makerworld", "MakerWorld returned no download URL for that profile.", "upstream");
-      return { url: r.url, name: r.name ? `${r.name}`.replace(/(\.3mf)?$/i, ".3mf") : `profile-${profileId}.3mf`, expiresIn: 300 };
+      const name = String(r.name || `profile-${parts[1]}.3mf`);
+      return { url: r.url, name: /\.3mf$/i.test(name) ? name : `${name}.3mf`, expiresIn: 300 };
     }
     if (fileId.startsWith("raw:")) {
-      const r = await this.get(`/v1/design-service/design/${encodeURIComponent(modelId)}/model`, true);
-      const url = r.url ?? r.downloadUrl;
-      if (!url) throw new SiteError("makerworld", "MakerWorld did not offer the raw model files for this design.", "upstream");
-      return { url, name: r.name ?? `${modelId}-models.zip`, expiresIn: 300 };
+      // The raw-file download only exists on makerworld.com, which sits behind a
+      // Cloudflare bot check for signed-in requests. Don't try to get around it.
+      throw new SiteError(
+        "makerworld",
+        `MakerWorld only serves the raw model files from its website. Download them at https://makerworld.com/en/models/${modelId}, or use a print profile (3MF), which contains the models.`,
+        "blocked",
+      );
     }
     throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
   }
