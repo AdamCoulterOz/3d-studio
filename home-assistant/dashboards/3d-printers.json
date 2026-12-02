@@ -1,0 +1,487 @@
+{
+  "views": [
+    {
+      "title": "3D printing",
+      "path": "queue",
+      "icon": "mdi:printer-3d",
+      "type": "sections",
+      "max_columns": 2,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "What needs doing",
+              "icon": "mdi:clipboard-check-outline"
+            },
+            {
+              "type": "todo-list",
+              "entity": "todo.3d_printing_tasks",
+              "hide_create": true,
+              "hide_completed": false
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Queue, all printers",
+              "icon": "mdi:tray-full"
+            },
+            {
+              "type": "markdown",
+              "content": "{% set queue = 'sensor.3d_print_queue' %}\n{% set jobs = state_attr(queue, 'jobs') or [] %}\n{% set job_words = {'queued': 'waiting', 'awaiting_setup': 'needs you', 'starting': 'starting',\n                    'printing': 'printing', 'needs_attention': 'stopped, needs you'} %}\n{% set queue_words = {'empty': 'nothing queued', 'printer_busy': 'nothing queued',\n                      'paused': 'queue paused', 'waiting_for_printer': 'waiting for the printer to be free',\n                      'waiting_for_you': 'waiting for you', 'starting': 'starting a print',\n                      'printing': 'printing from the queue', 'needs_attention': 'stopped, needs you'} %}\n{% set printer_words = {'idle': 'idle', 'finish': 'idle, its last print finished',\n                        'failed': 'idle, its last print failed', 'running': 'printing',\n                        'prepare': 'getting ready to print', 'slicing': 'getting ready to print',\n                        'pause': 'paused', 'offline': 'offline'} %}\n{% if states(queue) in ['unknown', 'unavailable'] %}\nThe printer service has not sent the queue yet.\n{% elif not jobs %}\nNothing is queued.\n{% else %}\n**{{ states(queue) }}** {{ 'copy' if states(queue) == '1' else 'copies' }} still to print.\n\n| Printer | # | Job | Copies | |\n|:--|--:|:--|--:|:--|\n{% for job in jobs -%}\n| {{ job.printer }} | {{ job.position }} | {{ job.name }}{% if job.project %} · _{{ job.project }}_{% endif %} | {{ job.copies_remaining }} | {{ job_words.get(job.state, '') }} |\n{% endfor %}\n{% endif %}\n\n{% for printer in state_attr(queue, 'printers') or [] -%}\n- **{{ printer.printer }}**: {{ queue_words.get(printer.status, printer.status | replace('_', ' ')) }}\n{%- if printer.current_job %} ({{ printer.current_job }}){% endif %}\n{%- if printer.printer_state %}. The printer is {{ printer_words.get(printer.printer_state, printer.printer_state) }}.{% endif %}\n{% endfor %}"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "X2D Printer",
+              "icon": "mdi:printer-3d-nozzle"
+            },
+            {
+              "type": "markdown",
+              "content": "{% set queue = 'sensor.office_x2d_printer_print_queue' %}\n{% set queue_words = {'empty': 'Nothing queued.', 'printer_busy': 'Nothing queued. The printer is busy with a print started elsewhere.',\n                      'paused': 'The queue is paused.', 'waiting_for_printer': 'Waiting for the printer to be free.',\n                      'waiting_for_you': 'Waiting for you.', 'starting': 'Starting a print.',\n                      'printing': 'Printing.', 'needs_attention': 'Stopped. It needs you.'} %}\n{% if states(queue) in ['unknown', 'unavailable'] %}\nThe printer service has not sent this queue yet.\n{% else %}\n**{{ queue_words.get(states(queue), states(queue)) }}**\n{%- if state_attr(queue, 'current_job') %} {{ state_attr(queue, 'current_job') }}\n{%- if (state_attr(queue, 'current_quantity') or 0) > 1 %}, copy {{ state_attr(queue, 'current_copy') }} of {{ state_attr(queue, 'current_quantity') }}{% endif %}.\n{%- endif %}\n{%- if (state_attr(queue, 'copies_remaining') or 0) > 0 %} {{ state_attr(queue, 'copies_remaining') }} still to print.{% endif %}\n\n{% if state_attr(queue, 'detail') %}{{ state_attr(queue, 'detail') }}{% endif %}\n\n{% for step in state_attr(queue, 'steps') or [] -%}\n- {{ step }}\n{% endfor %}\n\n{% if state_attr(queue, 'next') %}Next: {{ state_attr(queue, 'next') | join(', ') }}{% endif %}\n\n{% if state_attr(queue, 'maintenance_due') %}Maintenance due: {{ state_attr(queue, 'maintenance_due') | join(', ') }}{% endif %}\n{% endif %}"
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_ready",
+              "name": "Ready, start the print",
+              "color": "green",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_ready",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_ready"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear and every step done? This starts the print."
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_ready"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear and every step done? This starts the print."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_use_loaded_filament",
+              "name": "Use the loaded filament",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_use_loaded_filament",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_use_loaded_filament"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear? This starts the print with the filament that is loaded now."
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_use_loaded_filament"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear? This starts the print with the filament that is loaded now."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_retry_job",
+              "name": "Retry this job",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_retry_job",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_retry_job"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_retry_job"
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_skip_job",
+              "name": "Skip this job",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_skip_job",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_skip_job"
+                },
+                "confirmation": {
+                  "text": "Skip this job? It leaves the queue."
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_skip_job"
+                },
+                "confirmation": {
+                  "text": "Skip this job? It leaves the queue."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_maintenance_done",
+              "name": "Maintenance done",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_maintenance_done",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_maintenance_done"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_maintenance_done"
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_pause",
+              "name": "Pause queue",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_pause",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_pause"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_pause"
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_x2d_printer_print_queue_resume",
+              "name": "Resume queue",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_x2d_printer_print_queue_resume",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_resume"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_x2d_printer_print_queue_resume"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Bambu A1",
+              "icon": "mdi:printer-3d-nozzle"
+            },
+            {
+              "type": "markdown",
+              "content": "{% set queue = 'sensor.office_bambu_a1_print_queue' %}\n{% set queue_words = {'empty': 'Nothing queued.', 'printer_busy': 'Nothing queued. The printer is busy with a print started elsewhere.',\n                      'paused': 'The queue is paused.', 'waiting_for_printer': 'Waiting for the printer to be free.',\n                      'waiting_for_you': 'Waiting for you.', 'starting': 'Starting a print.',\n                      'printing': 'Printing.', 'needs_attention': 'Stopped. It needs you.'} %}\n{% if states(queue) in ['unknown', 'unavailable'] %}\nThe printer service has not sent this queue yet.\n{% else %}\n**{{ queue_words.get(states(queue), states(queue)) }}**\n{%- if state_attr(queue, 'current_job') %} {{ state_attr(queue, 'current_job') }}\n{%- if (state_attr(queue, 'current_quantity') or 0) > 1 %}, copy {{ state_attr(queue, 'current_copy') }} of {{ state_attr(queue, 'current_quantity') }}{% endif %}.\n{%- endif %}\n{%- if (state_attr(queue, 'copies_remaining') or 0) > 0 %} {{ state_attr(queue, 'copies_remaining') }} still to print.{% endif %}\n\n{% if state_attr(queue, 'detail') %}{{ state_attr(queue, 'detail') }}{% endif %}\n\n{% for step in state_attr(queue, 'steps') or [] -%}\n- {{ step }}\n{% endfor %}\n\n{% if state_attr(queue, 'next') %}Next: {{ state_attr(queue, 'next') | join(', ') }}{% endif %}\n\n{% if state_attr(queue, 'maintenance_due') %}Maintenance due: {{ state_attr(queue, 'maintenance_due') | join(', ') }}{% endif %}\n{% endif %}"
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_ready",
+              "name": "Ready, start the print",
+              "color": "green",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_ready",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_ready"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear and every step done? This starts the print."
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_ready"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear and every step done? This starts the print."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_use_loaded_filament",
+              "name": "Use the loaded filament",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_use_loaded_filament",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_use_loaded_filament"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear? This starts the print with the filament that is loaded now."
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_use_loaded_filament"
+                },
+                "confirmation": {
+                  "text": "Is the bed clear? This starts the print with the filament that is loaded now."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_retry_job",
+              "name": "Retry this job",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_retry_job",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_retry_job"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_retry_job"
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_skip_job",
+              "name": "Skip this job",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_skip_job",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_skip_job"
+                },
+                "confirmation": {
+                  "text": "Skip this job? It leaves the queue."
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_skip_job"
+                },
+                "confirmation": {
+                  "text": "Skip this job? It leaves the queue."
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_maintenance_done",
+              "name": "Maintenance done",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_maintenance_done",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_maintenance_done"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_maintenance_done"
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_pause",
+              "name": "Pause queue",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_pause",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_pause"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_pause"
+                }
+              }
+            },
+            {
+              "type": "tile",
+              "entity": "button.office_bambu_a1_print_queue_resume",
+              "name": "Resume queue",
+              "hide_state": true,
+              "visibility": [
+                {
+                  "condition": "state",
+                  "entity": "button.office_bambu_a1_print_queue_resume",
+                  "state_not": "unavailable"
+                }
+              ],
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_resume"
+                }
+              },
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "button.press",
+                "target": {
+                  "entity_id": "button.office_bambu_a1_print_queue_resume"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
