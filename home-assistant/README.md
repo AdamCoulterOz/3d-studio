@@ -14,7 +14,8 @@ these in step when you change either side.
 
 The dashboard files hold only the dashboard `config` (what the raw configuration
 editor shows), not HA's storage wrapper. To push one back, paste it into the raw
-configuration editor, or use `../tools/ha-dashboard.py save <file>`.
+configuration editor, or use `tools/ha-dashboard.py save <file> <dashboard>` (for example
+`save home-assistant/dashboards/filament-drying.json filament-drying`).
 
 ## Entities it depends on
 

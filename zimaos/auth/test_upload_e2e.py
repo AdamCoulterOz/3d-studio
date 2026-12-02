@@ -4,7 +4,9 @@ This never contacts a real MCP, printer, OAuth provider, Caddy, or public host.
 It starts a temporary bearer-protected Node HTTP server, a local TLS ASGI gateway,
 and uses curl with --connect-to to exercise the returned synthetic HTTPS URL.
 
-Run after `npm run build` with the pinned gateway dependencies available:
+Run after `npm run build` in a bambu-printer-mcp checkout, pointing
+BAMBU_PRINTER_MCP_DIR at it, with the pinned gateway dependencies available:
+  BAMBU_PRINTER_MCP_DIR=../bambu-printer-mcp \
   uv run --isolated --with fastmcp==4.2.0 --with httpx2==2.16.2 \
     python zimaos/auth/test_upload_e2e.py
 """
@@ -26,7 +28,8 @@ import uvicorn
 from bridge import create_app
 
 
-ROOT = Path(__file__).resolve().parents[3]
+# The printer service checkout whose built dist/ the harness runs against.
+ROOT = Path(os.environ.get("BAMBU_PRINTER_MCP_DIR", ".")).resolve()
 PUBLIC_HOST = "mcp.example.test"
 PUBLIC_ORIGIN = f"https://{PUBLIC_HOST}"
 BACKEND_TOKEN = "local-e2e-backend-token"
@@ -158,7 +161,7 @@ class UploadE2ETests(unittest.IsolatedAsyncioTestCase):
         if not shutil.which("curl") or not shutil.which("openssl"):
             self.skipTest("curl and openssl are required for this local TLS harness")
         if not (ROOT / "dist" / "http-requests.js").exists():
-            self.skipTest("run npm run build before the integration harness")
+            self.skipTest("set BAMBU_PRINTER_MCP_DIR to a bambu-printer-mcp checkout after npm run build")
         self.temp = tempfile.TemporaryDirectory(prefix="bambu-upload-e2e-", dir=os.path.realpath(tempfile.gettempdir()))
         self.root = Path(self.temp.name)
         self.store = self.root / "store"
