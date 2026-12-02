@@ -1,0 +1,9 @@
+# Never commit secrets or live state
+*.env
+!*.env.example
+.env*
+!.env.example
+**/secrets/
+*.local.*
+**/__pycache__/
+cloud-env/*.env
