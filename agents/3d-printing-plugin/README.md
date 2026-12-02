@@ -5,7 +5,7 @@ because it is set up for this deployment.
 
 
 This is the repository checkpoint of the private **3D Printing** plugin release
-`0.1.2`. It provides the `3d-printing` skill and portable/legacy MCP manifests.
+`0.1.5`. It provides the `3d-printing` skill and portable/legacy MCP manifests.
 The skill is guidance only: it neither supplies credentials nor authorizes a
 print.
 
@@ -27,8 +27,8 @@ The plugin source snapshot contained 26 files. This checkpoint keeps the same
 skill text, icon, manifests, and Orca reference material, with the endpoint
 hostname replaced by the installation template above. The optional author
 contact email was redacted from the two package manifests; attribution remains.
-The manifests keep their synchronized `3d-printing` identity and `0.1.2`
-version.
+The manifests keep their synchronized `3d-printing` identity and version
+(currently `0.1.5`; bump both together).
 
 `skills/3d-printing/references/orca/` is retained as third-party Orca reference
 material. Its `SOURCE.txt` records upstream provenance and its `LICENSE` is
