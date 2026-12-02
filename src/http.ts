@@ -121,6 +121,8 @@ export async function request(site: SiteId, url: string, opts: RequestOptions = 
       const code = res.status === 401 || res.status === 403 ? "needs_sign_in" : res.status === 404 ? "not_found" : "upstream";
       throw new SiteError(site, `${target.host} answered ${res.status}: ${String(message).trim()}`, code);
     }
+    // Some endpoints (e.g. Bambu's "send code") answer 200 with an empty body.
+    if (data === undefined && !text.trim()) return {};
     if (data === undefined) throw new SiteError(site, `${target.host} sent a reply that is not JSON.`, "upstream");
     return data;
   }
