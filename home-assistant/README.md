@@ -35,3 +35,26 @@ These come from the [ha-bambulab fork](https://github.com/AdamCoulterOz/ha-bambu
 
 `packages/ams2pro_adaptive_drying.yaml` is mode 0600 root on the host, so read it through the container:
 `ssh zimaos 'docker exec homeassistant cat /config/packages/ams2pro_adaptive_drying.yaml'`.
+
+## The ha-bambulab custom component
+
+The live integration at `config/custom_components/bambu_lab` is an overlay build: it is
+not a plain checkout of the fork, so do not replace the whole folder. The print queue
+parts were copied in file by file from the
+[ha-bambulab fork](https://github.com/AdamCoulterOz/ha-bambulab) (pull request #1):
+
+- Whole files: `print_queue.py`, `print_queue_feed.py`, `print_queue_overview.py`, `todo.py`.
+- Edited in place: `const.py` (adds the `todo` platform), `sensor.py` (adds the queue sensors),
+  `button.py` (adds the queue buttons).
+
+The folder is owned by root, so write through the container
+(`docker exec -i homeassistant tee /config/custom_components/bambu_lab/<file>`), then restart
+Home Assistant. Backups of what was replaced are on the host under
+`/DATA/AppData/homeassistant-backups/`. After a restart the queue entities stay unavailable
+for about three minutes, until the printer service sends its first queue snapshot.
+
+The printer service and this component must agree on the queue events: deploy both together
+when the event fields change, Home Assistant first when a new queue status is added.
+
+The 3D Printers dashboard here is the same view as the fork's example
+`docs/print-queue-dashboard.yaml`, with this house's entity names filled in for both printers.
