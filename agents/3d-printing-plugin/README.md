@@ -16,8 +16,8 @@ install or copy only `skills/3d-printing/` into the Claude skills location
 configured by that client; do not create a second edited copy of the skill.
 
 Both MCP manifests point at this deployment's gateway, `mcp.adamcoulter.au`,
-on the `/3d-printing` (printer), `/3d-printing/slicer` (slicer) and
-`/3d-printing/models` (model search) paths. `mcp.json`
+on the `/3d-printing` (printer) and `/3d-printing/slicer` (slicer) paths, and
+`/models` (model search, hosted on lab-app, scope `models.read`). `mcp.json`
 is the portable manifest; `.mcp.json` is the legacy compatibility manifest.
 Both retain OAuth DCR configuration and scope names, but contain no tokens,
 client secrets, private IDs, or local-machine paths.

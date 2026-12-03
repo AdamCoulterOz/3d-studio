@@ -11,7 +11,7 @@
     "shortDescription": "Prepare and manage 3D prints"
   },
   "name": "3d-printing",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Find models on Printables, MakerWorld and Thingiverse, then prepare, slice, inspect, and manage 3D prints using connected services.",
   "author": {
     "name": "Adam Coulter"

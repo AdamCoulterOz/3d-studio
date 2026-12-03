@@ -37,7 +37,7 @@
     },
     "models": {
       "type": "streamable-http",
-      "url": "https://mcp.adamcoulter.au/3d-printing/models",
+      "url": "https://mcp.adamcoulter.au/models",
       "extensions": {
         "com.openai": {
           "auth": {
@@ -46,7 +46,7 @@
               "mode": "dcr"
             },
             "baseScopes": [
-              "models_access"
+              "models.read"
             ]
           }
         }
