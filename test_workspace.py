@@ -7,7 +7,7 @@ class Backend:
     def exists(self,i): return i in self.ids
     def can_open(self,i): return i in self.ids
     def describe(self,i): return {'recovery_required':False,'has_checkpoint':False}
-    def start(self,g,t,i): self.starts.append((g,t))
+    def start(self,g,t,i,printer=None): self.starts.append((g,t)); self.printer=printer
     def checkpoint(self,g): return False
     def commit_checkpoint(self,g): return False
     def stop(self,g): self.stops.append(g); return self.stopped
@@ -37,6 +37,16 @@ class Tests(unittest.TestCase):
         self.w.finish(old); self.assertEqual(self.w.active,1)
         self.assertNotEqual(self.backend.starts[0][1],self.backend.starts[1][1])
         self.w.finish(new)
+    def test_open_starts_on_the_target_printer(self):
+        key=self.w.create()['workspace_id']; self.w.open(key)
+        self.assertIsNone(self.backend.printer); self.w.close(key)
+        key=self.w.create()['workspace_id']; self.w.open(key,'a1')
+        self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.w.close(key)
+        key=self.w.create()['workspace_id']
+        for model,nozzle in (('ender3',None),('a1','0.5'),(None,'0.4')):
+            with self.assertRaises(WorkspaceError): self.w.open(key,model,nozzle)
+        self.assertEqual(self.w.status(),{'busy':False,'state':'idle','active':False})
+        self.w.open(key,'x2d','0.6'); self.assertEqual(self.backend.printer,('Bambu Lab X2D','0.6'))
     def test_create_never_starts_worker(self):
         resource=self.w.create(); self.assertFalse(resource['worker_busy']); self.assertEqual(self.backend.starts,[]); self.assertFalse(self.w.status()['busy'])
     def test_start_in_progress_status_and_cold_create(self):

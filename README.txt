@@ -50,7 +50,10 @@ upstream credentials and discovery metadata: do not expose it to the proxy.
 
 A startup probe starts and stops Orca to cache metadata. During a job, call
 workspace_create, then workspace_open with its workspace_id, and pass that ID to every native tool, then wait for jobs,
-export artifacts and call workspace_close. A normal close attempts a versioned checkpoint and reopening uses the last verified checkpoint. An unclean stop or failed checkpoint marks the workspace as requiring recovery; retained files are not an automatic project restore. An isolated actual-image trial verified checkpoint and same-ID restore; the managed service is deployed. The default idle expiry is 900 seconds
+export artifacts and call workspace_close. On a new workspace, workspace_open's optional printer_model
+(the printer service's model id, such as x2d or a1) and nozzle (default 0.4) pick the printer preset the
+profile starts on, so a job for any printer on the account starts on that printer; without them it starts on
+the X2D 0.4 nozzle, and a workspace opened before keeps its own printer. A normal close attempts a versioned checkpoint and reopening uses the last verified checkpoint. An unclean stop or failed checkpoint marks the workspace as requiring recovery; retained files are not an automatic project restore. An isolated actual-image trial verified checkpoint and same-ID restore; the managed service is deployed. The default idle expiry is 900 seconds
 and hard lifetime is 14400 seconds; ORCA_IDLE_SECONDS and ORCA_HARD_SECONDS
 configure them (hard maximum 86400 seconds). On end or expiry the server revokes
 active worker access and stops the child before another workspace can start. Unfinished

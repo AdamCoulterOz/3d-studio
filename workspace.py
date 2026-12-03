@@ -7,6 +7,19 @@ import json
 import zipfile
 from pathlib import Path
 
+# The printer service's model ids (list_configured_printers) and the Orca BBL models they slice for.
+ORCA_MODELS={'a1':'Bambu Lab A1','a1mini':'Bambu Lab A1 mini','h2c':'Bambu Lab H2C','h2d':'Bambu Lab H2D','h2dpro':'Bambu Lab H2D Pro',
+             'h2s':'Bambu Lab H2S','p1p':'Bambu Lab P1P','p1s':'Bambu Lab P1S','p2s':'Bambu Lab P2S','x1c':'Bambu Lab X1 Carbon',
+             'x1e':'Bambu Lab X1E','x2d':'Bambu Lab X2D'}
+NOZZLES=('0.2','0.4','0.6','0.8')
+def orca_printer(printer_model, nozzle):
+    """The (model, nozzle) a workspace starts on, from the target printer, or None for the default."""
+    if printer_model is None and nozzle is None: return None
+    if printer_model not in ORCA_MODELS: raise WorkspaceError('printer_model must be one of: '+', '.join(sorted(ORCA_MODELS)))
+    nozzle='0.4' if nozzle is None else str(nozzle)
+    if nozzle not in NOZZLES: raise WorkspaceError('nozzle must be one of: '+', '.join(NOZZLES))
+    return ORCA_MODELS[printer_model],nozzle
+
 class WorkspaceError(Exception): pass
 
 class _ExportUnsettled(WorkspaceError):
@@ -126,14 +139,15 @@ class Workspace:
         try: return self.export_store.delete(workspace_id,export_id,sha256)
         finally:
             with self.lock: self.storage_active-=1
-    def open(self, workspace_id):
+    def open(self, workspace_id, printer_model=None, nozzle=None):
+        printer=orca_printer(printer_model,nozzle)
         with self.lock:
             if self.shutting_down: raise WorkspaceError('server shutting down')
             if self.state!='idle': raise WorkspaceError('worker busy')
             if not isinstance(workspace_id,str) or not self.backend.exists(workspace_id): raise WorkspaceError('unknown workspace; use workspace_attach for a common ID')
             if not self.backend.can_open(workspace_id): raise WorkspaceError('workspace requires recovery; verified checkpoint unavailable')
             self.state='starting'; self.generation+=1; gen=self.generation; self.workspace_id=workspace_id
-        try: self.backend.start(gen,secrets.token_hex(32),workspace_id)
+        try: self.backend.start(gen,secrets.token_hex(32),workspace_id,**({'printer':printer} if printer else {}))
         except BaseException:
             with self.lock: self.state='settling'; self.workspace_id=None
             stopped=False

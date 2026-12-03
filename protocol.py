@@ -3,7 +3,7 @@ import copy
 import json
 import math
 import time
-from workspace import WorkspaceError, _ExportUnsettled
+from workspace import NOZZLES, ORCA_MODELS, WorkspaceError, _ExportUnsettled
 
 # The private native gateway has a 120-second socket deadline.  A composite
 # handoff must leave time to turn a bounded native timeout into a response with
@@ -72,7 +72,7 @@ INSTRUCTIONS = ('Call workspace_create, or workspace_attach with the common ID f
 CONTROL = [
  {'name':'workspace_create','description':'Create a durable cold workspace and return its ID.', 'inputSchema':{'type':'object','properties':{},'additionalProperties':False}},
  {'name':'workspace_attach','description':'Cold attach an existing common workspace ID, idempotently.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'required':['workspace_id'],'additionalProperties':False}},
- {'name':'workspace_open','description':'Open a workspace from its verified checkpoint; unclean workspaces require recovery.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'required':['workspace_id'],'additionalProperties':False}},
+ {'name':'workspace_open','description':'Open a workspace from its verified checkpoint; unclean workspaces require recovery. On a new workspace, printer_model and nozzle pick the printer preset it starts on: pass the target printer\'s model from the printer service (list_configured_printers). Without them it starts on the X2D 0.4 nozzle; a workspace opened before keeps its own printer.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'},'printer_model':{'type':'string','enum':sorted(ORCA_MODELS),'description':'The target printer\'s model, as the printer service names it (x2d, a1, ...).'},'nozzle':{'type':'string','enum':list(NOZZLES),'description':'Nozzle diameter in mm. Default 0.4.'}},'required':['workspace_id'],'additionalProperties':False}},
  {'name':'workspace_status','description':'Read worker state; optionally check a workspace ID.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'additionalProperties':False}},
  {'name':'workspace_close','description':'End the owned workspace; unfinished outcomes may be unknown.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'required':['workspace_id'],'additionalProperties':False}},
  {'name':'workspace_export_print_plates','description':'Export selected zero-based source plates one at a time as sliced 3MF, wait for Orca to settle after each, verify each archive has only that retained source plate G-code and matching nonempty filament IDs, and publish verified copies to the shared printer outbox. Each success returns artifact_plate_index for the printer inspection tools. The whole composite request has a bounded 105-second deadline and returns finalized receipts plus explicit not-attempted failures when it expires; it never inspects or dispatches a print.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'},'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':0},'uniqueItems':True,'description':'Zero-based source plate indexes to hand off.'},'timeout_s':{'type':'integer','minimum':1,'maximum':NATIVE_WAIT_MAX_SECONDS,'default':NATIVE_WAIT_MAX_SECONDS,'description':'Maximum bounded time to wait for each Orca export to settle, within the composite request deadline.'}},'required':['workspace_id','plates'],'additionalProperties':False}},
@@ -176,7 +176,7 @@ class Router:
         try:
             if name=='workspace_create': result=self.workspace.create()
             elif name=='workspace_attach': result=self.workspace.attach(args.get('workspace_id'))
-            elif name=='workspace_open': result=self.workspace.open(args.get('workspace_id'))
+            elif name=='workspace_open': result=self.workspace.open(args.get('workspace_id'),args.get('printer_model'),args.get('nozzle'))
             elif name=='workspace_status': result=self.workspace.status(args.get('workspace_id'))
             elif name=='workspace_close': result=self.workspace.close(args.get('workspace_id'))
             elif name=='workspace_export_print_plates': result=self._export_print_plates(req,headers,args.get('workspace_id'),args.get('plates'),args.get('timeout_s'))

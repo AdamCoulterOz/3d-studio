@@ -131,7 +131,9 @@ class OrcaBackend:
         names={tool.get('name') for tool in tools if isinstance(tool,dict) and isinstance(tool.get('name'),str)}
         if not names: raise RuntimeError('upstream tools catalog is empty')
         self.native_tools=names
-    def start(self, generation, token, workspace_id=None):
+    def start(self, generation, token, workspace_id=None, printer=None):
+        """`printer` is an Orca BBL model name and nozzle, e.g. ('Bambu Lab A1', '0.4'). It picks the
+        printer preset a fresh workspace profile starts on; a profile that already has one keeps it."""
         if self.current is not None: raise RuntimeError('previous child is not settled')
         probe=workspace_id is None
         if not probe and self.native_tools is None: raise RuntimeError('upstream tools catalog was not probed')
@@ -159,7 +161,11 @@ class OrcaBackend:
         baseline=self.process_snapshot()
         env=dict(os.environ,ORCA_MCP_SESSION=str(session),ORCA_MCP_TOKEN=token)
         self.current={'generation':generation,'token':token,'session':session,'job':job,'env':env,'probe':probe,'baseline':baseline}
-        cmd=['python3',self.harness,'launch','--xvfb','--cad','--datadir',str(datadir),'--bin',self.binary,'--printer','Bambu Lab X2D@0.4','--vendor','BBL','--filament','Bambu PLA Basic @BBL X2D 0.4 nozzle']
+        # Without a chosen printer a fresh profile starts on the X2D with its usual filament; a chosen
+        # printer starts on that model's first default filament.
+        start=(['--printer',f'{printer[0]}@{printer[1]}'] if printer else
+               ['--printer','Bambu Lab X2D@0.4','--filament','Bambu PLA Basic @BBL X2D 0.4 nozzle'])
+        cmd=['python3',self.harness,'launch','--xvfb','--cad','--datadir',str(datadir),'--bin',self.binary,'--vendor','BBL',*start]
         with open(os.devnull,'w') as sink:
             subprocess.run(cmd,env=env,stdout=sink,stderr=sink,timeout=180,check=True)
         data=json.loads(session.read_text()); pid=int(data['pid'])
