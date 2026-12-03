@@ -108,6 +108,15 @@ function commentLines(list: Comment[], depth = 0): string[] {
   return out;
 }
 
+/** The JSON object in a reply, even if the model wrapped it in a code fence or text. */
+export function extractJson(text: string): string {
+  const t = text.trim();
+  if (t.startsWith("{")) return t;
+  const start = t.indexOf("{");
+  const end = t.lastIndexOf("}");
+  return start >= 0 && end > start ? t.slice(start, end + 1) : t;
+}
+
 export function parseSse(text: string): { output?: string; error?: { code?: string; message?: string } } {
   let delta = "";
   let done: string | undefined;
@@ -126,6 +135,10 @@ export function parseSse(text: string): { output?: string; error?: { code?: stri
     }
     if (ev.type === "response.output_text.delta") delta += ev.delta ?? "";
     else if (ev.type === "response.output_text.done") done = ev.text;
+    else if (ev.type === "response.completed" && !done && !delta) {
+      const parts = (ev.response?.output ?? []).flatMap((o: any) => o?.content ?? []).filter((c: any) => c?.type === "output_text");
+      if (parts.length) done = parts.map((c: any) => c.text).join("");
+    }
     else if (ev.type === "response.failed" || ev.type === "error") {
       const e = ev.response?.error ?? ev.error ?? ev;
       return { error: { code: e.code, message: e.message } };
@@ -344,15 +357,23 @@ export class Summarizer {
     const { token } = await this.ai.bearer();
     const models = await this.candidates(token);
     let lastError = "";
-    for (const model of models) {
+    let plainJson = false;
+    let inlineInstructions = false;
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i];
+      const rules = plainJson ? `${INSTRUCTIONS}\n\nReply with only one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(SUMMARY_SCHEMA)}` : INSTRUCTIONS;
       const res = await send(new URL(`${OPENAI_API}/responses`), {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "content-type": "application/json", "user-agent": "model-search-mcp/0.1" },
         body: JSON.stringify({
           model,
-          instructions: INSTRUCTIONS,
-          input,
-          text: { format: { type: "json_schema", name: "model_summary", strict: true, schema: SUMMARY_SCHEMA } },
+          ...(inlineInstructions ? {} : { instructions: rules }),
+          // The ChatGPT sign-in only takes a list of input items, not a bare string.
+          input: [
+            ...(inlineInstructions ? [{ type: "message", role: "developer", content: [{ type: "input_text", text: rules }] }] : []),
+            { type: "message", role: "user", content: [{ type: "input_text", text: input }] },
+          ],
+          ...(plainJson ? {} : { text: { format: { type: "json_schema", name: "model_summary", strict: true, schema: SUMMARY_SCHEMA } } }),
           store: false,
           stream: true,
         }),
@@ -367,11 +388,24 @@ export class Summarizer {
           const e = JSON.parse(text).error ?? {};
           msg = e.message ?? msg;
           code = String(e.code ?? e.param ?? "");
+          if (!e.message && JSON.parse(text).detail) msg = String(JSON.parse(text).detail);
         } catch {
           // keep the raw text
         }
         console.error(`[summary] ${model}: ${res.status} ${code} ${msg}`);
         if (res.status === 401) throw new AiError(`OpenAI refused the sign-in (${msg}). Sign in with ChatGPT again on the web page.`, "not_signed_in");
+        // Structured output not accepted here: ask for the JSON in the instructions instead, same model.
+        if (!plainJson && res.status === 400 && /text\.format|json_schema|response_format|schema/i.test(`${code} ${msg}`)) {
+          plainJson = true;
+          i--;
+          continue;
+        }
+        // Instructions not accepted: send them as a developer message instead, same model.
+        if (!inlineInstructions && res.status === 400 && /instructions/i.test(`${code} ${msg}`)) {
+          inlineInstructions = true;
+          i--;
+          continue;
+        }
         // A model this sign-in can't use: try the next one.
         if (models.length > 1 && (res.status === 400 || res.status === 403 || res.status === 404) && /model/i.test(`${code} ${msg}`)) {
           lastError = msg;
@@ -379,7 +413,7 @@ export class Summarizer {
         }
         throw new AiError(`OpenAI answered ${res.status}: ${msg}`, "upstream");
       }
-      const out = this.read(text);
+      const out = extractJson(this.read(text));
       this.listedModel = model;
       return { output: out, model };
     }
