@@ -2,7 +2,7 @@
   "mcpServers": {
     "printer": {
       "type": "streamable-http",
-      "url": "https://mcp.adamcoulter.au/3d-printing",
+      "url": "https://mcp.adamcoulter.au/printer",
       "headers": {},
       "extensions": {
         "com.openai": {
@@ -10,17 +10,14 @@
             "type": "oauth",
             "client": {
               "mode": "dcr"
-            },
-            "baseScopes": [
-              "mcp_access"
-            ]
+            }
           }
         }
       }
     },
     "slicer": {
       "type": "streamable-http",
-      "url": "https://mcp.adamcoulter.au/3d-printing/slicer",
+      "url": "https://mcp.adamcoulter.au/slicer",
       "headers": {},
       "extensions": {
         "com.openai": {
@@ -28,10 +25,7 @@
             "type": "oauth",
             "client": {
               "mode": "dcr"
-            },
-            "baseScopes": [
-              "slicer_access"
-            ]
+            }
           }
         }
       }
