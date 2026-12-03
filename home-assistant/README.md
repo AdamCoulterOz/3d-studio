@@ -18,6 +18,12 @@ editor shows), not HA's storage wrapper. To push one back, paste it into the raw
 configuration editor, or use `tools/ha-dashboard.py save <file> <dashboard>` (for example
 `save home-assistant/dashboards/filament-drying.json filament-drying`).
 
+The per-printer sections of `3d-printers.json` and the per-AMS cards of `ams-drying.json` are
+built from what Home Assistant has, not written by hand: run `tools/build-printer-dashboards.py`
+(with `tools/ha-socks-forward.py` running and `HA_TOKEN` set) after a printer joins the Bambu
+account, then save both dashboards. The first per-printer section and the first AMS card are the
+templates; edit those to change every printer's or unit's layout.
+
 ## Entities it depends on
 
 These come from the [ha-bambulab fork](https://github.com/AdamCoulterOz/ha-bambulab):
