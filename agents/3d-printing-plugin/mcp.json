@@ -3,34 +3,28 @@
   "mcpServers": {
     "printer": {
       "type": "streamable-http",
-      "url": "https://mcp.adamcoulter.au/3d-printing",
+      "url": "https://mcp.adamcoulter.au/printer",
       "extensions": {
         "com.openai": {
           "auth": {
             "type": "oauth",
             "client": {
               "mode": "dcr"
-            },
-            "baseScopes": [
-              "mcp_access"
-            ]
+            }
           }
         }
       }
     },
     "slicer": {
       "type": "streamable-http",
-      "url": "https://mcp.adamcoulter.au/3d-printing/slicer",
+      "url": "https://mcp.adamcoulter.au/slicer",
       "extensions": {
         "com.openai": {
           "auth": {
             "type": "oauth",
             "client": {
               "mode": "dcr"
-            },
-            "baseScopes": [
-              "slicer_access"
-            ]
+            }
           }
         }
       }
