@@ -1,0 +1,12 @@
+{
+  "name": "3d-printing",
+  "version": "0.1.9",
+  "description": "Find models on Printables, MakerWorld and Thingiverse, then prepare, slice, inspect, and manage 3D prints using connected services.",
+  "author": { "name": "Adam Coulter" },
+  "skills": "./skills/",
+  "mcpServers": {
+    "printer": { "type": "http", "url": "https://mcp.adamcoulter.au/3d-printing" },
+    "slicer": { "type": "http", "url": "https://mcp.adamcoulter.au/3d-printing/slicer" },
+    "models": { "type": "http", "url": "https://mcp.adamcoulter.au/models" }
+  }
+}
