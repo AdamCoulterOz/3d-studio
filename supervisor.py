@@ -26,14 +26,17 @@ if platform:
 else:
     token=token_from_file(os.environ['ORCA_GATEWAY_TOKEN_FILE'])
 os.umask(0o077)
-root=Path('/home/orca/.config/orca-shared'); root.mkdir(parents=True,exist_ok=True,mode=0o700)
-backend=OrcaBackend(root,os.environ.get('ORCA_PROFILE_TEMPLATE'),'/artifacts')
+# A platform that keeps state in one data folder can move both roots there.
+root=Path(os.environ.get('ORCA_STATE_ROOT','/home/orca'))/'.config'/'orca-shared'; root.mkdir(parents=True,exist_ok=True,mode=0o700)
+artifacts=os.environ.get('ORCA_ARTIFACT_ROOT','/artifacts')
+if not os.path.isabs(artifacts): raise SystemExit('invalid ORCA_ARTIFACT_ROOT')
+backend=OrcaBackend(root,os.environ.get('ORCA_PROFILE_TEMPLATE'),artifacts)
 export_store=None
 export_dir=os.environ.get('ORCA_EXPORT_DIR')
 if export_dir:
     gid=os.environ.get('ORCA_ARTIFACT_GROUP_GID','')
     if not gid.isascii() or not gid.isdigit() or int(gid)>2147483647: raise SystemExit('invalid artifact group GID')
-    export_store=ExportStore(export_dir,int(gid),'/artifacts',*limits(os.environ))
+    export_store=ExportStore(export_dir,int(gid),artifacts,*limits(os.environ))
 workspace=Workspace(backend,int(os.environ.get('ORCA_IDLE_SECONDS','900')),int(os.environ.get('ORCA_HARD_SECONDS','14400')),export_store=export_store)
 
 def native(body, token, headers=None, timeout_s=120):

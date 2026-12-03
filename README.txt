@@ -29,6 +29,10 @@ downloads are unavailable with this isolation. No TCP socket is published.
 Workspace IDs coordinate projects for trusted agents of one authenticated operator;
 they are not a hostile-tenant security boundary. Gateway OAuth/bearer authentication
 identifies the operator, and network isolation prevents direct printer egress.
+ORCA_STATE_ROOT (default /home/orca) and ORCA_ARTIFACT_ROOT (default
+/artifacts) move the private state and artifact roots, for a platform that keeps
+all state in one data folder. /artifacts can then be a symlink to the new
+artifact root, so the paths agents export to stay the same.
 The full upstream scripting, file, CAD and GUI tools remain available.
 
 The proxy must authenticate clients, forward the exact configured Host and
