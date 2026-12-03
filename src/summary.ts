@@ -134,6 +134,20 @@ export function parseSse(text: string): { output?: string; error?: { code?: stri
   return { output: done ?? (delta || undefined) };
 }
 
+/**
+ * Model ids from a /models reply. With a ChatGPT sign-in it answers
+ * {"models":[{"slug":…,"visibility":…}]}; with an API key, the usual
+ * {"data":[{"id":…}]}. Entries marked hidden are left out.
+ */
+export function modelIds(data: any): string[] {
+  const raw: any[] = Array.isArray(data?.models) ? data.models : Array.isArray(data?.data) ? data.data : [];
+  const items = raw
+    .map((m) => ({ id: typeof m === "string" ? m : (m?.slug ?? m?.id), visibility: m?.visibility }))
+    .filter((m) => typeof m.id === "string" && m.id !== "");
+  const shown = items.filter((m) => m.visibility === undefined || m.visibility === "list");
+  return [...new Set((shown.length ? shown : items).map((m) => m.id))];
+}
+
 export class Summarizer {
   private inFlight = new Map<string, Promise<ModelSummaryResult>>();
   private cache?: Record<string, CacheEntry>;
@@ -296,15 +310,13 @@ export class Summarizer {
         signal: AbortSignal.timeout(20_000),
       });
       const text = await res.text();
-      let data: { data?: { id: string; visibility?: string }[] } = {};
+      let data: any = {};
       try {
         data = JSON.parse(text);
       } catch {
         // logged below
       }
-      const all = (data.data ?? []).filter((m) => typeof m.id === "string");
-      const shown = all.filter((m) => m.visibility === "list");
-      const ids = (shown.length ? shown : all).map((m) => m.id);
+      const ids = modelIds(data);
       console.error(`[summary] /models answered ${res.status}: ${ids.length ? ids.join(", ") : text.slice(0, 300)}`);
       return ids;
     } catch (error) {
@@ -324,7 +336,7 @@ export class Summarizer {
     if (saved) return [saved];
     if (this.listedModel) return [this.listedModel];
     const listed = await this.listModels(token);
-    if (!listed.length) throw new AiError("Your ChatGPT sign-in didn't list any models to use. Try signing in again.", "upstream");
+    if (!listed.length) throw new AiError("OpenAI didn't list any models for your ChatGPT sign-in, so there's nothing to summarise with.", "upstream");
     return listed;
   }
 

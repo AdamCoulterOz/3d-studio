@@ -183,3 +183,10 @@ test("summary cache follows title, description and files only", async () => {
   assert.equal(r.summary.title, "Box");
   assert.equal((await s.cached("printables", "1")).cached, true);
 });
+
+test("model ids are read from both /models reply shapes", async () => {
+  const { modelIds } = await import("../dist/summary.js");
+  assert.deepEqual(modelIds({ models: [{ slug: "gpt-6.2-sol", visibility: "list" }, { slug: "hidden-one", visibility: "hide" }, { slug: "gpt-6.1-sol" }] }), ["gpt-6.2-sol", "gpt-6.1-sol"]);
+  assert.deepEqual(modelIds({ data: [{ id: "a" }, { id: "b" }] }), ["a", "b"]);
+  assert.deepEqual(modelIds({}), []);
+});
