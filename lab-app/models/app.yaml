@@ -1,0 +1,28 @@
+# Model search on the Home Lab lab-app platform (applied 2026-12-03).
+# Bundle: send lab-app/models/Dockerfile as the build bundle. It builds the
+# public AdamCoulterOz/model-search-mcp repo at the commit in REF.
+apiVersion: homelab/v1
+owner: 3d-printing
+name: models
+build:
+  dockerfile: Dockerfile
+  args:
+    REF: 8d2f7d524b58bce66fa1542c49afc8740767ea75
+mcp:
+  port: 3000
+  path: /mcp
+  scopes: [models.read]
+web:
+  port: 3001
+  auth:
+    mode: builtin
+    except_lan: true
+data: true
+env:
+  MODEL_SEARCH_PLATFORM_AUTH: "1"
+  MODEL_SEARCH_STATE_DIR: /data
+  MCP_HTTP_PATH: /mcp
+  MODEL_SEARCH_WEB_URL: https://models.adamcoulter.au
+  WEB_SECURE_COOKIE: "1"
+egress: [public]
+health: /healthz
