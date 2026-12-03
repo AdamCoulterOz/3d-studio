@@ -5,7 +5,7 @@ App definitions for Home Lab's lab-app platform, applied with the Lab Apps MCP
 
 | App | Web | MCP | Notes |
 |---|---|---|---|
-| `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (waiting on lab-app MCP support) | Builds model-search-mcp at a pinned commit. State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`. |
+| `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | Builds model-search-mcp at a pinned commit. State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`. |
 
 ## Updating `models`
 
@@ -18,8 +18,8 @@ App definitions for Home Lab's lab-app platform, applied with the Lab Apps MCP
   app crash-looped. It was fixed by hand on ZimaOS
   (`/DATA/AppData/lab-app/apps/models/data`, chown 1000:1000, chmod 700). Check it
   after each apply until Home Lab fixes this.
-- The MCP interface isn't served yet, so Claude still uses the old gateway address
-  (`/3d-printing/models`) until it is.
+- The plugin (0.1.8) uses https://mcp.adamcoulter.au/models. The old CasaOS app and
+  gateway route (`/3d-printing/models`) can be retired once clients have moved.
 - Secrets `THINGIVERSE_CLIENT_ID` and
   `THINGIVERSE_CLIENT_SECRET` are set on the app (values from the "Model Searcher" Thingiverse app). Callback:
   https://models.adamcoulter.au/auth/thingiverse/callback
