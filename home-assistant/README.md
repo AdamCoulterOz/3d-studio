@@ -27,8 +27,10 @@ These come from the [ha-bambulab fork](https://github.com/AdamCoulterOz/ha-bambu
 - AMS drying (`ams-drying.json`): `select.<ams>_drying_mode`, `number.<ams>_humidity_set_point`, `number.<ams>_keep_dry_temperature`,
   `number.<ams>_keep_dry_margin`, `number.<ams>_keep_dry_longest_run`, `sensor.<ams>_absolute_humidity`, `sensor.<ams>_drying`,
   `sensor.<ams>_desiccant`, where `<ams>` is `office_x2d_ams_1` (AMS 2 Pro) or `office_x2d_20p8bj682901354_ams_128` (AMS HT).
-- A1 (alert automation): `sensor.office_bambu_a1_print_status`, `binary_sensor.office_bambu_a1_hms_errors`,
-  `binary_sensor.office_bambu_a1_print_error`.
+- Alert automation: no fixed entities. It listens to the integration's `bambu_lab_event` events
+  (print finished, failed, paused, printer error, print error) for every printer, then finds that
+  printer's task name and camera (`camera.*`, or the A1's `image.*_camera`) from its device.
+  The pause alert needs `event_print_paused`, added in the ha-bambulab fork.
 - Notifications go to `notify.mobile_app_adams_iphone`.
 
 ## Reading the live files

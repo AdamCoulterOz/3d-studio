@@ -1,58 +1,66 @@
 - id: alert_printer
   alias: 'Alert: 3D printer'
-  description: Notifies the phone when a Bambu printer finishes, fails, pauses or
-    reports an error, with its camera attached. Add each new printer's print status,
-    HMS errors and print error entities to the triggers.
+  description: Notifies the phone when any Bambu Lab printer finishes, fails, pauses
+    or reports an error, with its camera picture attached. It listens to the Bambu
+    Lab integration's own events, so every printer on the account is covered and a
+    new printer needs no change here. The pause alert needs the integration's
+    event_print_paused event (ha-bambulab fork).
   triggers:
-  - trigger: state
-    entity_id:
-    - sensor.office_bambu_a1_print_status
-    to: finish
+  - trigger: event
+    event_type: bambu_lab_event
+    event_data:
+      type: event_print_finished
     id: finish
-  - trigger: state
-    entity_id:
-    - sensor.office_bambu_a1_print_status
-    to: failed
+  - trigger: event
+    event_type: bambu_lab_event
+    event_data:
+      type: event_print_failed
     id: failed
-  - trigger: state
-    entity_id:
-    - sensor.office_bambu_a1_print_status
-    from: running
-    to: pause
+  - trigger: event
+    event_type: bambu_lab_event
+    event_data:
+      type: event_print_paused
     id: pause
-  - trigger: state
-    entity_id:
-    - binary_sensor.office_bambu_a1_hms_errors
-    - binary_sensor.office_bambu_a1_print_error
-    from: 'off'
-    to: 'on'
+  - trigger: event
+    event_type: bambu_lab_event
+    event_data:
+      type: event_printer_error
+    id: error
+  - trigger: event
+    event_type: bambu_lab_event
+    event_data:
+      type: event_print_error
     id: error
   actions:
   - action: notify.mobile_app_adams_iphone
     data:
       title: '{{ printer }}: {{ titles[trigger.id] }}'
       message: '{{ detail }}'
-      data:
-        push:
-          thread-id: printer
-        entity_id: '{{ camera }}'
+      data: '{{ push }}'
   mode: queued
   variables:
-    dev: '{{ device_id(trigger.entity_id) }}'
+    dev: '{{ trigger.event.data.device_id }}'
     printer: '{{ device_attr(dev, ''name_by_user'') or device_attr(dev, ''name'')
-      }}'
+      or trigger.event.data.name }}'
     ents: '{{ device_entities(dev) }}'
     task_entity: '{{ ents | select(''search'', ''_task_name$'') | first | default('''')
       }}'
     camera: '{{ ents | select(''match'', ''camera\.'') | first | default('''') }}'
-    job: '{{ (states(task_entity) if task_entity else '''') | regex_replace(''^checked-[0-9a-f-]{36}-'',
-      '''') | regex_replace(''_sliced$'', '''') }}'
+    camera_image: '{{ ents | select(''match'', ''image\..*_camera$'') | first | default('''')
+      }}'
+    push: '{% set p = {''push'': {''thread-id'': ''printer''}} %}{% if camera %}{{
+      dict(p, entity_id=camera) }}{% elif camera_image and state_attr(camera_image,
+      ''entity_picture'') %}{{ dict(p, image=state_attr(camera_image, ''entity_picture''))
+      }}{% else %}{{ p }}{% endif %}'
+    job: '{{ (states(task_entity) if task_entity else '''') | regex_replace(''^checked-[0-9a-f-]{36}-?'',
+      '''') | regex_replace(''\.(gcode|3mf)$'', '''') | regex_replace(''_sliced$'',
+      '''') }}'
     titles:
       finish: Print finished
       failed: Print failed
       pause: Print paused
       error: Printer needs attention
-    detail: '{% if trigger.id == ''error'' %}{% set a = trigger.to_state.attributes
-      %}{{ state_attr(trigger.entity_id, ''friendly_name'') }}{% for k, v in a.items()
-      if k not in [''device_class'', ''friendly_name'', ''icon''] %}; {{ k }}: {{
-      v }}{% endfor %}{% elif job %}{{ job }}{% else %}{{ printer }}{% endif %}'
+    detail: '{% set e = trigger.event.data %}{% if trigger.id == ''error'' %}{{ e.error
+      | default(''Unknown error'') }}{% if e.code is defined %} ({{ e.code }}){% endif
+      %}{% elif job not in ['''', ''unknown'', ''unavailable''] %}{{ job }}{% else
+      %}{{ printer }}{% endif %}'
