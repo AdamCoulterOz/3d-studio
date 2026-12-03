@@ -1,5 +1,5 @@
 # Builds bambu-printer-mcp from a pinned commit of the public repo, the same
-# way as its own Dockerfile, plus a launcher and the shared-files group.
+# way as its own Dockerfile, plus a launcher.
 FROM node:24-alpine AS src
 ARG REF
 RUN test -n "$REF" && mkdir /src && \
@@ -17,8 +17,7 @@ RUN npm run build && npm prune --omit=dev
 FROM node:24-bookworm-slim
 # The signing setup and repair commands compile a private counter helper.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl gcc libc6-dev ca-certificates python3 \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd -g 10002 print-files && usermod -aG print-files node
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules/ ./node_modules/
 COPY --from=build /app/dist/ ./dist/

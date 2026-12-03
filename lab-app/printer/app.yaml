@@ -3,28 +3,23 @@
 # public AdamCoulterOz/bambu-printer-mcp repo at the commit in REF.
 # State in /data: home/ (account session, signing state, records, queue,
 # drying) and secrets/ (printer and device CA files, signing certificate).
-# Shares carry sliced files to and from the slicer.
+# Shared folders carry files to and from the slicer; lab-app sets their group.
 apiVersion: homelab/v1
 owner: 3d-printing
 name: printer
 build:
   dockerfile: Dockerfile
   args:
-    REF: 63f1526ce8030f25ebcb28665ce81ea640ea7e51
+    REF: 8c28c2af76611a57dd3a346bda53f76bfd8e2f6b
 mcp:
   port: 3000
   path: /mcp
-# Only for one-use upload links: the link is its own credential.
+# Only for one-use upload links, which the printer asks lab-app for.
 web:
   port: 3000
-  auth: { mode: builtin }
-  proxy:
-    max_body: 512MiB
-    open_paths:
-      - { path: /mcp/workspace-uploads/, methods: [PUT] }
-shares:
-  - { name: print-store, mode: rw }
-  - { name: print-outbox, mode: ro }
+  links: [{ name: upload, path: /upload, methods: [PUT], ttl: 15m, uses: 1 }]
+offers: [{ name: print-store }]           # sliced files the printer hands to the slicer
+shares: [{ name: print-outbox, mode: ro }]  # exports the slicer hands back
 data: true
 egress: [lan, public]   # printers on the LAN, Bambu cloud, Home Assistant
 secrets: [BAMBU_QUEUE_HA_TOKEN, BAMBU_QUEUE_HA_NOTIFY]
@@ -53,5 +48,3 @@ env:
   BAMBU_DRYING_DIR: /data/home/.local/state/bambu-printer-mcp/drying
   BAMBU_ARTIFACT_DIR: /shares/print-store
   BAMBU_ARTIFACT_OUTBOX_DIR: /shares/print-outbox
-  BAMBU_ARTIFACT_GROUP_GID: 10002
-  BAMBU_ARTIFACT_UPLOAD_BASE_URL: https://printer.adamcoulter.au/mcp
