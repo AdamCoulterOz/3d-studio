@@ -35,6 +35,11 @@ export_store=None
 export_dir=os.environ.get('ORCA_EXPORT_DIR')
 if export_dir:
     gid=os.environ.get('ORCA_ARTIFACT_GROUP_GID','')
+    if not gid:
+        # A shared folder whose platform sets its group with setgid supplies it.
+        st=os.stat(export_dir)
+        if not st.st_mode & 0o2000: raise SystemExit('set ORCA_ARTIFACT_GROUP_GID or use a setgid export folder')
+        gid=str(st.st_gid)
     if not gid.isascii() or not gid.isdigit() or int(gid)>2147483647: raise SystemExit('invalid artifact group GID')
     export_store=ExportStore(export_dir,int(gid),artifacts,*limits(os.environ))
 workspace=Workspace(backend,int(os.environ.get('ORCA_IDLE_SECONDS','900')),int(os.environ.get('ORCA_HARD_SECONDS','14400')),export_store=export_store)
