@@ -1,0 +1,27 @@
+# Orca slicer (hosted OrcaSlicer MCP) on the Home Lab lab-app platform.
+# Bundle: send lab-app/slicer/Dockerfile as the build bundle. It builds on the
+# Orca runtime image already on the server and adds the gateway at REF.
+# State in /data: home/ (Orca profiles, workspaces) and artifacts/ (exports).
+apiVersion: homelab/v1
+owner: 3d-printing
+name: slicer
+build:
+  dockerfile: Dockerfile
+  args:
+    REF: 973f01b90be7c14e51a0e308101b42213a4f57a2
+mcp:
+  port: 3000
+  path: /mcp
+shares:
+  - { name: print-store, mode: ro }
+  - { name: print-outbox, mode: rw }
+data: true
+egress: []              # needs no network; recorded, not enforced yet
+resources: { memory: 4GiB, cpus: 2 }
+env:
+  ORCA_GATEWAY_PLATFORM_AUTH: "1"
+  ORCA_GATEWAY_LISTEN: 0.0.0.0:3000
+  ORCA_GATEWAY_PATH: /mcp
+  ORCA_GATEWAY_PLATFORM_USERS: adam
+  ORCA_EXPORT_DIR: /shares/print-outbox
+  ORCA_ARTIFACT_GROUP_GID: 10002

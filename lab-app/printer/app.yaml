@@ -1,0 +1,57 @@
+# Printer service (bambu-printer-mcp) on the Home Lab lab-app platform.
+# Bundle: send lab-app/printer/Dockerfile as the build bundle. It builds the
+# public AdamCoulterOz/bambu-printer-mcp repo at the commit in REF.
+# State in /data: home/ (account session, signing state, records, queue,
+# drying) and secrets/ (printer and device CA files, signing certificate).
+# Shares carry sliced files to and from the slicer.
+apiVersion: homelab/v1
+owner: 3d-printing
+name: printer
+build:
+  dockerfile: Dockerfile
+  args:
+    REF: 63f1526ce8030f25ebcb28665ce81ea640ea7e51
+mcp:
+  port: 3000
+  path: /mcp
+# Only for one-use upload links: the link is its own credential.
+web:
+  port: 3000
+  auth: { mode: builtin }
+  proxy:
+    max_body: 512MiB
+    open_paths:
+      - { path: /mcp/workspace-uploads/, methods: [PUT] }
+shares:
+  - { name: print-store, mode: rw }
+  - { name: print-outbox, mode: ro }
+data: true
+egress: [lan, public]   # printers on the LAN, Bambu cloud, Home Assistant
+secrets: [BAMBU_QUEUE_HA_TOKEN, BAMBU_QUEUE_HA_NOTIFY]
+env:
+  MCP_TRANSPORT: streamable-http
+  MCP_HTTP_HOST: 0.0.0.0
+  MCP_HTTP_PORT: 3000
+  MCP_HTTP_PATH: /mcp
+  MCP_HTTP_JSON_RESPONSE: "true"
+  MCP_HTTP_PLATFORM_AUTH: "1"
+  MCP_HTTP_PLATFORM_USERS: adam
+  HOME: /data/home
+  XDG_CONFIG_HOME: /data/home/.config
+  BAMBU_PRINTER_NAME: X2D
+  BAMBU_DEFAULT_CONNECTION_MODE: signed_mqtt
+  BAMBU_PRINTER_TLS_CA_FILE: /data/secrets/printer-tls-cas.pem
+  BAMBU_SIGNED_CONTROLS: "true"
+  BAMBU_SIGNED_WRITE_TRANSPORT: cloud
+  BAMBU_SIGNING_DIR: /data/secrets/signing
+  BAMBU_SIGNING_DEVICE_CA_FILE: /data/secrets/device-trust-cas.pem
+  BAMBU_SIGNING_STATE_DIR: /data/home/.local/state/bambu-printer-mcp/signing
+  BAMBU_RESUME_STATE_DIR: /data/home/.config/bambu-printer-mcp/resume
+  COUNTERPART_RECORD_DIR: /data/home/.config/bambu-printer-mcp/print-records
+  BAMBU_QUEUE_DIR: /data/home/.local/state/bambu-printer-mcp/queue
+  BAMBU_QUEUE_HA_URL: http://192.168.0.134:8123
+  BAMBU_DRYING_DIR: /data/home/.local/state/bambu-printer-mcp/drying
+  BAMBU_ARTIFACT_DIR: /shares/print-store
+  BAMBU_ARTIFACT_OUTBOX_DIR: /shares/print-outbox
+  BAMBU_ARTIFACT_GROUP_GID: 10002
+  BAMBU_ARTIFACT_UPLOAD_BASE_URL: https://printer.adamcoulter.au/mcp
