@@ -14,10 +14,8 @@ App definitions for Home Lab's lab-app platform, applied with the Lab Apps MCP
 
 ## Known platform gaps (2026-12-03)
 
-- lab-app created `/data` as root:root 755, but the image runs as 1000:1000, so the
-  app crash-looped. It was fixed by hand on ZimaOS
-  (`/DATA/AppData/lab-app/apps/models/data`, chown 1000:1000, chmod 700). Check it
-  after each apply until Home Lab fixes this.
+- Fixed in lab-app (2026-12-03): it now creates an app's `/data` owned by the user its image runs as
+  (1000:1000 here). Earlier the models folder was fixed by hand once.
 - The plugin (0.1.8) uses https://mcp.adamcoulter.au/models. The old CasaOS app and
   gateway route (`/3d-printing/models`) can be retired once clients have moved.
 - Secrets `THINGIVERSE_CLIENT_ID` and
