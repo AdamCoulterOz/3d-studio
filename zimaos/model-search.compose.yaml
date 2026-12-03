@@ -2,7 +2,7 @@
 # Product source: https://github.com/AdamCoulterOz/model-search-mcp
 # The MCP listens on host loopback only and is reached through the OAuth
 # gateway at /3d-printing/models (see auth/auth.models.compose.yaml). The web
-# page is for the LAN/tailnet only; it is locked by its own passphrase.
+# page is for the LAN/tailnet only; it has no sign-in of its own.
 services:
   model-search:
     image: ${MODEL_SEARCH_IMAGE:?set MODEL_SEARCH_IMAGE}
@@ -24,7 +24,6 @@ services:
       MCP_HTTP_PATH: /3d-printing/models
       MCP_BEARER_FILE: /run/model-search/mcp-bearer
       WEB_HOST: 0.0.0.0
-      WEB_PASSPHRASE_FILE: /run/model-search/web-passphrase
       MODEL_SEARCH_WEB_URL: ${MODEL_SEARCH_WEB_URL:?set the address you open the web page at}
       MODEL_SEARCH_KEY_FILE: /run/model-search/vault-key
       MODEL_SEARCH_STATE_DIR: /state
