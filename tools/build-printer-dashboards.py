@@ -15,13 +15,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "home-assistant" / "dashboards"
 
-# One line per printer and AMS unit: prefix|name (and the AMS unit's printer and model).
+# One JSON object per line for each printer and AMS unit, so any name is safe.
 TEMPLATE = """{%- for d in integration_entities('bambu_lab') | map('device_id') | reject('none') | unique -%}
 {%- set q = device_entities(d) | select('match', 'sensor\\..*_print_queue$') | first | default('') -%}
 {%- set m = device_entities(d) | select('match', 'select\\..*_drying_mode$') | first | default('') -%}
-{%- if q %}P|{{ q[7:-12] }}|{{ device_attr(d, 'name_by_user') or device_attr(d, 'name') }}
+{%- if q %}{{ {'kind': 'P', 'prefix': q[7:-12], 'name': device_attr(d, 'name_by_user') or device_attr(d, 'name')} | tojson }}
 {% endif -%}
-{%- if m %}{%- set p = device_attr(d, 'via_device_id') -%}A|{{ m[7:-12] }}|{{ device_attr(p, 'name_by_user') or device_attr(p, 'name') if p else '' }}|{{ device_attr(d, 'model') }}
+{%- if m %}{%- set p = device_attr(d, 'via_device_id') -%}{{ {'kind': 'A', 'prefix': m[7:-12], 'printer': (device_attr(p, 'name_by_user') or device_attr(p, 'name')) if p else '', 'model': device_attr(d, 'model')} | tojson }}
 {% endif -%}
 {%- endfor -%}"""
 
@@ -33,9 +33,10 @@ def read_ha():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     printers, ams = [], []
     for line in opener.open(req, timeout=30).read().decode().splitlines():
-        parts = line.split("|")
-        if parts[0] == "P" and len(parts) == 3: printers.append({"prefix": parts[1], "name": parts[2]})
-        if parts[0] == "A" and len(parts) == 4: ams.append({"prefix": parts[1], "printer": parts[2], "model": parts[3]})
+        if not line.strip(): continue
+        item = json.loads(line)
+        kind = item.pop("kind")
+        (printers if kind == "P" else ams).append(item)
     return {"printers": printers, "ams": ams}
 
 
@@ -109,7 +110,11 @@ def main():
     for name, build, key in (("3d-printers.json", build_printers, "printers"), ("ams-drying.json", build_ams, "ams")):
         path = ROOT / name
         dashboard = json.loads(path.read_text())
-        if found[key]: build(dashboard, in_file_order(found[key], path.read_text()))
+        if not found[key]:
+            # Keep the file (and its template card) rather than leave stale cards with no warning.
+            print(f"{name}: Home Assistant reported no {key}; left unchanged. Remove the old cards by hand if they are gone.", file=sys.stderr)
+            continue
+        build(dashboard, in_file_order(found[key], path.read_text()))
         path.write_text(json.dumps(dashboard, indent=2, ensure_ascii=False) + "\n")
         print(f"{name}: {len(found[key])} {key}", file=sys.stderr)
 
