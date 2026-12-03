@@ -11,6 +11,25 @@ print.
 
 ## Install
 
+**Claude Code** (CLI, desktop app Code and Cowork): this repo is a plugin
+marketplace. Install once, then updates come with `/plugin update`:
+
+```
+/plugin marketplace add AdamCoulterOz/3d-printing-setup
+/plugin install 3d-printing@adam-3d-printing
+```
+
+The repo is private, so the machine needs git access to it (for example `gh auth login`).
+Claude reads `.claude-plugin/plugin.json`, which lists the three MCP servers
+(printer, slicer, models) and the skill. Each server asks for a sign-in on first use.
+
+**Claude chat (web and phone)** can't install plugins: add the three addresses as
+custom connectors and upload `skills/3d-printing/` as a skill.
+
+**Codex / ChatGPT** read `.codex-plugin/plugin.json` and `.mcp.json`.
+
+### Other clients
+
 Use this directory as the canonical package. For a Claude skill installation,
 install or copy only `skills/3d-printing/` into the Claude skills location
 configured by that client; do not create a second edited copy of the skill.
@@ -29,7 +48,7 @@ skill text, icon, manifests, and Orca reference material, with the endpoint
 hostname replaced by the installation template above. The optional author
 contact email was redacted from the two package manifests; attribution remains.
 The manifests keep their synchronized `3d-printing` identity and version
-(currently `0.1.6`; bump both together).
+(bump `plugin.json`, `.codex-plugin/plugin.json` and `.claude-plugin/plugin.json` together).
 
 `skills/3d-printing/references/orca/` is retained as third-party Orca reference
 material. Its `SOURCE.txt` records upstream provenance and its `LICENSE` is
