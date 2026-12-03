@@ -9,7 +9,7 @@
 // the browser tries to open http://127.0.0.1:1455/auth/callback?code=… and
 // fails. The person pastes that address back into the page, and the server
 // finishes the exchange with the PKCE verifier it kept. The tokens never touch
-// the browser after that: they live in the encrypted vault, and the server
+// the browser after that: they live in the private sign-in file, and the server
 // refreshes them itself.
 //
 // As a fallback, OPENAI_API_KEY (an ordinary API key) works without any

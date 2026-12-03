@@ -1,6 +1,7 @@
 // Offline tests: no network. Run with `npm test`.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -8,7 +9,7 @@ import { test } from "node:test";
 import { decodeCursor, encodeCursor, ModelSearch, parseModelUrl } from "../dist/service.js";
 import { htmlToText, previewUrl, sniffImageType, videoLinks } from "../dist/text.js";
 import { SiteError } from "../dist/types.js";
-import { Vault } from "../dist/vault.js";
+import { legacyHostId, Vault } from "../dist/vault.js";
 import { createWebHandler } from "../dist/web.js";
 
 test("model page URLs from all three sites", () => {
@@ -54,17 +55,37 @@ test("search cursors round-trip and reject junk", () => {
   assert.throws(() => decodeCursor("%%%"));
 });
 
-test("vault encrypts, persists and detects a wrong key", async () => {
+test("sign-in file is private, persists, and keeps its host id", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "ms-"));
-  const file = path.join(dir, "s.enc");
-  const key = Buffer.alloc(32, 7);
-  const v = new Vault(file, key);
+  const v = await Vault.open(dir);
   await v.set("makerworld", { token: "secret-token-value", account: "me", savedAt: 1 });
-  assert.ok(!readFileSync(file).toString("latin1").includes("secret-token-value"));
-  assert.equal((await new Vault(file, key).get("makerworld")).token, "secret-token-value");
-  await assert.rejects(new Vault(file, Buffer.alloc(32, 8)).get("makerworld"), /key/);
-  writeFileSync(file, Buffer.concat([readFileSync(file).subarray(0, 40), Buffer.from("x")]));
-  await assert.rejects(new Vault(file, key).get("makerworld"));
+  const file = path.join(dir, "sessions.json");
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+  const again = await Vault.open(dir);
+  assert.equal((await again.get("makerworld")).token, "secret-token-value");
+  assert.match(again.hostId, /^urn:uuid:[0-9a-f-]{36}$/);
+  assert.equal(again.hostId, v.hostId);
+  assert.equal(again.cookieKey.length, 32);
+});
+
+test("an old encrypted sessions.enc is brought over once with its key", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "ms-"));
+  const key = Buffer.alloc(32, 7);
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key, iv);
+  const body = Buffer.concat([c.update(JSON.stringify({ thingiverse: { token: "tv", savedAt: 1 }, _meta: { version: 1 } })), c.final()]);
+  writeFileSync(path.join(dir, "sessions.enc"), Buffer.concat([iv, c.getAuthTag(), body]));
+  const v = await Vault.open(dir, key);
+  assert.equal((await v.get("thingiverse")).token, "tv");
+  assert.equal(v.hostId, legacyHostId(key));
+  assert.ok(existsSync(path.join(dir, "sessions.enc.migrated")));
+  assert.ok(!existsSync(path.join(dir, "sessions.enc")));
+  // Without the key the old file is left alone.
+  const dir2 = mkdtempSync(path.join(tmpdir(), "ms-"));
+  writeFileSync(path.join(dir2, "sessions.enc"), Buffer.from("junk-but-kept"));
+  const empty = await Vault.open(dir2);
+  assert.equal(await empty.get("thingiverse"), undefined);
+  assert.ok(existsSync(path.join(dir2, "sessions.enc")));
 });
 
 function fakeAdapter(id, behaviour) {
@@ -139,7 +160,7 @@ test("thingiverse callback refuses a state it did not issue", async () => {
 test("chatgpt sign-in builds a PKCE request and refuses a state it did not issue", async () => {
   const { ChatGPT } = await import("../dist/chatgpt.js");
   const dir = mkdtempSync(path.join(tmpdir(), "ms-"));
-  const g = new ChatGPT(new Vault(path.join(dir, "s.enc"), Buffer.alloc(32, 3)), "host-1");
+  const g = new ChatGPT(await Vault.open(path.join(dir, "a")), "host-1");
   const u = new URL(await g.startSignIn());
   assert.equal(u.origin + u.pathname, "https://auth.openai.com/api/accounts/authorize");
   const q = u.searchParams;
@@ -152,7 +173,7 @@ test("chatgpt sign-in builds a PKCE request and refuses a state it did not issue
   await assert.rejects(g.finishSignIn("http://127.0.0.1:1455/auth/callback?code=x&state=forged"), /expired|did not start/);
   await assert.rejects(g.finishSignIn("not a url"), /isn't an address/);
   await assert.rejects(g.bearer(), (e) => e.code === "not_signed_in");
-  const withKey = new ChatGPT(new Vault(path.join(dir, "t.enc"), Buffer.alloc(32, 3)), "host-1", "sk-test");
+  const withKey = new ChatGPT(await Vault.open(path.join(dir, "b")), "host-1", "sk-test");
   assert.deepEqual(await withKey.bearer(), { token: "sk-test", via: "api_key" });
 });
 

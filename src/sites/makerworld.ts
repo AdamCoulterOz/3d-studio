@@ -2,7 +2,7 @@
 // itself calls. Search, details, print profiles and comments are public.
 // Downloads need a Bambu account: the person signs in on this service's web
 // page with Bambu's emailed 6-digit code (no password is asked for or kept),
-// and the resulting access/refresh tokens are kept in the encrypted vault.
+// and the resulting access/refresh tokens are kept in the private sign-in file.
 
 import { request } from "../http.js";
 import { htmlToText, previewUrl, videoLinks } from "../text.js";

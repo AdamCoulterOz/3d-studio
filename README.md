@@ -7,7 +7,7 @@ One search across **Printables**, **MakerWorld** and **Thingiverse**, as an MCP 
 - List and download the files: meshes and CAD files, MakerWorld print profiles (3MF projects), G-code and zip packs.
 - Read the comments (and MakerWorld ratings).
 - Look at the pictures. The MCP returns them as images an agent can see.
-- Sign in to MakerWorld and Thingiverse from the web page. The service keeps those sessions encrypted on disk.
+- Sign in to MakerWorld and Thingiverse from the web page. The service keeps those sessions in a private file on the server.
 
 It talks to each site directly, through the same public APIs their own websites use. There is no third-party index in between.
 
@@ -53,8 +53,7 @@ Requires Node 22+.
 
 ```sh
 npm ci && npm run build
-openssl rand -hex 32 > model-search.key && chmod 600 model-search.key
-MODEL_SEARCH_KEY_FILE=$PWD/model-search.key node dist/index.js
+node dist/index.js
 ```
 
 That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://127.0.0.1:3001/`. Both listen only on loopback, so neither needs a password. For a local MCP client over stdio, set `MCP_TRANSPORT=stdio`.
@@ -63,10 +62,9 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 
 | Variable | Meaning |
 |---|---|
-| `MODEL_SEARCH_KEY_FILE` | **Required** (or `MODEL_SEARCH_KEY`). Private file (`chmod 600`, owned by the service user) holding a 32-byte key, as hex or base64. It encrypts the saved sign-ins. |
-| `MODEL_SEARCH_KEY` | The same key given directly as an environment variable, for platforms that pass secrets that way. |
+| `MODEL_SEARCH_KEY_FILE` / `MODEL_SEARCH_KEY` | Only for upgrading. Older versions encrypted sign-ins in `sessions.enc` with this key. If it is set and that file is there, it is moved into `sessions.json` once and renamed `sessions.enc.migrated`. Remove the setting afterwards. |
 | `MODEL_SEARCH_PLATFORM_AUTH` | Set to `1` when a platform in front does all sign-in and is the only way in. Then an MCP request is let in only if it carries `X-Auth-User` (the platform must strip any copy a caller sends), no bearer is needed, and both listeners default to `0.0.0.0`. |
-| `MODEL_SEARCH_STATE_DIR` | Where the encrypted `sessions.enc` lives (default `./.state`, or `/state` in the container). |
+| `MODEL_SEARCH_STATE_DIR` | Where `sessions.json` (the saved sign-ins, mode `600`), `summaries.json` and `settings.json` live (default `./.state`, or `/state` in the container). |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | MCP listener (default `127.0.0.1`, `3000`, `/mcp`). `MCP_PORT` also sets the port. |
 | `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by an OAuth gateway in front. |
 | `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
@@ -84,24 +82,23 @@ docker build -t model-search-mcp .
 docker run -d --name model-search-mcp -u 1000:1000 --read-only \
   -v /path/state:/state \
   -v /path/secrets:/run/model-search:ro \
-  -e MODEL_SEARCH_KEY_FILE=/run/model-search/key \
   -e MCP_BEARER_FILE=/run/model-search/mcp-bearer \
   -e MODEL_SEARCH_WEB_URL=http://your-host:8191 \
   -p 127.0.0.1:8190:3000 -p 8191:3001 \
   model-search-mcp
 ```
 
-Secret files must be owned by UID 1000 and set to mode `600`.
+Secret files and the state folder must be owned by UID 1000. Keep secret files at mode `600`.
 
 ## Summaries and Sign in with ChatGPT
 
-Summaries use the person's ChatGPT plan through OpenAI's "Sign in with ChatGPT" for open-source tools (a public OAuth client with PKCE, registered on first use). Its redirect must be on `127.0.0.1`, which can't reach a server, so the web page opens the sign-in in a new tab. After approving, that tab lands on an error page at `http://127.0.0.1:1455/auth/callback?…`. Paste that address into the page, and the server finishes the sign-in with the PKCE verifier it kept. The tokens are kept in the encrypted vault and renewed by the server. If no one has signed in, `OPENAI_API_KEY` is used instead.
+Summaries use the person's ChatGPT plan through OpenAI's "Sign in with ChatGPT" for open-source tools (a public OAuth client with PKCE, registered on first use). Its redirect must be on `127.0.0.1`, which can't reach a server, so the web page opens the sign-in in a new tab. After approving, that tab lands on an error page at `http://127.0.0.1:1455/auth/callback?…`. Paste that address into the page, and the server finishes the sign-in with the PKCE verifier it kept. The tokens are kept in the private sign-in file and renewed by the server. If no one has signed in, `OPENAI_API_KEY` is used instead.
 
 The web page summarises a model when you open it. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
 
 ## Security notes
 
-- Saved sign-ins are encrypted with AES-256-GCM. MCP clients never see a token. They only see "signed in as …".
+- Saved sign-ins are in one file only the service user can read (mode `600`, in a mode `700` folder). Protect the state folder, and any backup of it, like a password file. MCP clients never see a token. They only see "signed in as …".
 - The web page has no sign-in of its own. Keep it on a private network, or put a sign-in proxy in front of it. Every POST needs a custom header and a same-site `Origin`, so another website open in the same browser can't drive it.
 - Keep the web page on your LAN or tailnet. Put the MCP behind an authenticating gateway.
 

@@ -37,13 +37,14 @@ function secretFile(name: string): string | undefined {
 }
 
 const stateDir = env.MODEL_SEARCH_STATE_DIR ?? path.join(process.cwd(), ".state");
-const keyFile = env.MODEL_SEARCH_KEY_FILE;
-if (!keyFile && !env.MODEL_SEARCH_KEY) {
-  console.error("MODEL_SEARCH_KEY_FILE (a chmod 600 file) or MODEL_SEARCH_KEY is required: a 32-byte key (openssl rand -hex 32).");
-  process.exit(64);
-}
-const key = keyFile ? readKeyFile(keyFile) : parseKey(env.MODEL_SEARCH_KEY!, "MODEL_SEARCH_KEY");
-const vault = new Vault(path.join(stateDir, "sessions.enc"), key);
+// Only needed once, to bring over sign-ins saved by older versions, which
+// encrypted them with this key.
+const legacyKey = env.MODEL_SEARCH_KEY_FILE
+  ? readKeyFile(env.MODEL_SEARCH_KEY_FILE)
+  : env.MODEL_SEARCH_KEY
+    ? parseKey(env.MODEL_SEARCH_KEY, "MODEL_SEARCH_KEY")
+    : undefined;
+const vault = await Vault.open(stateDir, legacyKey);
 
 const makerworld = new MakerWorld(vault);
 const thingiverse = new Thingiverse(vault, {
@@ -53,18 +54,9 @@ const thingiverse = new Thingiverse(vault, {
 const svc = new ModelSearch([new Printables(), makerworld, thingiverse]);
 
 // Summaries use the person's ChatGPT sign-in (or OPENAI_API_KEY as a fallback).
-// The host id (a urn:uuid, per OpenAI's docs) only has to be stable and opaque
-// for this server, so derive a v4-shaped UUID from the vault key.
-function hostId(): string {
-  const b = createHash("sha256").update(key).update("chatgpt-host").digest().subarray(0, 16);
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = b.toString("hex");
-  return `urn:uuid:${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
 const chatgpt = new ChatGPT(
   vault,
-  hostId(),
+  vault.hostId,
   secretFile("OPENAI_API_KEY_FILE") ?? env.OPENAI_API_KEY,
 );
 const summarizer = new Summarizer(svc, chatgpt, stateDir, env.MODEL_SEARCH_SUMMARY_MODEL);
@@ -140,7 +132,7 @@ if (env.MCP_TRANSPORT === "stdio") {
   if (webPort > 0) {
     const webHost = env.WEB_HOST ?? (platformAuth ? "0.0.0.0" : "127.0.0.1");
     const handler = createWebHandler(svc, makerworld, thingiverse, {
-      cookieKey: createHash("sha256").update(key).update("web-cookie").digest(),
+      cookieKey: vault.cookieKey,
       publicUrl: webUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",
       ai: { chatgpt, summarizer },
