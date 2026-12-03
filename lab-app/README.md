@@ -6,7 +6,7 @@ App definitions for Home Lab's lab-app platform, applied with the Lab Apps MCP
 | App | Web | MCP | Notes |
 |---|---|---|---|
 | `printer` | https://printer.adamcoulter.au (only for one-use lab-app upload links) | https://mcp.adamcoulter.au/printer | Builds bambu-printer-mcp at a pinned commit. State in /data: `home/`, `secrets/`. |
-| `slicer` | none | https://mcp.adamcoulter.au/slicer | Builds OrcaSlicer's deploy/orca at a pinned commit on a released, hash-checked Orca bundle. State in /data: `home/`, `artifacts/`. |
+| `slicer` | none | https://mcp.adamcoulter.au/slicer | Builds on 3D Printing's `orca-base` in lab-app's registry and adds the gateway at a pinned OrcaSlicer commit. State in /data: `home/`, `artifacts/`. |
 | `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | Builds model-search-mcp at a pinned commit. State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`. |
 
 ## Updating `models`
@@ -21,11 +21,11 @@ Waiting on Home Lab to deploy lab-app's shared folders and upload links. Call
 the slicer offers `print-outbox` and reads `print-store`. lab-app gives each
 share its own setgid group, which both services pick up from the folder.
 
-1. Slicer image: the `orca-build-*` tag in `slicer/app.yaml` must have a
-   release on AdamCoulterOz/OrcaSlicer (pushing the tag runs the bundle build,
-   up to 6 hours). Put the release's `.sha256` value in `BUNDLE_SHA256`.
-2. `plan` slicer (bundle: `git -C OrcaSlicer archive <REF>:deploy/orca | gzip | base64 -w0`)
-   and printer (bundle: a base64 tar.gz of `printer/Dockerfile`). Tell Adam
+1. Slicer image: Home Lab copies the server's `orca-mcp:printer-choice-a60b71a`
+   into the registry once as 3D Printing's `orca-base`; check the name in
+   `slicer/Dockerfile` (`BASE`). Later, build it from source with OrcaSlicer's
+   `deploy/orca/Dockerfile.release` once lab-app's build engine supports it.
+2. `plan` slicer and printer (bundle: a base64 tar.gz of each app's Dockerfile). Tell Adam
    anything marked `exposes_more`. `apply` slicer, then printer.
 3. Ask Home Lab to copy the old state in (we don't change the server by hand),
    with the old containers stopped, never uninstalled:

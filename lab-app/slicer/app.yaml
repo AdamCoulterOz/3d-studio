@@ -1,19 +1,14 @@
 # Orca slicer (hosted OrcaSlicer MCP) on the Home Lab lab-app platform.
-# Bundle: the files of OrcaSlicer's deploy/orca at REF, at the bundle's root:
-#   git -C OrcaSlicer archive <REF>:deploy/orca | gzip | base64 -w0
-# Dockerfile.release downloads the CI-built Orca bundle released as
-# BUNDLE_TAG, checks it against BUNDLE_SHA256, and adds those runtime files.
+# Bundle: send lab-app/slicer/Dockerfile. It builds on 3D Printing's orca-base
+# image in lab-app's registry and adds the gateway at REF.
 # State in /data: home/ (Orca profiles, workspaces) and artifacts/ (exports).
 apiVersion: homelab/v1
 owner: 3d-printing
 name: slicer
 build:
-  dockerfile: Dockerfile.release
+  dockerfile: Dockerfile
   args:
-    REF: 22149fa2346705c28d1d3a936ebebbf84175e9b4   # deploy/orca sources sent as the bundle
-    BUNDLE_TAG: orca-build-20261203
-    BUNDLE_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"  # set from the release
-    ARTIFACT_ROOT: /data/artifacts
+    REF: 22149fa2346705c28d1d3a936ebebbf84175e9b4
 mcp:
   port: 3000
   path: /mcp
