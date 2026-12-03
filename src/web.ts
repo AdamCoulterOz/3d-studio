@@ -12,7 +12,9 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { AiError, type ChatGPT } from "./chatgpt.js";
 import { fetchBytes, parseModelUrl, type ModelSearch } from "./service.js";
+import type { Summarizer } from "./summary.js";
 import type { MakerWorld } from "./sites/makerworld.js";
 import type { Thingiverse } from "./sites/thingiverse.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
@@ -27,6 +29,8 @@ export interface WebOptions {
   publicUrl?: string;
   /** Always mark cookies Secure. Otherwise they are Secure only on requests a proxy says came in over HTTPS. */
   secureCookie: boolean;
+  /** ChatGPT sign-in and model summaries, when set up. */
+  ai?: { chatgpt: ChatGPT; summarizer: Summarizer };
 }
 
 function sign(key: Buffer, value: string) {
@@ -109,7 +113,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "Cross-site request refused." });
       }
 
-      if (p === "/api/status") return send(res, 200, { sites: await svc.statuses(), thingiverseOAuth: Boolean(tv.oauth.clientId && tv.oauth.clientSecret), callbackUrl: callbackUrl(req) });
+      if (p === "/api/status") return send(res, 200, { sites: await svc.statuses(), chatgpt: opts.ai ? await opts.ai.chatgpt.status() : undefined, thingiverseOAuth: Boolean(tv.oauth.clientId && tv.oauth.clientSecret), callbackUrl: callbackUrl(req) });
 
       if (p === "/api/search") {
         const q = url.searchParams.get("q") ?? "";
@@ -169,7 +173,27 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         return res.end(f.bytes);
       }
 
+      // ---- summaries ----
+      if (p === "/api/summary" && req.method === "POST") {
+        if (!opts.ai) return send(res, 404, { error: "Summaries are not set up on this server." });
+        const r = ref();
+        const result = url.searchParams.get("cached") === "1"
+          ? await opts.ai.summarizer.cached(r.site, r.id)
+          : await opts.ai.summarizer.summarize(r.site, r.id, { refresh: url.searchParams.get("refresh") === "1" });
+        return send(res, 200, result ?? { cached: false, summary: null });
+      }
+
       // ---- sign-ins ----
+      if (p === "/api/chatgpt/start" && req.method === "POST") {
+        if (!opts.ai) return send(res, 404, { error: "Summaries are not set up on this server." });
+        return send(res, 200, { url: await opts.ai.chatgpt.startSignIn() });
+      }
+      if (p === "/api/chatgpt/finish" && req.method === "POST") {
+        if (!opts.ai) return send(res, 404, { error: "Summaries are not set up on this server." });
+        const { url: pasted } = await readJson(req);
+        const account = await opts.ai.chatgpt.finishSignIn(String(pasted ?? ""));
+        return send(res, 200, { ok: true, account });
+      }
       if (p === "/api/makerworld/send-code" && req.method === "POST") {
         const { email } = await readJson(req);
         if (!/^[^@\s]+@[^@\s]+$/.test(String(email ?? ""))) return send(res, 400, { error: "Enter your Bambu account email." });
@@ -193,6 +217,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         const { site } = await readJson(req);
         if (site === "makerworld") await mw.signOut();
         else if (site === "thingiverse") await tv.signOut();
+        else if (site === "chatgpt" && opts.ai) await opts.ai.chatgpt.signOut();
         else return send(res, 400, { error: "Unknown site." });
         return send(res, 200, { ok: true });
       }
@@ -233,6 +258,10 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
       return send(res, 404, { error: "Not found" });
     } catch (error) {
       const e = error as Error;
+      if (e instanceof AiError) {
+        const aiStatus = { not_signed_in: 409, sign_in_failed: 400, usage_limit: 429, upstream: 502 } as const;
+        return send(res, aiStatus[e.code], { error: e.message, code: e.code });
+      }
       const status = e instanceof SiteError ? ({ needs_sign_in: 401, blocked: 502, not_found: 404, rate_limited: 429, bad_request: 400, upstream: 502 } as const)[e.code] : 500;
       return send(res, status, { error: e.message, code: e instanceof SiteError ? e.code : "error" });
     }

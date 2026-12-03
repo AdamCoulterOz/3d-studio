@@ -6,7 +6,9 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { request } from "./http.js";
 import { previewUrl, sniffImageType } from "./text.js";
+import { AiError, type ChatGPT } from "./chatgpt.js";
 import { parseModelUrl, type ModelSearch } from "./service.js";
+import type { Summarizer } from "./summary.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
 
 const VERSION = "0.1.0";
@@ -37,7 +39,7 @@ function ok(data: unknown, text?: string): CallToolResult {
 
 function fail(error: unknown): CallToolResult {
   const e = error as Error;
-  const code = e instanceof SiteError ? e.code : "error";
+  const code = e instanceof SiteError || e instanceof AiError ? e.code : "error";
   const hint =
     code === "needs_sign_in"
       ? " Ask the person to sign in on the model search web page (see site_status for its address)."
@@ -59,6 +61,8 @@ export interface McpOptions {
   webUrl?: string;
   maxInlineBytes: number;
   maxImageBytes: number;
+  summarizer?: Summarizer;
+  chatgpt?: ChatGPT;
 }
 
 export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
@@ -68,6 +72,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       instructions:
         "Search Printables, MakerWorld and Thingiverse together. Start with search_models, then get_model for full details, " +
         "list_model_files for the downloadable files, list_comments for what makers said, and view_images to look at photos. " +
+        "summarize_model gives one structured summary of a model, its files and its comments. " +
         "To hand a file to the printer service, call get_download_link and pass its url to the printer's workspace_import_file " +
         "(links expire, so get a fresh one right before importing). Respect each model's licence when suggesting what to do with it. " +
         "If a site says it needs a sign-in, call site_status and ask the person to sign in on the web page it names.",
@@ -245,6 +250,28 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       }),
   );
 
+  if (opts.summarizer) {
+    const summarizer = opts.summarizer;
+    server.registerTool(
+      "summarize_model",
+      {
+        title: "Summarize a model",
+        description:
+          "Read a model's whole listing, files and every comment, and return one structured JSON summary: a clean title and description, " +
+          "details and print settings, what each file is for, and what the community says (overall sentiment, positives, issues with fixes, tips). " +
+          "Uses the person's ChatGPT sign-in. Cached per model until its title, description or files list changes; refresh: true makes a new one. " +
+          "A new summary can take a minute.",
+        inputSchema: { ...modelRef, refresh: z.boolean().default(false).describe("Ignore the cached summary and make a new one.") },
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      (a) =>
+        guard(async () => {
+          const ref = resolve(a);
+          return ok(await summarizer.summarize(ref.site, ref.id, { refresh: a.refresh }));
+        }),
+    );
+  }
+
   server.registerTool(
     "site_status",
     {
@@ -253,7 +280,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
-    () => guard(async () => ok({ web_page: opts.webUrl ?? "(not configured)", sites: await svc.statuses() })),
+    () => guard(async () => ok({ web_page: opts.webUrl ?? "(not configured)", sites: await svc.statuses(), chatgpt: opts.chatgpt ? await opts.chatgpt.status() : undefined })),
   );
 
   return server;

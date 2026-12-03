@@ -11,8 +11,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { ChatGPT } from "./chatgpt.js";
 import { buildMcpServer } from "./mcp.js";
 import { ModelSearch } from "./service.js";
+import { Summarizer } from "./summary.js";
 import { MakerWorld } from "./sites/makerworld.js";
 import { Printables } from "./sites/printables.js";
 import { Thingiverse } from "./sites/thingiverse.js";
@@ -50,11 +52,30 @@ const thingiverse = new Thingiverse(vault, {
 });
 const svc = new ModelSearch([new Printables(), makerworld, thingiverse]);
 
+// Summaries use the person's ChatGPT sign-in (or OPENAI_API_KEY as a fallback).
+// The host id (a urn:uuid, per OpenAI's docs) only has to be stable and opaque
+// for this server, so derive a v4-shaped UUID from the vault key.
+function hostId(): string {
+  const b = createHash("sha256").update(key).update("chatgpt-host").digest().subarray(0, 16);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = b.toString("hex");
+  return `urn:uuid:${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+const chatgpt = new ChatGPT(
+  vault,
+  hostId(),
+  secretFile("OPENAI_API_KEY_FILE") ?? env.OPENAI_API_KEY,
+);
+const summarizer = new Summarizer(svc, chatgpt, stateDir, env.MODEL_SEARCH_SUMMARY_MODEL);
+
 const webUrl = env.MODEL_SEARCH_WEB_URL ?? env.PUBLIC_URL;
 const mcpOptions = {
   webUrl,
   maxInlineBytes: Number(env.MODEL_SEARCH_MAX_INLINE_BYTES ?? 25 * 1024 * 1024),
   maxImageBytes: Number(env.MODEL_SEARCH_MAX_IMAGE_BYTES ?? 4 * 1024 * 1024),
+  summarizer,
+  chatgpt,
 };
 
 if (env.MCP_TRANSPORT === "stdio") {
@@ -122,6 +143,7 @@ if (env.MCP_TRANSPORT === "stdio") {
       cookieKey: createHash("sha256").update(key).update("web-cookie").digest(),
       publicUrl: webUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",
+      ai: { chatgpt, summarizer },
     });
     createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
   }

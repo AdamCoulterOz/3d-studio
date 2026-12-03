@@ -20,7 +20,9 @@ export interface SiteSession {
   extra?: Record<string, string>;
 }
 
-type Data = Partial<Record<SiteId, SiteSession>> & { _meta?: { version: 1 } };
+/** A site's sign-in, or the ChatGPT sign-in used for summaries. */
+export type VaultKey = SiteId | "chatgpt";
+type Data = Partial<Record<VaultKey, SiteSession>> & { _meta?: { version: 1 } };
 
 export function readKeyFile(file: string): Buffer {
   const info = statSync(file);
@@ -80,12 +82,12 @@ export class Vault {
     await fs.rename(tmp, this.file);
   }
 
-  async get(site: SiteId): Promise<SiteSession | undefined> {
+  async get(site: VaultKey): Promise<SiteSession | undefined> {
     await this.load();
     return this.data[site];
   }
 
-  async set(site: SiteId, session: SiteSession | undefined): Promise<void> {
+  async set(site: VaultKey, session: SiteSession | undefined): Promise<void> {
     await this.load();
     if (session) this.data[site] = session;
     else delete this.data[site];

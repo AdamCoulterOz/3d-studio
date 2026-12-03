@@ -135,3 +135,51 @@ test("thingiverse callback refuses a state it did not issue", async () => {
   });
 });
 
+
+test("chatgpt sign-in builds a PKCE request and refuses a state it did not issue", async () => {
+  const { ChatGPT } = await import("../dist/chatgpt.js");
+  const dir = mkdtempSync(path.join(tmpdir(), "ms-"));
+  const g = new ChatGPT(new Vault(path.join(dir, "s.enc"), Buffer.alloc(32, 3)), "host-1");
+  const u = new URL(await g.startSignIn());
+  assert.equal(u.origin + u.pathname, "https://auth.openai.com/api/accounts/authorize");
+  const q = u.searchParams;
+  assert.equal(q.get("client_id"), "dynamic_agent_client");
+  assert.equal(q.get("redirect_uri"), "http://127.0.0.1:1455/auth/callback");
+  assert.equal(q.get("code_challenge_method"), "S256");
+  assert.equal(q.get("ext_agent_host_id"), "host-1");
+  assert.match(q.get("scope"), /chatgpt\.tokens\.use\.direct/);
+  assert.match(q.get("scope"), /offline_access/);
+  await assert.rejects(g.finishSignIn("http://127.0.0.1:1455/auth/callback?code=x&state=forged"), /expired|did not start/);
+  await assert.rejects(g.finishSignIn("not a url"), /isn't an address/);
+  await assert.rejects(g.bearer(), (e) => e.code === "not_signed_in");
+  const withKey = new ChatGPT(new Vault(path.join(dir, "t.enc"), Buffer.alloc(32, 3)), "host-1", "sk-test");
+  assert.deepEqual(await withKey.bearer(), { token: "sk-test", via: "api_key" });
+});
+
+test("summary cache follows title, description and files only", async () => {
+  const { fingerprint, parseSse, Summarizer } = await import("../dist/summary.js");
+  const files = [{ id: "b", name: "b.stl", size: 2 }, { id: "a", name: "a.stl", size: 1 }];
+  const base = fingerprint({ title: "Box", description: "A box" }, files);
+  assert.equal(fingerprint({ title: "Box", description: "A box" }, [...files].reverse()), base);
+  assert.notEqual(fingerprint({ title: "Box 2", description: "A box" }, files), base);
+  assert.notEqual(fingerprint({ title: "Box", description: "A box!" }, files), base);
+  assert.notEqual(fingerprint({ title: "Box", description: "A box" }, files.slice(1)), base);
+
+  const sse = 'event: x\ndata: {"type":"response.output_text.delta","delta":"{\\"a\\":"}\n\ndata: {"type":"response.output_text.delta","delta":"1}"}\n\n';
+  assert.deepEqual(parseSse(sse), { output: '{"a":1}' });
+  assert.equal(parseSse('data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"x"}}}\n\n').error.code, "subscription_sharing_usage_limit_exceeded");
+
+  const dir = mkdtempSync(path.join(tmpdir(), "ms-"));
+  const adapter = {
+    ...fakeAdapter("printables"),
+    async details(id) { return { site: "printables", id, url: "", title: "Box", description: "A box", stats: {}, images: [], videos: [] }; },
+    async files() { return files; },
+    async comments() { throw new Error("comments should not be read on a cache hit"); },
+  };
+  writeFileSync(path.join(dir, "summaries.json"), JSON.stringify({ "printables:1": { fingerprint: base, createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Box" } } }));
+  const s = new Summarizer(new ModelSearch([adapter]), { bearer: async () => { throw new Error("AI should not be called on a cache hit"); } }, dir);
+  const r = await s.summarize("printables", "1");
+  assert.equal(r.cached, true);
+  assert.equal(r.summary.title, "Box");
+  assert.equal((await s.cached("printables", "1")).cached, true);
+});

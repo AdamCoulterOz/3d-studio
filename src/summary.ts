@@ -1,0 +1,307 @@
+// Model summaries: read a model's whole record (details, files and every
+// comment) and ask the model behind the person's ChatGPT sign-in for one
+// structured JSON summary. Results are cached per model, keyed on the parts
+// that define the model itself: title, description and files list. New
+// comments alone don't invalidate a summary; `refresh` forces a new one.
+
+import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { AiError, OPENAI_API, type ChatGPT } from "./chatgpt.js";
+import { send } from "./http.js";
+import type { ModelSearch } from "./service.js";
+import type { Comment, ModelDetail, ModelFile, SiteId } from "./types.js";
+
+const MAX_COMMENT_PAGES = 25;
+const MAX_COMMENTS = 600;
+const MAX_INPUT_CHARS = 150_000;
+
+const str = { type: "string" } as const;
+const nstr = { type: ["string", "null"] } as const;
+const strs = { type: "array", items: str } as const;
+const int = { type: "integer" } as const;
+function obj(properties: Record<string, unknown>) {
+  return { type: "object", additionalProperties: false, required: Object.keys(properties), properties };
+}
+
+/** The JSON the summary always has (strict structured output). */
+export const SUMMARY_SCHEMA = obj({
+  title: { ...str, description: "A clean, plain title: no emoji, no ALL CAPS, no marketing filler." },
+  one_line: { ...str, description: "One sentence saying what this is." },
+  description: { ...str, description: "A clean, well-organised description in plain language, from the designer's text." },
+  details: obj({
+    designer: nstr,
+    license: nstr,
+    category: nstr,
+    tags: strs,
+    use_cases: strs,
+    dimensions: { ...nstr, description: "Size or fit information, when stated." },
+    print_settings: obj({
+      materials: strs,
+      nozzle: nstr,
+      layer_height: nstr,
+      infill: nstr,
+      walls: nstr,
+      supports: nstr,
+      orientation: nstr,
+      other: strs,
+    }),
+    hardware_needed: { ...strs, description: "Screws, magnets, inserts and other non-printed parts." },
+    assembly: nstr,
+    printer_notes: { ...nstr, description: "Printer-specific notes, e.g. multi-colour/AMS, bed size, enclosure." },
+  }),
+  files: {
+    type: "array",
+    description: "Every file in the files list, in the same order, with what it is for.",
+    items: obj({ name: str, purpose: str, needed: { type: "string", enum: ["required", "optional", "alternative", "reference"] }, notes: nstr }),
+  },
+  community: obj({
+    overall: { type: "string", enum: ["positive", "mostly_positive", "mixed", "mostly_negative", "negative", "not_enough_feedback"] },
+    summary: { ...str, description: "What makers say overall, in two to four sentences." },
+    positives: { type: "array", items: obj({ point: str, mentions: int }) },
+    issues: {
+      type: "array",
+      items: obj({ issue: str, severity: { type: "string", enum: ["minor", "moderate", "major"] }, mentions: int, fix: { ...nstr, description: "A fix or workaround makers suggested, if any." } }),
+    },
+    tips: { ...strs, description: "Practical tips makers shared." },
+  }),
+  comments_read: int,
+});
+
+const INSTRUCTIONS = `You summarise one 3D-printable model listing for a maker deciding whether to print it.
+Use only the listing text, files list and comments given. Never invent settings, sizes or files.
+Write in plain, simple English. Use null or an empty list when something isn't stated.
+For "files", cover every listed file in order and say what each one is for (e.g. the main part, a variant size, a test piece, a print profile).
+For "community", read every comment. Group repeated points and count roughly how many comments raise each one in "mentions".
+Put real problems (failed prints, bad fit, missing parts, errors in the files) in "issues", with any fix makers suggested.
+Ignore spam, thanks-only and off-topic comments, but count them in comments_read.
+If there are fewer than about three substantive comments, use "not_enough_feedback".`;
+
+export interface ModelSummaryResult {
+  site: SiteId;
+  id: string;
+  cached: boolean;
+  createdAt: string;
+  model: string;
+  summary: Record<string, unknown>;
+}
+
+interface CacheEntry {
+  fingerprint: string;
+  createdAt: string;
+  model: string;
+  summary: Record<string, unknown>;
+}
+
+export function fingerprint(detail: Pick<ModelDetail, "title" | "description">, files: Pick<ModelFile, "id" | "name" | "size">[]): string {
+  const list = files.map((f) => [f.id, f.name, f.size ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  return createHash("sha256").update(JSON.stringify({ t: detail.title.trim(), d: (detail.description ?? "").trim(), f: list })).digest("hex");
+}
+
+function commentLines(list: Comment[], depth = 0): string[] {
+  const out: string[] = [];
+  for (const c of list) {
+    const meta = [c.author?.name ?? "someone", c.created?.slice(0, 10), c.rating ? `${c.rating}★` : "", c.likes ? `${c.likes} likes` : ""].filter(Boolean).join(", ");
+    out.push(`${"  ".repeat(depth)}- (${meta}) ${c.text.replace(/\s+/g, " ").trim()}`);
+    if (c.replies?.length) out.push(...commentLines(c.replies, depth + 1));
+  }
+  return out;
+}
+
+export function parseSse(text: string): { output?: string; error?: { code?: string; message?: string } } {
+  let delta = "";
+  let done: string | undefined;
+  for (const block of text.split(/\n\n/)) {
+    const data = block
+      .split("\n")
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).trim())
+      .join("\n");
+    if (!data || data === "[DONE]") continue;
+    let ev: any;
+    try {
+      ev = JSON.parse(data);
+    } catch {
+      continue;
+    }
+    if (ev.type === "response.output_text.delta") delta += ev.delta ?? "";
+    else if (ev.type === "response.output_text.done") done = ev.text;
+    else if (ev.type === "response.failed" || ev.type === "error") {
+      const e = ev.response?.error ?? ev.error ?? ev;
+      return { error: { code: e.code, message: e.message } };
+    }
+  }
+  return { output: done ?? (delta || undefined) };
+}
+
+export class Summarizer {
+  private inFlight = new Map<string, Promise<ModelSummaryResult>>();
+  private cache?: Record<string, CacheEntry>;
+  private writing: Promise<void> = Promise.resolve();
+  private listedModel?: string;
+
+  constructor(
+    private readonly svc: ModelSearch,
+    private readonly ai: ChatGPT,
+    private readonly stateDir: string,
+    private readonly modelOverride?: string,
+  ) {}
+
+  private get file() {
+    return path.join(this.stateDir, "summaries.json");
+  }
+
+  private async load(): Promise<Record<string, CacheEntry>> {
+    if (this.cache) return this.cache;
+    try {
+      this.cache = JSON.parse(await fs.readFile(this.file, "utf8"));
+    } catch {
+      this.cache = {};
+    }
+    return this.cache!;
+  }
+
+  private async store(key: string, entry: CacheEntry) {
+    const cache = await this.load();
+    cache[key] = entry;
+    this.writing = this.writing.then(async () => {
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      await fs.mkdir(this.stateDir, { recursive: true });
+      await fs.writeFile(tmp, JSON.stringify(cache), { mode: 0o600 });
+      await fs.rename(tmp, this.file);
+    });
+    await this.writing;
+  }
+
+  /** The cached summary when it still matches, without calling the AI. */
+  async cached(site: SiteId, id: string): Promise<ModelSummaryResult | undefined> {
+    const adapter = this.svc.site(site);
+    const [detail, files] = await Promise.all([adapter.details(id), adapter.files(id).catch(() => [])]);
+    const hit = (await this.load())[`${site}:${id}`];
+    if (hit && hit.fingerprint === fingerprint(detail, files)) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
+    return undefined;
+  }
+
+  summarize(site: SiteId, id: string, opts: { refresh?: boolean } = {}): Promise<ModelSummaryResult> {
+    const key = `${site}:${id}`;
+    let job = this.inFlight.get(key);
+    if (!job) {
+      job = this.run(site, id, opts.refresh ?? false).finally(() => this.inFlight.delete(key));
+      this.inFlight.set(key, job);
+    }
+    return job;
+  }
+
+  private async run(site: SiteId, id: string, refresh: boolean): Promise<ModelSummaryResult> {
+    const adapter = this.svc.site(site);
+    const [detail, files] = await Promise.all([adapter.details(id), adapter.files(id).catch(() => [] as ModelFile[])]);
+    const fp = fingerprint(detail, files);
+    const key = `${site}:${id}`;
+    const hit = (await this.load())[key];
+    if (!refresh && hit && hit.fingerprint === fp) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
+
+    const comments: Comment[] = [];
+    let cursor: string | undefined;
+    for (let pageNo = 0; pageNo < MAX_COMMENT_PAGES && comments.length < MAX_COMMENTS; pageNo++) {
+      const page = await adapter.comments(id, { limit: 50, cursor }).catch(() => undefined);
+      if (!page) break;
+      comments.push(...page.items);
+      if (!page.next || !page.items.length) break;
+      cursor = page.next;
+    }
+
+    const listing = {
+      site,
+      url: detail.url,
+      title: detail.title,
+      designer: detail.author?.name,
+      license: detail.license,
+      category: detail.category,
+      tags: detail.tags,
+      published: detail.published,
+      stats: detail.stats,
+      remix_of: detail.remixOf,
+      print_settings: detail.printSettings,
+      extra: detail.extra,
+    };
+    const fileList = files.map((f) => ({ name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: f.details }));
+    let commentText = commentLines(comments).join("\n");
+    const head = `LISTING:\n${JSON.stringify(listing, null, 1)}\n\nDESCRIPTION:\n${detail.description ?? "(none)"}\n\nFILES:\n${JSON.stringify(fileList, null, 1)}\n\n`;
+    const room = MAX_INPUT_CHARS - head.length - 200;
+    let note = "";
+    if (commentText.length > room) {
+      commentText = commentText.slice(0, Math.max(0, room));
+      note = " (cut short: only the first comments fit)";
+    }
+    const input = `${head}COMMENTS (${comments.length} read${detail.stats.comments ? ` of about ${detail.stats.comments}` : ""}${note}):\n${commentText || "(none)"}`;
+
+    const { output, model } = await this.ask(input);
+    let summary: Record<string, unknown>;
+    try {
+      summary = JSON.parse(output);
+    } catch {
+      throw new AiError("The summary came back in an unexpected shape. Try again.", "upstream");
+    }
+    const entry: CacheEntry = { fingerprint: fp, createdAt: new Date().toISOString(), model, summary };
+    await this.store(key, entry);
+    return { site, id, cached: false, createdAt: entry.createdAt, model, summary };
+  }
+
+  private async pickModel(token: string): Promise<string> {
+    if (this.modelOverride) return this.modelOverride;
+    if (this.listedModel) return this.listedModel;
+    const res = await send(new URL(`${OPENAI_API}/models`), {
+      method: "GET",
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = (await res.json().catch(() => ({}))) as { data?: { id: string; visibility?: string }[] };
+    const listed = (data.data ?? []).filter((m) => m.visibility === "list");
+    if (!res.ok || !listed.length) {
+      throw new AiError("Couldn't find a model to use for summaries. Set MODEL_SEARCH_SUMMARY_MODEL.", "upstream");
+    }
+    this.listedModel = listed[0].id;
+    return this.listedModel;
+  }
+
+  private async ask(input: string): Promise<{ output: string; model: string }> {
+    const { token } = await this.ai.bearer();
+    const model = await this.pickModel(token);
+    const res = await send(new URL(`${OPENAI_API}/responses`), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "text/event-stream", "content-type": "application/json", "user-agent": "model-search-mcp/0.1" },
+      body: JSON.stringify({
+        model,
+        instructions: INSTRUCTIONS,
+        input,
+        text: { format: { type: "json_schema", name: "model_summary", strict: true, schema: SUMMARY_SCHEMA } },
+        store: false,
+        stream: true,
+      }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(240_000),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = text.slice(0, 300);
+      try {
+        msg = JSON.parse(text).error?.message ?? msg;
+      } catch {
+        // keep the raw text
+      }
+      if (res.status === 401) throw new AiError(`OpenAI refused the sign-in (${msg}). Sign in with ChatGPT again on the web page.`, "not_signed_in");
+      throw new AiError(`OpenAI answered ${res.status}: ${msg}`, "upstream");
+    }
+    const parsed = parseSse(text);
+    if (parsed.error) {
+      const limit = /usage_limit|usage_unavailable/.test(parsed.error.code ?? "");
+      throw new AiError(
+        limit ? "Your ChatGPT plan's usage limit for other apps is used up for now. Try again later." : `The summary failed: ${parsed.error.message ?? parsed.error.code}`,
+        limit ? "usage_limit" : "upstream",
+      );
+    }
+    if (!parsed.output) throw new AiError("The summary came back empty. Try again.", "upstream");
+    return { output: parsed.output, model };
+  }
+}

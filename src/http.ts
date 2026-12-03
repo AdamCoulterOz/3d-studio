@@ -63,7 +63,7 @@ export interface RequestOptions {
 // node:https sends only the headers we set.
 const NO_BODY = new Set([101, 204, 205, 304]);
 
-function send(
+export function send(
   url: URL,
   init: { method: string; headers: Record<string, string>; body?: string | URLSearchParams; redirect: RequestRedirect; signal: AbortSignal },
   hops = 0,

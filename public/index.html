@@ -60,6 +60,12 @@ td, th { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: lef
 .accounts h3 { margin: 0 0 6px; font-size: 16px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .hidden { display: none !important; }
+.sum h4 { margin: 14px 0 4px; font-size: 14px; }
+.sum ul { margin: 4px 0; padding-left: 20px; }
+.sum .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--line); }
+.sum .pill.positive, .sum .pill.mostly_positive { background: #1f7a3a; color: #fff; }
+.sum .pill.mixed { background: #8a6d00; color: #fff; }
+.sum .pill.negative, .sum .pill.mostly_negative { background: #a12a2a; color: #fff; }
 code { font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
 @media (max-width: 600px) { .gallery img { height: 160px; } .bar h1 { width: 100%; } }
 </style>
@@ -103,7 +109,7 @@ async function api(path, opts = {}) {
   if (opts.body !== undefined) { init.method = "POST"; init.headers["content-type"] = "application/json"; init.body = JSON.stringify(opts.body); }
   const res = await fetch(path, init);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) { const e = new Error(data.error || res.statusText); e.code = data.code; throw e; }
   return data;
 }
 
@@ -170,8 +176,9 @@ async function openModel(site, id, title, url) {
         ${m.license ? " · licence " + esc(m.license) : ""}${m.published ? " · " + esc(m.published.slice(0, 10)) : ""}
         · ♥ ${num(m.stats.likes)} · ⤓ ${num(m.stats.downloads)}${m.stats.makes != null ? " · makes " + num(m.stats.makes) : ""}${m.stats.comments != null ? " · comments " + num(m.stats.comments) : ""}</div>
       <div class="gallery">${m.images.map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noopener"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(i.preview || i.url)}" alt="${esc(i.caption || "")}"></a>`).join("")}</div>
-      <div class="tabs"><button data-t="about" class="on">About</button><button data-t="files">Files</button><button data-t="comments">Comments</button>${m.videos.length ? '<button data-t="videos">Videos (' + m.videos.length + ")</button>" : ""}</div>
-      <div id="tab-about"><p class="meta">${(m.tags || []).map(esc).join(" · ")}${m.category ? "<br>Category: " + esc(m.category) : ""}</p>
+      <div class="tabs"><button data-t="summary" class="on">Summary</button><button data-t="about">About</button><button data-t="files">Files</button><button data-t="comments">Comments</button>${m.videos.length ? '<button data-t="videos">Videos (' + m.videos.length + ")</button>" : ""}</div>
+      <div id="tab-summary" class="sum"><p class="meta">Summarising this model, its files and comments… a new summary can take a minute.</p></div>
+      <div id="tab-about" class="hidden"><p class="meta">${(m.tags || []).map(esc).join(" · ")}${m.category ? "<br>Category: " + esc(m.category) : ""}</p>
         ${m.remixOf?.length ? `<p class="meta">Remix of: ${m.remixOf.map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a>`).join(", ")}</p>` : ""}
         <div class="desc">${esc(m.description || "")}</div></div>
       <div id="tab-files" class="hidden"><p class="meta">Loading files…</p></div>
@@ -180,11 +187,49 @@ async function openModel(site, id, title, url) {
     let filesLoaded = false, commentsLoaded = false;
     $("#mBody").querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
       $("#mBody").querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-      ["about", "files", "comments", "videos"].forEach((t) => $("#tab-" + t)?.classList.toggle("hidden", t !== b.dataset.t));
+      ["summary", "about", "files", "comments", "videos"].forEach((t) => $("#tab-" + t)?.classList.toggle("hidden", t !== b.dataset.t));
       if (b.dataset.t === "files" && !filesLoaded) { filesLoaded = true; loadFiles(site, id, q); }
       if (b.dataset.t === "comments" && !commentsLoaded) { commentsLoaded = true; loadComments(site, id, q); }
     });
+    loadSummary(q);
   } catch (err) { $("#mBody").innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+}
+
+const list = (xs, f = esc) => xs?.length ? `<ul>${xs.map((x) => `<li>${f(x)}</li>`).join("")}</ul>` : '<p class="meta">None mentioned.</p>';
+const WORDS = { positive: "Positive", mostly_positive: "Mostly positive", mixed: "Mixed", mostly_negative: "Mostly negative", negative: "Negative", not_enough_feedback: "Not enough feedback" };
+
+async function loadSummary(q, refresh) {
+  const el = $("#tab-summary"); if (!el) return;
+  if (refresh) el.innerHTML = '<p class="meta">Making a new summary… this can take a minute.</p>';
+  try {
+    const r = await api("/api/summary?" + q + (refresh ? "&refresh=1" : ""), { body: {} });
+    if (!$("#tab-summary")) return;
+    const s = r.summary, d = s.details, ps = d.print_settings, c = s.community;
+    const kv = (label, v) => v ? `<div><b>${label}:</b> ${esc(v)}</div>` : "";
+    el.innerHTML = `
+      <h3 style="margin:6px 0 2px">${esc(s.title)}</h3><p class="meta">${esc(s.one_line)}</p>
+      <h4>What makers say <span class="pill ${esc(c.overall)}">${esc(WORDS[c.overall] || c.overall)}</span></h4><p>${esc(c.summary)}</p>
+      <h4>Good</h4>${list(c.positives, (x) => `${esc(x.point)} <span class="meta">(${x.mentions})</span>`)}
+      <h4>Issues</h4>${list(c.issues, (x) => `<b>${esc(x.severity)}</b>: ${esc(x.issue)} <span class="meta">(${x.mentions})</span>${x.fix ? `<div class="meta">Fix: ${esc(x.fix)}</div>` : ""}`)}
+      ${c.tips.length ? `<h4>Tips</h4>${list(c.tips)}` : ""}
+      <h4>Files</h4>${list(s.files, (f) => `<b>${esc(f.name)}</b> <span class="meta">${esc(f.needed)}</span> — ${esc(f.purpose)}${f.notes ? `<div class="meta">${esc(f.notes)}</div>` : ""}`)}
+      <h4>Print settings</h4>${kv("Materials", ps.materials.join(", "))}${kv("Nozzle", ps.nozzle)}${kv("Layer height", ps.layer_height)}${kv("Infill", ps.infill)}${kv("Walls", ps.walls)}${kv("Supports", ps.supports)}${kv("Orientation", ps.orientation)}${ps.other.length ? list(ps.other) : ""}
+      ${d.hardware_needed.length ? `<h4>Hardware needed</h4>${list(d.hardware_needed)}` : ""}
+      ${kv("Assembly", d.assembly)}${kv("Size / fit", d.dimensions)}${kv("Printer notes", d.printer_notes)}${kv("Licence", d.license)}
+      <h4>Description</h4><div class="desc">${esc(s.description)}</div>
+      <p class="meta" style="margin-top:14px">${r.cached ? "Saved summary" : "New summary"} from ${esc(r.createdAt.slice(0, 16).replace("T", " "))} · ${esc(r.model)} · ${s.comments_read} comments read
+        · <a href="#" id="sumRefresh">Make a new one</a> · <a href="#" id="sumJson">Show JSON</a></p>
+      <pre id="sumRaw" class="hidden" style="white-space:pre-wrap;font-size:12px"></pre>`;
+    $("#sumRefresh").onclick = (e) => { e.preventDefault(); loadSummary(q, true); };
+    $("#sumJson").onclick = (e) => { e.preventDefault(); const p = $("#sumRaw"); p.textContent = JSON.stringify(r, null, 2); p.classList.toggle("hidden"); };
+  } catch (err) {
+    if (!$("#tab-summary")) return;
+    el.innerHTML = err.code === "not_signed_in"
+      ? `<p>Summaries use your ChatGPT plan. <a href="#" id="sumSignin">Sign in with ChatGPT</a> first.</p>`
+      : `<p class="error">${esc(err.message)}</p><p><a href="#" id="sumRetry">Try again</a></p>`;
+    $("#sumSignin")?.addEventListener("click", (e) => { e.preventDefault(); openAccounts(); });
+    $("#sumRetry")?.addEventListener("click", (e) => { e.preventDefault(); loadSummary(q, true); });
+  }
 }
 
 async function loadFiles(site, id, q) {
@@ -229,7 +274,13 @@ async function openAccounts() {
   let st; try { st = await api("/api/status"); } catch (err) { body.innerHTML = `<p class="error">${esc(err.message)}</p>`; return; }
   const by = Object.fromEntries(st.sites.map((s) => [s.site, s]));
   const line = (s) => `<p>${s.signedIn ? `<span class="okc">Signed in${s.account ? " as " + esc(s.account) : ""}.</span>` : "Not signed in."} <span class="meta">${esc(s.note)}</span></p>${s.lastError ? `<p class="error">Last problem: ${esc(s.lastError)}</p>` : ""}`;
+  const g = st.chatgpt;
   body.innerHTML = `
+    ${g ? `<section><h3><span class="badge" style="background:#10a37f">ChatGPT</span> <span class="meta">for model summaries</span></h3>
+      <p>${g.signedIn ? `<span class="okc">Signed in${g.account ? " as " + esc(g.account) : ""}.</span>` : g.apiKeyFallback ? "Not signed in; using the server's OpenAI API key." : "Not signed in."}</p>
+      <div class="row"><button id="gptStart" class="primary">Sign in with ChatGPT</button>${g.signedIn ? '<button id="gptOut">Sign out</button>' : ""}</div>
+      <p class="meta">This opens ChatGPT in a new tab. After you approve, that tab tries to open an address starting <code>${esc(g.redirectUri)}</code> and shows an error page. That's expected: copy the whole address from that tab and paste it here.</p>
+      <div class="row"><input id="gptUrl" type="url" placeholder="${esc(g.redirectUri)}?code=…" style="flex:1"><button id="gptFinish">Finish sign-in</button></div><p id="gptMsg" class="meta"></p></section>` : ""}
     <section><h3><span class="badge printables">Printables</span></h3>${line(by.printables)}</section>
     <section><h3><span class="badge makerworld">MakerWorld</span></h3>${line(by.makerworld)}
       <p class="meta">Sign in with your Bambu Lab account. Bambu emails you a 6-digit code. Your password is never asked for.</p>
@@ -246,6 +297,15 @@ async function openAccounts() {
   act("#mwSend", "#mwMsg", async () => (await api("/api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
   act("#mwVerify", "#mwMsg", async () => { const r = await api("/api/makerworld/verify", { body: { email: $("#mwEmail").value, code: $("#mwCode").value } }); setTimeout(openAccounts, 800); return "Signed in as " + r.account; });
   act("#tvSave", "#tvMsg", async () => { const r = await api("/api/thingiverse/token", { body: { token: $("#tvToken").value } }); setTimeout(openAccounts, 800); return "Saved (" + r.account + ")"; });
+  if (g) {
+    $("#gptStart").onclick = async () => {
+      const w = window.open("", "_blank"); if (w) w.opener = null;
+      try { const r = await api("/api/chatgpt/start", { body: {} }); if (w) w.location = r.url; else location.href = r.url; $("#gptMsg").textContent = "Approve in the new tab, then paste the address here."; }
+      catch (err) { w?.close(); $("#gptMsg").textContent = err.message; $("#gptMsg").className = "error"; }
+    };
+    act("#gptFinish", "#gptMsg", async () => { const r = await api("/api/chatgpt/finish", { body: { url: $("#gptUrl").value } }); setTimeout(openAccounts, 800); return "Signed in as " + r.account; });
+    if ($("#gptOut")) act("#gptOut", "#gptMsg", async () => { await api("/api/signout", { body: { site: "chatgpt" } }); setTimeout(openAccounts, 500); return "Signed out"; });
+  }
   if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("/api/signout", { body: { site: "makerworld" } }); setTimeout(openAccounts, 500); return "Signed out"; });
   if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("/api/signout", { body: { site: "thingiverse" } }); setTimeout(openAccounts, 500); return "Signed out"; });
 }

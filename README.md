@@ -44,7 +44,8 @@ If Thingiverse still answers with a bot check, the service reports Thingiverse a
 | `download_file` | Downloads a file through the server and returns it inline (25 MB cap by default), with its SHA-256. |
 | `list_comments` | Lists comments and replies, one page at a time. |
 | `view_images` | Returns pictures as images, using each CDN's resize so they stay small. Also lists the video links. |
-| `site_status` | Shows which sites are signed in, the last error for each, and the web page address. |
+| `summarize_model` | Reads a model's listing, files and every comment, and returns one structured JSON summary: a clean title and description, details and print settings, what each file is for, and what the community says (overall sentiment, positives, issues with fixes, tips). Cached per model until its title, description or files list changes. |
+| `site_status` | Shows which sites are signed in (and ChatGPT), the last error for each, and the web page address. |
 
 ## Running it
 
@@ -71,6 +72,8 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 | `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
 | `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://zimaos:8191`. Used for the Thingiverse callback and shown by `site_status`. |
 | `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` work too. |
+| `OPENAI_API_KEY_FILE` / `OPENAI_API_KEY` | Optional. An OpenAI API key used for summaries when nobody has signed in with ChatGPT. |
+| `MODEL_SEARCH_SUMMARY_MODEL` | Optional. The model for summaries. By default the first model your ChatGPT plan lists. |
 | `MODEL_SEARCH_MIN_GAP_MS` / `MODEL_SEARCH_MAX_PER_HOST` | Politeness settings (default `350` ms and `2`). |
 | `MODEL_SEARCH_MAX_INLINE_BYTES` / `MODEL_SEARCH_MAX_IMAGE_BYTES` | Size caps for `download_file` and `view_images`. |
 
@@ -89,6 +92,12 @@ docker run -d --name model-search-mcp -u 1000:1000 --read-only \
 ```
 
 Secret files must be owned by UID 1000 and set to mode `600`.
+
+## Summaries and Sign in with ChatGPT
+
+Summaries use the person's ChatGPT plan through OpenAI's "Sign in with ChatGPT" for open-source tools (a public OAuth client with PKCE, registered on first use). Its redirect must be on `127.0.0.1`, which can't reach a server, so the web page opens the sign-in in a new tab. After approving, that tab lands on an error page at `http://127.0.0.1:1455/auth/callback?…`. Paste that address into the page, and the server finishes the sign-in with the PKCE verifier it kept. The tokens are kept in the encrypted vault and renewed by the server. If no one has signed in, `OPENAI_API_KEY` is used instead.
+
+The web page summarises a model when you open it. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
 
 ## Security notes
 
