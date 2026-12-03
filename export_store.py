@@ -50,7 +50,15 @@ class ExportStore:
     def __init__(self, root, gid, artifact_root, max_file, max_total, max_slots):
         self.root=Path(root); self.gid=gid; self.artifacts=Path(artifact_root)
         self.max_file,self.max_total,self.max_slots=max_file,max_total,max_slots
-        self._dir(self.root,0o2750)
+        self._root_dir()
+    def _root_dir(self):
+        # The outbox root is either our own 2750 folder or a platform-managed
+        # shared folder: setgid, group-writable for its share group, owned by
+        # us or root, never writable by others. Everything below it stays 2750.
+        st=os.lstat(self.root); mode=stat.S_IMODE(st.st_mode)
+        if not stat.S_ISDIR(st.st_mode) or st.st_gid!=self.gid or not (
+                (mode==0o2750 and st.st_uid==os.getuid()) or (mode==0o2770 and st.st_uid in (os.getuid(),0))):
+            raise ValueError('invalid outbox directory ownership or mode')
     def _dir(self,path,mode):
         st=os.lstat(path)
         if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_gid!=self.gid or stat.S_IMODE(st.st_mode)!=mode:

@@ -43,6 +43,15 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ValueError): self.store.delete(self.wid,receipt['export_id'],'0'*64)
         self.assertTrue(export.exists()); self.store.delete(self.wid,receipt['export_id'],receipt['sha256'])
         self.assertFalse(export.exists()); self.assertTrue(self.source.exists())
+    def test_platform_shared_outbox_root_may_be_group_writable(self):
+        os.chmod(self.out,0o2770)
+        store=ExportStore(self.out,os.getgid(),self.art,1024,8192,3)
+        receipt=store.publish(self.wid,'cube.3mf',lambda action: action())
+        self.assertEqual(stat.S_IMODE((self.out/self.wid).stat().st_mode),0o2750)
+        self.assertEqual((self.out/self.wid/receipt['export_id']/'content').read_bytes(),b'cube-data')
+        for mode in (0o2777,0o0770,0o2775):
+            os.chmod(self.out,mode)
+            with self.assertRaises(ValueError): ExportStore(self.out,os.getgid(),self.art,1024,8192,3)
     def test_wrong_workspace_symlink_traversal_and_quota(self):
         (self.art/self.wid/'link').symlink_to(self.source)
         for name in ('link','../cube.3mf','/etc/passwd'):
