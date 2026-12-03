@@ -22,8 +22,8 @@ the slicer offers `print-outbox` and reads `print-store`. lab-app gives each
 share its own setgid group, which both services pick up from the folder.
 
 1. Slicer image: Home Lab copies the server's `orca-mcp:printer-choice-a60b71a`
-   into the registry once as 3D Printing's `orca-base`; check the name in
-   `slicer/Dockerfile` (`BASE`). Later, build it from source with OrcaSlicer's
+   into the registry once as 3D Printing's `orca-base:a60b71a` (done 2026-12-03);
+   `slicer/Dockerfile` finds it through lab-app's `LABAPP_BASES` build arg. Later, build it from source with OrcaSlicer's
    `deploy/orca/Dockerfile.release` once lab-app's build engine supports it.
 2. `plan` slicer and printer (bundle: a base64 tar.gz of each app's Dockerfile). Tell Adam
    anything marked `exposes_more`. `apply` slicer, then printer.
