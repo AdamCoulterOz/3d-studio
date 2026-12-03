@@ -14,7 +14,7 @@
           "cards": [
             {
               "type": "markdown",
-              "title": "AMS 2 Pro (AMS 1)",
+              "title": "X2D Printer: AMS 2 Pro",
               "content": "{% set s = 'sensor.office_x2d_ams_1_drying' %}{% set labels = {'idle':'Watching','heating':'Heating','cooling':'Cooling down','manual':'Drying (started on the printer)','suspended':'Stopped, needs a look'} %}**{{ labels.get(states(s), 'Waiting for the printer service') }}**  \n{{ state_attr(s, 'reason') or '' }}\n\n**Absolute humidity:** {{ states('sensor.office_x2d_ams_1_absolute_humidity') }} g/m³ (set point {{ states('number.office_x2d_ams_1_humidity_set_point') }} g/m³)  \n**Relative humidity:** {{ state_attr(s, 'humidity') }}% at {{ state_attr(s, 'temperature') }} °C  \n**Loaded:** {{ (state_attr(s, 'materials') or []) | join(', ') or 'nothing it can dry' }}  \n{% if state_attr(s, 'typical_dry_hours') %}**Usually stays dry for:** {{ state_attr(s, 'typical_dry_hours') }} h  \n{% endif %}**Desiccant:** {{ {'ok':'OK','replace':'Replace it','verifying':'Checking the new desiccant'}.get(states('sensor.office_x2d_ams_1_desiccant'), 'Unknown') }}"
             },
             {
@@ -49,7 +49,7 @@
           "cards": [
             {
               "type": "markdown",
-              "title": "AMS HT",
+              "title": "X2D Printer: AMS HT",
               "content": "{% set s = 'sensor.office_x2d_20p8bj682901354_ams_128_drying' %}{% set labels = {'idle':'Watching','heating':'Heating','cooling':'Cooling down','manual':'Drying (started on the printer)','suspended':'Stopped, needs a look'} %}**{{ labels.get(states(s), 'Waiting for the printer service') }}**  \n{{ state_attr(s, 'reason') or '' }}\n\n**Absolute humidity:** {{ states('sensor.office_x2d_20p8bj682901354_ams_128_absolute_humidity') }} g/m³ (set point {{ states('number.office_x2d_20p8bj682901354_ams_128_humidity_set_point') }} g/m³)  \n**Relative humidity:** {{ state_attr(s, 'humidity') }}% at {{ state_attr(s, 'temperature') }} °C  \n**Loaded:** {{ (state_attr(s, 'materials') or []) | join(', ') or 'nothing it can dry' }}  \n{% if state_attr(s, 'typical_dry_hours') %}**Usually stays dry for:** {{ state_attr(s, 'typical_dry_hours') }} h  \n{% endif %}**Desiccant:** {{ {'ok':'OK','replace':'Replace it','verifying':'Checking the new desiccant'}.get(states('sensor.office_x2d_20p8bj682901354_ams_128_desiccant'), 'Unknown') }}"
             },
             {
@@ -86,11 +86,11 @@
           "entities": [
             {
               "entity": "sensor.office_x2d_ams_1_absolute_humidity",
-              "name": "AMS 2 Pro (AMS 1)"
+              "name": "X2D Printer: AMS 2 Pro"
             },
             {
               "entity": "sensor.office_x2d_20p8bj682901354_ams_128_absolute_humidity",
-              "name": "AMS HT"
+              "name": "X2D Printer: AMS HT"
             }
           ]
         },
