@@ -100,10 +100,10 @@ It searches Printables, MakerWorld and Thingiverse.
   `models_access`. Turn that on with
   [auth/auth.models.compose.yaml](auth/auth.models.compose.yaml).
 - The web page listens on `MODEL_SEARCH_WEB_BIND:8191`. Bind it to the LAN or
-  tailnet address, never a public one. It is locked by its own passphrase.
+  tailnet address, never a public one. It has no sign-in of its own.
 - The secrets directory (`0700`, owner 1000) holds `vault-key`
   (`openssl rand -hex 32`), `mcp-bearer` (the same value as the gateway's
-  `models-backend-bearer`) and `web-passphrase`. Optionally it also holds
+  `models-backend-bearer`). Optionally it also holds
   the Thingiverse app's `thingiverse-client-id` and `thingiverse-client-secret`.
   Every file must be mode `0600`.
 - The state directory holds `sessions.enc`, the MakerWorld and Thingiverse
