@@ -19,9 +19,7 @@ web:
   port: 3000
   links: [{ name: upload, path: /upload, methods: [PUT], ttl: 15m, uses: 1 }]
   # Uploads are at most 128 MiB. proxy.max_body is not built in lab-app yet.
-offers:
-  - { name: print-store }                         # sliced files the printer hands to the slicer
-  - { name: print-queue, readers: [smart-home] }  # queue snapshots (<serial>.json) for Home Assistant's sensors
+offers: [{ name: print-store }]           # sliced files the printer hands to the slicer
 shares: [{ name: print-outbox, mode: ro }]  # exports the slicer hands back
 data: true
 egress: [lan, public]   # printers on the LAN, Bambu cloud, Home Assistant
@@ -55,7 +53,6 @@ env:
   BAMBU_QUEUE_DIR: /data/home/.local/state/bambu-printer-mcp/queue
   BAMBU_QUEUE_HA_URL: http://192.168.0.134:8123
   BAMBU_QUEUE_HA_NOTIFY: mobile_app_adams_iphone
-  BAMBU_QUEUE_SHARE_DIR: /shares/print-queue
   BAMBU_DRYING_DIR: /data/home/.local/state/bambu-printer-mcp/drying
   BAMBU_ARTIFACT_DIR: /shares/print-store
   BAMBU_ARTIFACT_OUTBOX_DIR: /shares/print-outbox
