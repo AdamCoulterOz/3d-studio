@@ -18,6 +18,7 @@ web:
     mode: builtin
     except_lan: true
 data: true
+secrets: [THINGIVERSE_CLIENT_ID, THINGIVERSE_CLIENT_SECRET]
 env:
   MODEL_SEARCH_PLATFORM_AUTH: "1"
   MODEL_SEARCH_STATE_DIR: /data

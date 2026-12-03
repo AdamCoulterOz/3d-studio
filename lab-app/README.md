@@ -20,6 +20,6 @@ App definitions for Home Lab's lab-app platform, applied with the Lab Apps MCP
   after each apply until Home Lab fixes this.
 - The MCP interface isn't served yet, so Claude still uses the old gateway address
   (`/3d-printing/models`) until it is.
-- The Thingiverse sign-in button needs secrets `THINGIVERSE_CLIENT_ID` and
-  `THINGIVERSE_CLIENT_SECRET` on the app (add them to `secrets:` too). Callback:
+- Secrets `THINGIVERSE_CLIENT_ID` and
+  `THINGIVERSE_CLIENT_SECRET` are set on the app (values from the "Model Searcher" Thingiverse app). Callback:
   https://models.adamcoulter.au/auth/thingiverse/callback
