@@ -12,9 +12,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MAX_BODY = 8 * 1024 * 1024
 MAX_REPLY = 32 * 1024 * 1024
 
-class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+class Slots:
+    """At most 32 requests in flight; extra connections are closed at once."""
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try: super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+    def process_request_thread(self, request, client_address):
+        try: super().process_request_thread(request, client_address)
+        finally: self.slots.release()
+
+class Server(Slots, socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 32
+    platform_users = None
     def __init__(self, address, token, host, upstream=('127.0.0.1', 13619), path='/3d-printing/slicer'):
         self.token, self.allowed_host, self.upstream, self.path = token, host, upstream, path
         self.slots = threading.BoundedSemaphore(32)
@@ -55,17 +70,20 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         finally:
             os.close(self.lock_fd); self.lock_fd=None
 
-    def process_request(self, request, client_address):
-        if not self.slots.acquire(blocking=False):
-            self.shutdown_request(request)
-            return
-        try: super().process_request(request, client_address)
-        except BaseException:
-            self.slots.release()
-            raise
-    def process_request_thread(self, request, client_address):
-        try: super().process_request_thread(request, client_address)
-        finally: self.slots.release()
+class PlatformServer(Slots, ThreadingHTTPServer):
+    """TCP listener for a platform that signs callers in and sends X-Auth-User.
+
+    Only the platform may be able to reach this address. It admits a request
+    that carries one nonempty X-Auth-User (one of platform_users when that is
+    nonempty) instead of the bearer token; native Orca children keep their own
+    per-generation tokens. Host is checked only when host is given."""
+    daemon_threads = True
+    request_queue_size = 32
+    def __init__(self, address, platform_users=(), host=None, path='/mcp'):
+        self.token, self.allowed_host, self.upstream, self.path = None, host, None, path
+        self.platform_users = frozenset(u.strip().lower() for u in platform_users if u.strip())
+        self.slots = threading.BoundedSemaphore(32)
+        super().__init__(address, Handler)
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -81,12 +99,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
     def do_POST(self):
-        if self.headers.get_all('Host') != [self.server.allowed_host]: return self.fail(403)
+        if self.server.allowed_host is not None and self.headers.get_all('Host') != [self.server.allowed_host]: return self.fail(403)
         if self.headers.get('Origin') is not None: return self.fail(403)
         if self.path != self.server.path: return self.fail(404)
-        authorization = self.headers.get_all('Authorization') or []
-        expected = 'Bearer ' + self.server.token
-        if len(authorization) != 1 or not hmac.compare_digest(authorization[0].encode(), expected.encode()): return self.fail(401)
+        if self.server.platform_users is not None:
+            users = self.headers.get_all('X-Auth-User') or []
+            user = users[0].strip().lower() if len(users) == 1 else ''
+            if not user or (self.server.platform_users and user not in self.server.platform_users): return self.fail(401)
+            expected = None
+        else:
+            authorization = self.headers.get_all('Authorization') or []
+            expected = 'Bearer ' + self.server.token
+            if len(authorization) != 1 or not hmac.compare_digest(authorization[0].encode(), expected.encode()): return self.fail(401)
         if self.headers.get('Transfer-Encoding') is not None: return self.fail(400)
         lengths = self.headers.get_all('Content-Length') or []
         if len(lengths) != 1 or not lengths[0].isdigit(): return self.fail(400)
@@ -104,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(payload)
                 return
+            if expected is None: return self.fail(503)
             upstream = http.client.HTTPConnection(*self.server.upstream, timeout=120)
             headers = {'Host': f'{self.server.upstream[0]}:{self.server.upstream[1]}', 'Authorization': expected, 'Content-Type': 'application/json'}
             for name in ('MCP-Protocol-Version', 'Mcp-Method', 'Mcp-Name'):

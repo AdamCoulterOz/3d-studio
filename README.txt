@@ -149,3 +149,16 @@ Outbox deletion requires an explicit matching-hash request and leaves the
 original workspace file intact. No completed workspace or artifact is deleted
 automatically. The managed deployment uses these data-only mounts; an actual user-client
 attachment handoff remains to be verified.
+
+Platform sign-in
+----------------
+A platform that signs callers in itself (such as one that sends X-Auth-User)
+can reach the gateway over TCP instead of the Unix socket. Set
+ORCA_GATEWAY_PLATFORM_AUTH=1, ORCA_GATEWAY_LISTEN (default 0.0.0.0:3000) and
+ORCA_GATEWAY_PATH (default /mcp). The gateway then needs no bearer token file
+and checks Host only when ORCA_GATEWAY_HOST is set. It admits a request that
+carries exactly one nonempty X-Auth-User, limited to the comma-separated
+ORCA_GATEWAY_PLATFORM_USERS when that is set. Only the platform may be able to
+reach that port. Orca then has whatever network the platform gives it, so the
+network_mode: none boundary above no longer applies unless the platform blocks
+egress.

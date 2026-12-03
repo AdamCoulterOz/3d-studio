@@ -6,15 +6,25 @@ import secrets
 import signal
 import sys
 from pathlib import Path
-from gateway import Server, token_from_file
+from gateway import PlatformServer, Server, token_from_file
 from orca_backend import OrcaBackend
 from protocol import Router
 from workspace import Workspace, shutdown_or_exit
 from export_store import ExportStore, limits
 
+# ORCA_GATEWAY_PLATFORM_AUTH=1: listen on ORCA_GATEWAY_LISTEN (host:port) for a
+# platform that signs callers in; otherwise the private Unix socket and bearer.
+platform=os.environ.get('ORCA_GATEWAY_PLATFORM_AUTH')=='1'
 host=os.environ.get('ORCA_GATEWAY_HOST','')
-if not host or any(c in host for c in '\r\n/ '): raise SystemExit('invalid gateway Host')
-token=token_from_file(os.environ['ORCA_GATEWAY_TOKEN_FILE'])
+if (host or not platform) and (not host or any(c in host for c in '\r\n/ ')): raise SystemExit('invalid gateway Host')
+if platform:
+    listen_host,_,listen_port=os.environ.get('ORCA_GATEWAY_LISTEN','0.0.0.0:3000').rpartition(':')
+    if not listen_host or not listen_port.isdigit(): raise SystemExit('invalid ORCA_GATEWAY_LISTEN')
+    gateway_path=os.environ.get('ORCA_GATEWAY_PATH','/mcp')
+    if not gateway_path.startswith('/') or any(c in gateway_path for c in '\r\n ?#'): raise SystemExit('invalid ORCA_GATEWAY_PATH')
+    users=[u for u in os.environ.get('ORCA_GATEWAY_PLATFORM_USERS','').split(',') if u.strip()]
+else:
+    token=token_from_file(os.environ['ORCA_GATEWAY_TOKEN_FILE'])
 os.umask(0o077)
 root=Path('/home/orca/.config/orca-shared'); root.mkdir(parents=True,exist_ok=True,mode=0o700)
 backend=OrcaBackend(root,os.environ.get('ORCA_PROFILE_TEMPLATE'),'/artifacts')
@@ -81,7 +91,8 @@ def probe():
 
 server=None
 try:
-    server=Server('/run/orca-gateway/mcp.sock',token,host)
+    if platform: server=PlatformServer((listen_host,int(listen_port)),users,host or None,gateway_path)
+    else: server=Server('/run/orca-gateway/mcp.sock',token,host)
     cache=probe()
     backend.set_native_tools(cache[('tools/list',False)])
     server.router=Router(workspace,cache,forward)

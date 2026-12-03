@@ -6,7 +6,7 @@ import os
 import stat
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from gateway import Server
+from gateway import PlatformServer, Server
 TOKEN = 'a' * 64
 class Upstream(BaseHTTPRequestHandler):
     calls = []
@@ -72,7 +72,6 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(self.request(b'{"method":"tools/call"}')[0],502)
             self.assertEqual(len(Upstream.calls),1)
         finally: self.gateway.upstream=prior; lost.shutdown(); lost.server_close()
-if __name__ == '__main__': unittest.main()
 
 class SocketOwnershipTests(unittest.TestCase):
     def test_stale_socket_is_recovered_after_lock_release(self):
@@ -178,3 +177,33 @@ class IntegratedProtocolTests(unittest.TestCase):
                 send('workspace_open',{'workspace_id':wid}); send('slice',{'workspace_id':wid});self.assertEqual(len(seen),1)
                 self.assertNotIn('workspace_id',seen[0]['params']['arguments'])
             finally: server.shutdown();server.server_close()
+
+class PlatformServerTests(unittest.TestCase):
+    def test_admits_only_listed_platform_user(self):
+        class Router:
+            def handle(self, data, headers): return 200, data
+        server=PlatformServer(('127.0.0.1',0),['adam'])
+        server.router=Router()
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            def post(path='/mcp', **headers):
+                conn=http.client.HTTPConnection(*server.server_address,timeout=5)
+                conn.request('POST',path,b'{}',headers={'Content-Type':'application/json',**headers})
+                r=conn.getresponse(); out=(r.status,r.read()); conn.close(); return out
+            self.assertEqual(post()[0],401)
+            self.assertEqual(post(**{'X-Auth-User':'mallory'})[0],401)
+            self.assertEqual(post(Authorization='Bearer '+TOKEN)[0],401)
+            self.assertEqual(post(**{'X-Auth-User':'Adam'}),(200,b'{}'))
+            self.assertEqual(post('/wrong',**{'X-Auth-User':'adam'})[0],404)
+            self.assertEqual(post(**{'X-Auth-User':'adam','Origin':'https://attacker.example'})[0],403)
+        finally: server.shutdown(); server.server_close()
+    def test_without_router_never_forwards(self):
+        server=PlatformServer(('127.0.0.1',0),[])
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            conn=http.client.HTTPConnection(*server.server_address,timeout=5)
+            conn.request('POST','/mcp',b'{}',headers={'Content-Type':'application/json','X-Auth-User':'anyone'})
+            r=conn.getresponse(); self.assertEqual(r.status,503); r.read(); conn.close()
+        finally: server.shutdown(); server.server_close()
+
+if __name__ == '__main__': unittest.main()
