@@ -166,3 +166,10 @@ ORCA_GATEWAY_PLATFORM_USERS when that is set. Only the platform may be able to
 reach that port. Orca then has whatever network the platform gives it, so the
 network_mode: none boundary above no longer applies unless the platform blocks
 egress.
+Dockerfile.release builds the same runtime image from a bundle published as a
+GitHub release instead of one placed under bundle/. Pushing an orca-build-*
+tag runs the bundle build and publishes orca-dev-linux-amd64.tar.gz with its
+SHA-256 as a prerelease of that tag. Build with build args BUNDLE_TAG and
+BUNDLE_SHA256 (the release's .sha256 value); the hash is checked before the
+same bundle verification as Dockerfile.runtime. ARTIFACT_ROOT, when not
+/artifacts, makes /artifacts a link to it.

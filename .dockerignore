@@ -5,6 +5,7 @@
 !bundle/**
 !Dockerfile.runtime
 !Dockerfile.overlay
+!Dockerfile.release
 !gateway.py
 !supervisor.py
 !workspace.py
