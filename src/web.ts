@@ -2,9 +2,10 @@
 // (pictures, videos, files, comments), download files, and sign in to
 // MakerWorld and Thingiverse so the service can keep those sessions.
 //
-// The page is for one person. It is locked by a passphrase from a private
-// file and a signed, HttpOnly, SameSite=Strict cookie. Every POST must also
-// carry a custom header, which a cross-site form can't add.
+// The page has no sign-in of its own. It is meant for a private network, or to
+// sit behind a sign-in done by the proxy in front of it. Every POST must still
+// carry a custom header and a same-site Origin, so another website open in the
+// same browser can't drive it.
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -18,22 +19,14 @@ import { SITES, SiteError, type SiteId } from "./types.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = readFileSync(path.join(here, "..", "public", "index.html"), "utf8");
-const COOKIE = "ms_session";
-const SESSION_DAYS = 30;
 
 export interface WebOptions {
-  passphrase?: string;
+  /** Signs the short-lived Thingiverse sign-in state cookie. */
   cookieKey: Buffer;
   /** Public address of the page, e.g. http://zimaos:8191 — used for the Thingiverse callback. */
   publicUrl?: string;
   /** Always mark cookies Secure. Otherwise they are Secure only on requests a proxy says came in over HTTPS. */
   secureCookie: boolean;
-  /**
-   * Trust the sign-in done by the HomeLab platform in front of this app: a
-   * request carrying X-Auth-User is signed in. Only safe when the platform is
-   * the only way in, because it strips any copy a caller sends.
-   */
-  platformAuth?: boolean;
 }
 
 function sign(key: Buffer, value: string) {
@@ -77,28 +70,10 @@ function safeEqual(a: string, b: string) {
 }
 
 export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiverse, opts: WebOptions) {
-  const failures = new Map<string, { count: number; until: number }>();
-
   // Behind Caddy the page is HTTPS; on the LAN it is plain HTTP, where a
   // Secure cookie would be dropped. Follow the scheme the request came in on.
   function secure(req: IncomingMessage) {
     return opts.secureCookie || req.headers["x-forwarded-proto"] === "https";
-  }
-
-  function sessionCookie(req: IncomingMessage): string {
-    const expires = Date.now() + SESSION_DAYS * 86400_000;
-    const value = `${expires}.${sign(opts.cookieKey, `ui:${expires}`)}`;
-    return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure(req) ? "; Secure" : ""}`;
-  }
-
-  function signedIn(req: IncomingMessage): boolean {
-    if (opts.platformAuth) return typeof req.headers["x-auth-user"] === "string" && req.headers["x-auth-user"] !== "";
-    if (!opts.passphrase) return true; // only allowed when bound to loopback (checked at startup)
-    const raw = cookies(req)[COOKIE];
-    if (!raw) return false;
-    const [expires, mac] = raw.split(".");
-    if (!expires || !mac || Number(expires) < Date.now()) return false;
-    return safeEqual(mac, sign(opts.cookieKey, `ui:${expires}`));
   }
 
   function callbackUrl(req: IncomingMessage) {
@@ -132,32 +107,6 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         if (req.headers["x-requested-with"] !== "model-search") return send(res, 403, { error: "Missing request header." });
         const origin = req.headers.origin;
         if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "Cross-site request refused." });
-      }
-
-      if (p === "/api/login" && req.method === "POST") {
-        const who = req.socket.remoteAddress ?? "?";
-        const f = failures.get(who);
-        if (f && f.until > Date.now()) return send(res, 429, { error: "Too many tries. Wait a minute." });
-        const body = await readJson(req);
-        if (!opts.passphrase || safeEqual(String(body.passphrase ?? ""), opts.passphrase)) {
-          failures.delete(who);
-          return send(res, 200, { ok: true }, { "set-cookie": sessionCookie(req) });
-        }
-        const count = (f?.count ?? 0) + 1;
-        failures.set(who, { count, until: count >= 5 ? Date.now() + 60_000 : 0 });
-        return send(res, 401, { error: "Wrong passphrase." });
-      }
-
-      if (!signedIn(req)) {
-        if (p.startsWith("/auth/")) {
-          res.writeHead(302, { location: "/" });
-          return res.end();
-        }
-        return send(res, 401, { error: "locked" });
-      }
-
-      if (p === "/api/logout" && req.method === "POST") {
-        return send(res, 200, { ok: true }, { "set-cookie": `${COOKIE}=; Path=/; Max-Age=0` });
       }
 
       if (p === "/api/status") return send(res, 200, { sites: await svc.statuses(), thingiverseOAuth: Boolean(tv.oauth.clientId && tv.oauth.clientSecret), callbackUrl: callbackUrl(req) });

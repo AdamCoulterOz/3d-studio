@@ -23,7 +23,7 @@ const env = process.env;
 
 // Under the HomeLab platform (MODEL_SEARCH_PLATFORM_AUTH=1) secrets arrive as
 // environment variables and the platform does all sign-in; elsewhere they are
-// private files and this app checks a bearer and a passphrase itself.
+// private files and this app checks the MCP bearer itself.
 const platformAuth = env.MODEL_SEARCH_PLATFORM_AUTH === "1";
 
 function secretFile(name: string): string | undefined {
@@ -118,18 +118,7 @@ if (env.MCP_TRANSPORT === "stdio") {
   const webPort = Number(env.WEB_PORT ?? 3001);
   if (webPort > 0) {
     const webHost = env.WEB_HOST ?? (platformAuth ? "0.0.0.0" : "127.0.0.1");
-    const passphrase = secretFile("WEB_PASSPHRASE_FILE");
-    if (!passphrase && !platformAuth && webHost !== "127.0.0.1" && webHost !== "::1") {
-      console.error("WEB_PASSPHRASE_FILE is required when WEB_HOST is not loopback.");
-      process.exit(64);
-    }
-    if (passphrase && passphrase.length < 12) {
-      console.error("The web passphrase must be at least 12 characters.");
-      process.exit(64);
-    }
     const handler = createWebHandler(svc, makerworld, thingiverse, {
-      passphrase,
-      platformAuth,
       cookieKey: createHash("sha256").update(key).update("web-cookie").digest(),
       publicUrl: webUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",

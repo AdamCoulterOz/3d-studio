@@ -97,7 +97,7 @@ test("combined search interleaves sites and reports failures per site", async ()
 async function withWeb(fn) {
   const svc = new ModelSearch([fakeAdapter("printables"), fakeAdapter("makerworld"), fakeAdapter("thingiverse")]);
   const tv = { oauth: {}, authorizeUrl: () => "https://www.thingiverse.com/login/oauth/authorize" };
-  const handler = createWebHandler(svc, {}, tv, { passphrase: "correct horse battery", cookieKey: Buffer.alloc(32, 1), secureCookie: false });
+  const handler = createWebHandler(svc, {}, tv, { cookieKey: Buffer.alloc(32, 1), secureCookie: false });
   const server = createServer(handler);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -108,58 +108,30 @@ async function withWeb(fn) {
   }
 }
 
-test("web page is locked until the passphrase is given", async () => {
+test("web page is open but refuses cross-site posts", async () => {
   await withWeb(async (base) => {
-    assert.equal((await fetch(`${base}/api/status`)).status, 401);
-    const noHeader = await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ passphrase: "correct horse battery" }) });
+    assert.equal((await fetch(`${base}/api/status`)).status, 200);
+    const noHeader = await fetch(`${base}/api/signout`, { method: "POST", body: JSON.stringify({ site: "makerworld" }) });
     assert.equal(noHeader.status, 403);
-    const crossSite = await fetch(`${base}/api/login`, {
+    const crossSite = await fetch(`${base}/api/signout`, {
       method: "POST",
       headers: { "x-requested-with": "model-search", origin: "https://evil.example" },
-      body: JSON.stringify({ passphrase: "correct horse battery" }),
+      body: JSON.stringify({ site: "makerworld" }),
     });
     assert.equal(crossSite.status, 403);
-    const wrong = await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search" }, body: JSON.stringify({ passphrase: "nope" }) });
-    assert.equal(wrong.status, 401);
-    const good = await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search" }, body: JSON.stringify({ passphrase: "correct horse battery" }) });
-    assert.equal(good.status, 200);
-    const cookie = good.headers.get("set-cookie");
-    assert.match(cookie, /HttpOnly/);
-    assert.match(cookie, /SameSite=Strict/);
-    const status = await fetch(`${base}/api/status`, { headers: { cookie: cookie.split(";")[0] } });
-    assert.equal(status.status, 200);
-    const forged = await fetch(`${base}/api/status`, { headers: { cookie: "ms_session=99999999999999.AAAA" } });
-    assert.equal(forged.status, 401);
-    const viaProxy = await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search", "x-forwarded-proto": "https" }, body: JSON.stringify({ passphrase: "correct horse battery" }) });
-    assert.match(viaProxy.headers.get("set-cookie"), /; Secure/);
-    assert.doesNotMatch(cookie, /; Secure/);
+    assert.equal((await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search" }, body: "{}" })).status, 404);
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);
+    assert.doesNotMatch(await page.text(), /passphrase/i);
   });
 });
 
 test("thingiverse callback refuses a state it did not issue", async () => {
   await withWeb(async (base) => {
-    const login = await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search" }, body: JSON.stringify({ passphrase: "correct horse battery" }) });
-    const cookie = login.headers.get("set-cookie").split(";")[0];
-    const r = await fetch(`${base}/auth/thingiverse/callback?code=abc&state=forged`, { headers: { cookie }, redirect: "manual" });
+    const r = await fetch(`${base}/auth/thingiverse/callback?code=abc&state=forged`, { headers: { cookie: "ms_tv_state=forged.AAAA" }, redirect: "manual" });
     assert.equal(r.status, 302);
     assert.match(decodeURIComponent(r.headers.get("location")), /did not match/);
   });
 });
 
-test("platform sign-in mode trusts only the platform's user header", async () => {
-  const svc = new ModelSearch([fakeAdapter("printables")]);
-  const handler = createWebHandler(svc, {}, { oauth: {} }, { platformAuth: true, cookieKey: Buffer.alloc(32, 1), secureCookie: true });
-  const server = createServer(handler);
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  try {
-    assert.equal((await fetch(`${base}/api/status`)).status, 401);
-    assert.equal((await fetch(`${base}/api/status`, { headers: { cookie: "ms_session=1.x" } })).status, 401);
-    assert.equal((await fetch(`${base}/api/status`, { headers: { "x-auth-user": "adam" } })).status, 200);
-  } finally {
-    server.close();
-  }
-});

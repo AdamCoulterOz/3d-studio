@@ -64,12 +64,11 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 |---|---|
 | `MODEL_SEARCH_KEY_FILE` | **Required** (or `MODEL_SEARCH_KEY`). Private file (`chmod 600`, owned by the service user) holding a 32-byte key, as hex or base64. It encrypts the saved sign-ins. |
 | `MODEL_SEARCH_KEY` | The same key given directly as an environment variable, for platforms that pass secrets that way. |
-| `MODEL_SEARCH_PLATFORM_AUTH` | Set to `1` when a platform in front does all sign-in and is the only way in. Then a request is let in only if it carries `X-Auth-User` (the platform must strip any copy a caller sends), no bearer or passphrase is needed, and both listeners default to `0.0.0.0`. |
+| `MODEL_SEARCH_PLATFORM_AUTH` | Set to `1` when a platform in front does all sign-in and is the only way in. Then an MCP request is let in only if it carries `X-Auth-User` (the platform must strip any copy a caller sends), no bearer is needed, and both listeners default to `0.0.0.0`. |
 | `MODEL_SEARCH_STATE_DIR` | Where the encrypted `sessions.enc` lives (default `./.state`, or `/state` in the container). |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | MCP listener (default `127.0.0.1`, `3000`, `/mcp`). `MCP_PORT` also sets the port. |
 | `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by an OAuth gateway in front. |
 | `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
-| `WEB_PASSPHRASE_FILE` | Passphrase for the web page, at least 12 characters. Required when the page listens beyond loopback. |
 | `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://zimaos:8191`. Used for the Thingiverse callback and shown by `site_status`. |
 | `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` work too. |
 | `MODEL_SEARCH_MIN_GAP_MS` / `MODEL_SEARCH_MAX_PER_HOST` | Politeness settings (default `350` ms and `2`). |
@@ -84,7 +83,6 @@ docker run -d --name model-search-mcp -u 1000:1000 --read-only \
   -v /path/secrets:/run/model-search:ro \
   -e MODEL_SEARCH_KEY_FILE=/run/model-search/key \
   -e MCP_BEARER_FILE=/run/model-search/mcp-bearer \
-  -e WEB_PASSPHRASE_FILE=/run/model-search/web-passphrase \
   -e MODEL_SEARCH_WEB_URL=http://your-host:8191 \
   -p 127.0.0.1:8190:3000 -p 8191:3001 \
   model-search-mcp
@@ -95,7 +93,7 @@ Secret files must be owned by UID 1000 and set to mode `600`.
 ## Security notes
 
 - Saved sign-ins are encrypted with AES-256-GCM. MCP clients never see a token. They only see "signed in as …".
-- The web page is for one person. It's locked by a passphrase, which sets a signed `HttpOnly`, `SameSite=Strict` cookie. Every POST also needs a custom header and a same-site `Origin`. Five wrong passphrases lock out for a minute.
+- The web page has no sign-in of its own. Keep it on a private network, or put a sign-in proxy in front of it. Every POST needs a custom header and a same-site `Origin`, so another website open in the same browser can't drive it.
 - Keep the web page on your LAN or tailnet. Put the MCP behind an authenticating gateway.
 
 ## Tests

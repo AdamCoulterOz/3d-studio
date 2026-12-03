@@ -59,20 +59,12 @@ td, th { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: lef
 .accounts section { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; }
 .accounts h3 { margin: 0 0 6px; font-size: 16px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
-.lock { max-width: 380px; margin: 12vh auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
 .hidden { display: none !important; }
 code { font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
 @media (max-width: 600px) { .gallery img { height: 160px; } .bar h1 { width: 100%; } }
 </style>
 </head>
 <body>
-<div id="lock" class="lock hidden">
-  <h2 style="margin-top:0">Model Search</h2>
-  <p class="meta">Enter the passphrase for this page.</p>
-  <form id="lockForm" class="row"><input id="pass" type="password" autocomplete="current-password" style="flex:1" required><button class="primary">Open</button></form>
-  <p id="lockErr" class="error"></p>
-</div>
-
 <div id="app" class="hidden">
 <header>
   <form id="searchForm" class="bar">
@@ -111,7 +103,6 @@ async function api(path, opts = {}) {
   if (opts.body !== undefined) { init.method = "POST"; init.headers["content-type"] = "application/json"; init.body = JSON.stringify(opts.body); }
   const res = await fetch(path, init);
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && data.error === "locked") { showLock(); throw new Error("locked"); }
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
@@ -120,19 +111,12 @@ function notice(text, bad) {
   const n = $("#notice"); n.textContent = text; n.className = "notice" + (bad ? " error" : ""); n.classList.remove("hidden");
 }
 
-function showLock() { $("#app").classList.add("hidden"); $("#lock").classList.remove("hidden"); $("#pass").focus(); }
 async function start() {
-  try { await api("/api/status"); } catch { return; }
-  $("#lock").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#app").classList.remove("hidden");
   const h = new URLSearchParams(location.hash.slice(1));
   if (h.get("notice")) { notice(h.get("notice"), /fail|cancel/i.test(h.get("notice"))); history.replaceState(null, "", "/"); openAccounts(); }
   $("#q").focus();
 }
-$("#lockForm").onsubmit = async (e) => {
-  e.preventDefault(); $("#lockErr").textContent = "";
-  try { await api("/api/login", { body: { passphrase: $("#pass").value } }); $("#pass").value = ""; start(); }
-  catch (err) { $("#lockErr").textContent = err.message; }
-};
 
 function card(m) {
   const el = document.createElement("div"); el.className = "card";
@@ -159,7 +143,7 @@ async function search(more) {
       : `<span class="bad"><span class="badge ${s.site}">${LABEL[s.site]}</span> ${esc(s.error)}</span>`).join("");
     r.results.forEach((m) => $("#results").appendChild(card(m)));
     if (!r.results.length && !more) $("#results").innerHTML = '<p class="meta">No results.</p>';
-  } catch (err) { if (err.message !== "locked") $("#siteStatus").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+  } catch (err) { $("#siteStatus").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   $("#moreBtn").disabled = false;
   $("#moreBtn").classList.toggle("hidden", !nextCursor);
 }
@@ -256,8 +240,7 @@ async function openAccounts() {
       ${st.thingiverseOAuth ? `<div class="row"><a href="/auth/thingiverse/start"><button class="primary" type="button">Sign in with Thingiverse</button></a></div>` : ""}
       <p class="meta">Or paste the App Token from your app at thingiverse.com/developers. ${st.thingiverseOAuth ? "" : `To use the sign-in button instead, set the app's callback URL to <code>${esc(st.callbackUrl)}</code> and give this service the app's client id and secret.`}</p>
       <div class="row"><input id="tvToken" type="password" placeholder="Thingiverse App Token" style="flex:1"><button id="tvSave">Save token</button>
-      ${by.thingiverse.signedIn ? '<button id="tvOut">Sign out</button>' : ""}</div><p id="tvMsg" class="meta"></p></section>
-    <div class="row"><button id="lockBtn">Lock this page</button></div>`;
+      ${by.thingiverse.signedIn ? '<button id="tvOut">Sign out</button>' : ""}</div><p id="tvMsg" class="meta"></p></section>`;
   const act = (btn, msgEl, fn) => { $(btn).onclick = async () => { $(btn).disabled = true; $(msgEl).className = "meta"; $(msgEl).textContent = "Working…";
     try { $(msgEl).textContent = await fn(); $(msgEl).className = "okc"; } catch (err) { $(msgEl).textContent = err.message; $(msgEl).className = "error"; } $(btn).disabled = false; }; };
   act("#mwSend", "#mwMsg", async () => (await api("/api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
@@ -265,7 +248,6 @@ async function openAccounts() {
   act("#tvSave", "#tvMsg", async () => { const r = await api("/api/thingiverse/token", { body: { token: $("#tvToken").value } }); setTimeout(openAccounts, 800); return "Saved (" + r.account + ")"; });
   if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("/api/signout", { body: { site: "makerworld" } }); setTimeout(openAccounts, 500); return "Signed out"; });
   if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("/api/signout", { body: { site: "thingiverse" } }); setTimeout(openAccounts, 500); return "Signed out"; });
-  $("#lockBtn").onclick = async () => { await api("/api/logout", { body: {} }).catch(() => {}); $("#accounts").close(); showLock(); };
 }
 
 start();
