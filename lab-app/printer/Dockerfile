@@ -15,8 +15,9 @@ COPY --from=src /src/src/ ./src/
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim
-# The signing setup and repair commands compile a private counter helper.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl gcc libc6-dev ca-certificates python3 \
+# The signing setup and repair commands compile a private counter helper;
+# unzip unpacks the Handy package for signing setup; ffmpeg decodes camera frames.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl gcc libc6-dev ca-certificates python3 unzip ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules/ ./node_modules/
@@ -27,12 +28,15 @@ COPY --from=src /src/scripts/install-patches.mjs /src/scripts/signing-counter.c 
 COPY --from=src /src/patches/ ./patches/
 # Signed controls use the Bambu account session kept in /data, never the old
 # explicit cloud broker/username/token settings. The Home Assistant token
-# arrives as a lab-app secret or as the copied /data/secrets/home-assistant-token;
-# the queue reads it from a private file.
+# is the copied /data/secrets/home-assistant-token (lab-app's validator refuses
+# a *_TOKEN_FILE env setting); a BAMBU_QUEUE_HA_TOKEN secret, if set, wins. The TUTK lock file is created
+# once, private, because the server needs it to exist.
 RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'export BAMBU_SIGNED_CLOUD_AUTH=account' \
       'unset BAMBU_SIGNED_CLOUD_BROKER BAMBU_SIGNED_CLOUD_USERNAME BAMBU_SIGNED_CLOUD_TOKEN' \
-      'if [ -n "${BAMBU_QUEUE_HA_TOKEN:-}" ]; then (umask 077; printf "%s" "$BAMBU_QUEUE_HA_TOKEN" > /tmp/ha-token); export BAMBU_QUEUE_HA_TOKEN_FILE=/tmp/ha-token; elif [ -r /data/secrets/home-assistant-token ]; then export BAMBU_QUEUE_HA_TOKEN_FILE=/data/secrets/home-assistant-token; fi' \
-      'unset BAMBU_QUEUE_HA_TOKEN' 'exec "$@"' \
+      'if [ -n "${BAMBU_QUEUE_HA_TOKEN:-}" ]; then (umask 077; printf "%s" "$BAMBU_QUEUE_HA_TOKEN" > /tmp/ha-token); export BAMBU_QUEUE_HA_TOKEN_FILE=/tmp/ha-token; elif [ -f /data/secrets/home-assistant-token ]; then export BAMBU_QUEUE_HA_TOKEN_FILE=/data/secrets/home-assistant-token; fi' \
+      'unset BAMBU_QUEUE_HA_TOKEN' \
+      'if [ -n "${BAMBU_TUTK_OPERATION_LOCK_FILE:-}" ]; then (umask 077; mkdir -p "$(dirname "$BAMBU_TUTK_OPERATION_LOCK_FILE")"; [ -e "$BAMBU_TUTK_OPERATION_LOCK_FILE" ] || : > "$BAMBU_TUTK_OPERATION_LOCK_FILE"); fi' \
+      'exec "$@"' \
       > /usr/local/bin/printer-launch && chmod 755 /usr/local/bin/printer-launch
 ENV NODE_ENV=production HOME=/data/home XDG_CONFIG_HOME=/data/home/.config
 USER 1000:1000

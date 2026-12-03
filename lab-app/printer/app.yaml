@@ -10,7 +10,7 @@ name: printer
 build:
   dockerfile: Dockerfile
   args:
-    REF: 8c28c2af76611a57dd3a346bda53f76bfd8e2f6b
+    REF: ac6327302988bee21830c383c7378e14a442b310
 mcp:
   port: 3000
   path: /mcp
@@ -23,8 +23,6 @@ offers: [{ name: print-store }]           # sliced files the printer hands to th
 shares: [{ name: print-outbox, mode: ro }]  # exports the slicer hands back
 data: true
 egress: [lan, public]   # printers on the LAN, Bambu cloud, Home Assistant
-# The Home Assistant token for queue notices is the copied
-# /data/secrets/home-assistant-token (a BAMBU_QUEUE_HA_TOKEN secret, if set, wins).
 env:
   MCP_TRANSPORT: streamable-http
   MCP_HTTP_HOST: 0.0.0.0
@@ -41,12 +39,19 @@ env:
   BAMBU_SIGNED_CONTROLS: "true"
   BAMBU_SIGNED_WRITE_TRANSPORT: cloud
   BAMBU_SIGNING_DIR: /data/secrets/signing
+  BAMBU_SIGNING_AUTO_RENEW: "true"
+  BAMBU_SIGNING_REGION: global
+  BAMBU_SIGNING_BOOTSTRAP_ENABLED: "true"   # automatic method; the old Handy APK is not carried over
+  BAMBU_CLOUD_PRINT_ENABLED: "true"
+  BAMBU_TUTK_ENABLED: "true"
+  BAMBU_TUTK_OPERATION_LOCK_FILE: /data/home/.local/state/bambu-printer-mcp/tutk/operation.lock
   BAMBU_SIGNING_DEVICE_CA_FILE: /data/secrets/device-trust-cas.pem
   BAMBU_SIGNING_STATE_DIR: /data/home/.local/state/bambu-printer-mcp/signing
   BAMBU_RESUME_STATE_DIR: /data/home/.config/bambu-printer-mcp/resume
   COUNTERPART_RECORD_DIR: /data/home/.config/bambu-printer-mcp/print-records
   BAMBU_QUEUE_DIR: /data/home/.local/state/bambu-printer-mcp/queue
   BAMBU_QUEUE_HA_URL: http://192.168.0.134:8123
+  BAMBU_QUEUE_HA_NOTIFY: mobile_app_adams_iphone
   BAMBU_DRYING_DIR: /data/home/.local/state/bambu-printer-mcp/drying
   BAMBU_ARTIFACT_DIR: /shares/print-store
   BAMBU_ARTIFACT_OUTBOX_DIR: /shares/print-outbox

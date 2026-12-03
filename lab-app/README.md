@@ -36,12 +36,12 @@ share its own setgid group, which both services pick up from the folder.
      `.../bambu-slicer/artifacts/` to `apps/slicer/data/artifacts/` (10001:10001)
    The old file exchange is not carried over: it holds finished handoffs only,
    and its files carry the old group.
-   Home Lab also sends back, as plain values, `BAMBU_QUEUE_HA_NOTIFY` from the old
-   `zimaos-adapter/runtime-env.sh` and the variable names `direct-launch.sh` sets
-   (TUTK, cloud print and so on), to compare with `printer/app.yaml` env.
-4. Add `BAMBU_QUEUE_HA_NOTIFY` to `printer/app.yaml` env. The launcher reads the
-   Home Assistant token from `data/secrets/home-assistant-token`; a
-   `BAMBU_QUEUE_HA_TOKEN` secret would win over it.
+   (Done 2026-12-03; backup at /DATA/AppData/3d-printing-move-backup-20261204-045512.tar.)
+4. The launcher reads the Home Assistant token from `data/secrets/home-assistant-token`
+   (lab-app refuses a `*_TOKEN_FILE` env setting); a `BAMBU_QUEUE_HA_TOKEN` secret
+   would win over it. The old Handy APK is not carried over: signing renewal uses
+   the automatic method. `BAMBU_HANDY_OS_VERSION` (needed for cloud print and the
+   remote camera/files) still has to come from the old runtime env.
 5. Check: `list_shares`, `get_agent_readiness` and `account_status` on the
    printer, a fresh status of each printer, an HTTPS upload, and a slice handed
    over with `workspace_export_print_plates` and `workspace_adopt_export`.
