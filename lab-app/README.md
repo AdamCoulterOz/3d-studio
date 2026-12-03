@@ -30,16 +30,18 @@ share its own setgid group, which both services pick up from the folder.
 3. Ask Home Lab to copy the old state in (we don't change the server by hand),
    with the old containers stopped, never uninstalled:
    - `/DATA/AppData/bambu-printer-mcp/final-kcuFXE36/home-node/` to `apps/printer/data/home/`
-   - `printer-tls-cas.pem`, `device-trust-cas.pem` and `signing/` from
+   - `printer-tls-cas.pem`, `device-trust-cas.pem`, `home-assistant-token` and `signing/` from
      `.../final-kcuFXE36/bambu-secrets/` to `apps/printer/data/secrets/` (1000:1000, 0600)
    - `/DATA/AppData/bambu-slicer/state/` to `apps/slicer/data/home/` and
      `.../bambu-slicer/artifacts/` to `apps/slicer/data/artifacts/` (10001:10001)
    The old file exchange is not carried over: it holds finished handoffs only,
    and its files carry the old group.
-   Before that, compare the old `direct-launch.sh` (it may set more variables,
-   such as TUTK or cloud print) with `printer/app.yaml` env.
-4. `set_secret` on `printer`: `BAMBU_QUEUE_HA_TOKEN` (the Home Assistant token)
-   and `BAMBU_QUEUE_HA_NOTIFY` (the notify service from the old runtime-env.sh).
+   Home Lab also sends back, as plain values, `BAMBU_QUEUE_HA_NOTIFY` from the old
+   `zimaos-adapter/runtime-env.sh` and the variable names `direct-launch.sh` sets
+   (TUTK, cloud print and so on), to compare with `printer/app.yaml` env.
+4. Add `BAMBU_QUEUE_HA_NOTIFY` to `printer/app.yaml` env. The launcher reads the
+   Home Assistant token from `data/secrets/home-assistant-token`; a
+   `BAMBU_QUEUE_HA_TOKEN` secret would win over it.
 5. Check: `list_shares`, `get_agent_readiness` and `account_status` on the
    printer, a fresh status of each printer, an HTTPS upload, and a slice handed
    over with `workspace_export_print_plates` and `workspace_adopt_export`.

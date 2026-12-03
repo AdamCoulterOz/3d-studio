@@ -27,10 +27,11 @@ COPY --from=src /src/scripts/install-patches.mjs /src/scripts/signing-counter.c 
 COPY --from=src /src/patches/ ./patches/
 # Signed controls use the Bambu account session kept in /data, never the old
 # explicit cloud broker/username/token settings. The Home Assistant token
-# arrives as a lab-app secret; the queue reads it from a private file.
+# arrives as a lab-app secret or as the copied /data/secrets/home-assistant-token;
+# the queue reads it from a private file.
 RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'export BAMBU_SIGNED_CLOUD_AUTH=account' \
       'unset BAMBU_SIGNED_CLOUD_BROKER BAMBU_SIGNED_CLOUD_USERNAME BAMBU_SIGNED_CLOUD_TOKEN' \
-      'if [ -n "${BAMBU_QUEUE_HA_TOKEN:-}" ]; then (umask 077; printf "%s" "$BAMBU_QUEUE_HA_TOKEN" > /tmp/ha-token); export BAMBU_QUEUE_HA_TOKEN_FILE=/tmp/ha-token; fi' \
+      'if [ -n "${BAMBU_QUEUE_HA_TOKEN:-}" ]; then (umask 077; printf "%s" "$BAMBU_QUEUE_HA_TOKEN" > /tmp/ha-token); export BAMBU_QUEUE_HA_TOKEN_FILE=/tmp/ha-token; elif [ -r /data/secrets/home-assistant-token ]; then export BAMBU_QUEUE_HA_TOKEN_FILE=/data/secrets/home-assistant-token; fi' \
       'unset BAMBU_QUEUE_HA_TOKEN' 'exec "$@"' \
       > /usr/local/bin/printer-launch && chmod 755 /usr/local/bin/printer-launch
 ENV NODE_ENV=production HOME=/data/home XDG_CONFIG_HOME=/data/home/.config

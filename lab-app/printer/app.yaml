@@ -18,12 +18,13 @@ mcp:
 web:
   port: 3000
   links: [{ name: upload, path: /upload, methods: [PUT], ttl: 15m, uses: 1 }]
-  proxy: { max_body: 256MiB }   # uploads are at most 128 MiB
+  # Uploads are at most 128 MiB. proxy.max_body is not built in lab-app yet.
 offers: [{ name: print-store }]           # sliced files the printer hands to the slicer
 shares: [{ name: print-outbox, mode: ro }]  # exports the slicer hands back
 data: true
 egress: [lan, public]   # printers on the LAN, Bambu cloud, Home Assistant
-secrets: [BAMBU_QUEUE_HA_TOKEN, BAMBU_QUEUE_HA_NOTIFY]
+# The Home Assistant token for queue notices is the copied
+# /data/secrets/home-assistant-token (a BAMBU_QUEUE_HA_TOKEN secret, if set, wins).
 env:
   MCP_TRANSPORT: streamable-http
   MCP_HTTP_HOST: 0.0.0.0
