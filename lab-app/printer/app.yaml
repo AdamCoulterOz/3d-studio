@@ -43,6 +43,7 @@ env:
   BAMBU_SIGNING_REGION: global
   BAMBU_SIGNING_BOOTSTRAP_ENABLED: "true"   # automatic method; the old Handy APK is not carried over
   BAMBU_CLOUD_PRINT_ENABLED: "true"
+  BAMBU_HANDY_OS_VERSION: headless-runtime-1
   BAMBU_TUTK_ENABLED: "true"
   BAMBU_TUTK_OPERATION_LOCK_FILE: /data/home/.local/state/bambu-printer-mcp/tutk/operation.lock
   BAMBU_SIGNING_DEVICE_CA_FILE: /data/secrets/device-trust-cas.pem
