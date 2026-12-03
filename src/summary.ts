@@ -15,8 +15,6 @@ import type { Comment, ModelDetail, ModelFile, SiteId } from "./types.js";
 const MAX_COMMENT_PAGES = 25;
 const MAX_COMMENTS = 600;
 const MAX_INPUT_CHARS = 150_000;
-/** Tried after whatever /v1/models lists, newest first. */
-const FALLBACK_MODELS = ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-5.5", "gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-5"];
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
@@ -249,15 +247,47 @@ export class Summarizer {
     return { site, id, cached: false, createdAt: entry.createdAt, model, summary };
   }
 
-  /**
-   * Models to try, best first: the override, then what /v1/models lists for
-   * this sign-in, then known names as a last resort. The first one that
-   * answers is remembered.
-   */
-  private async candidates(token: string): Promise<string[]> {
-    if (this.modelOverride) return [this.modelOverride];
-    if (this.listedModel) return [this.listedModel];
-    let listed: string[] = [];
+  private settingsCache?: { summaryModel?: string };
+
+  private get settingsFile() {
+    return path.join(this.stateDir, "settings.json");
+  }
+
+  private async settings(): Promise<{ summaryModel?: string }> {
+    if (this.settingsCache) return this.settingsCache;
+    try {
+      this.settingsCache = JSON.parse(await fs.readFile(this.settingsFile, "utf8"));
+    } catch {
+      this.settingsCache = {};
+    }
+    return this.settingsCache!;
+  }
+
+  /** The model picked on the web page, saved for both the page and the MCP. Empty means automatic. */
+  async setModel(model: string | undefined): Promise<void> {
+    const next = { ...(await this.settings()), summaryModel: model || undefined };
+    const tmp = `${this.settingsFile}.${process.pid}.tmp`;
+    await fs.mkdir(this.stateDir, { recursive: true });
+    await fs.writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+    await fs.rename(tmp, this.settingsFile);
+    this.settingsCache = next;
+    this.listedModel = undefined;
+  }
+
+  /** What the person's sign-in can use, and which one summaries use now. */
+  async modelChoice(): Promise<{ models: string[]; selected?: string; fixedBy?: "env"; auto?: string }> {
+    const { token } = await this.ai.bearer();
+    const models = await this.listModels(token);
+    const saved = (await this.settings()).summaryModel;
+    return {
+      models,
+      selected: this.modelOverride ?? saved,
+      fixedBy: this.modelOverride ? "env" : undefined,
+      auto: this.listedModel ?? models[0],
+    };
+  }
+
+  private async listModels(token: string): Promise<string[]> {
     try {
       const res = await send(new URL(`${OPENAI_API}/models`), {
         method: "GET",
@@ -274,12 +304,28 @@ export class Summarizer {
       }
       const all = (data.data ?? []).filter((m) => typeof m.id === "string");
       const shown = all.filter((m) => m.visibility === "list");
-      listed = (shown.length ? shown : all).map((m) => m.id);
-      console.error(`[summary] /models answered ${res.status}: ${listed.length ? listed.join(", ") : text.slice(0, 300)}`);
+      const ids = (shown.length ? shown : all).map((m) => m.id);
+      console.error(`[summary] /models answered ${res.status}: ${ids.length ? ids.join(", ") : text.slice(0, 300)}`);
+      return ids;
     } catch (error) {
       console.error(`[summary] /models failed: ${(error as Error).message}`);
+      return [];
     }
-    return [...new Set([...listed, ...FALLBACK_MODELS])];
+  }
+
+  /**
+   * Models to try, best first: the env override or the saved pick, else what
+   * /v1/models lists for this sign-in, in its order. Nothing is hard-coded.
+   * The first one that answers is remembered.
+   */
+  private async candidates(token: string): Promise<string[]> {
+    if (this.modelOverride) return [this.modelOverride];
+    const saved = (await this.settings()).summaryModel;
+    if (saved) return [saved];
+    if (this.listedModel) return [this.listedModel];
+    const listed = await this.listModels(token);
+    if (!listed.length) throw new AiError("Your ChatGPT sign-in didn't list any models to use. Try signing in again.", "upstream");
+    return listed;
   }
 
   private async ask(input: string): Promise<{ output: string; model: string }> {
@@ -315,17 +361,17 @@ export class Summarizer {
         console.error(`[summary] ${model}: ${res.status} ${code} ${msg}`);
         if (res.status === 401) throw new AiError(`OpenAI refused the sign-in (${msg}). Sign in with ChatGPT again on the web page.`, "not_signed_in");
         // A model this sign-in can't use: try the next one.
-        if ((res.status === 400 || res.status === 403 || res.status === 404) && /model/i.test(`${code} ${msg}`)) {
+        if (models.length > 1 && (res.status === 400 || res.status === 403 || res.status === 404) && /model/i.test(`${code} ${msg}`)) {
           lastError = msg;
           continue;
         }
         throw new AiError(`OpenAI answered ${res.status}: ${msg}`, "upstream");
       }
       const out = this.read(text);
-      if (!this.modelOverride) this.listedModel = model;
+      this.listedModel = model;
       return { output: out, model };
     }
-    throw new AiError(`None of the models tried work with this sign-in (${lastError}). Set MODEL_SEARCH_SUMMARY_MODEL.`, "upstream");
+    throw new AiError(`None of the models your sign-in lists would answer (${lastError}). Pick one under Sign-ins.`, "upstream");
   }
 
   private read(text: string): string {

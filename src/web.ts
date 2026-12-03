@@ -183,6 +183,20 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         return send(res, 200, result ?? { cached: false, summary: null });
       }
 
+      if (p === "/api/chatgpt/models") {
+        if (!opts.ai) return send(res, 404, { error: "Summaries are not set up on this server." });
+        if (req.method === "POST") {
+          const { model } = await readJson(req);
+          const want = String(model ?? "").trim();
+          if (want) {
+            const { models } = await opts.ai.summarizer.modelChoice();
+            if (!models.includes(want)) return send(res, 400, { error: "That model isn't one your sign-in lists." });
+          }
+          await opts.ai.summarizer.setModel(want || undefined);
+        }
+        return send(res, 200, await opts.ai.summarizer.modelChoice());
+      }
+
       // ---- sign-ins ----
       if (p === "/api/chatgpt/start" && req.method === "POST") {
         if (!opts.ai) return send(res, 404, { error: "Summaries are not set up on this server." });

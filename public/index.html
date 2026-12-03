@@ -232,6 +232,21 @@ async function loadSummary(q, refresh) {
   }
 }
 
+async function loadModels() {
+  const sel = $("#gptModel"), msg = $("#gptModelMsg");
+  try {
+    const r = await api("/api/chatgpt/models");
+    sel.innerHTML = `<option value="">Automatic${r.auto ? " (" + esc(r.auto) + ")" : ""}</option>` + r.models.map((m) => `<option value="${esc(m)}"${m === r.selected ? " selected" : ""}>${esc(m)}</option>`).join("");
+    if (r.fixedBy === "env") { sel.disabled = true; msg.textContent = "Fixed by the server's MODEL_SEARCH_SUMMARY_MODEL setting."; return; }
+    if (!r.models.length) msg.textContent = "Your sign-in didn't list any models.";
+    sel.onchange = async () => {
+      msg.className = "meta"; msg.textContent = "Saving…";
+      try { await api("/api/chatgpt/models", { body: { model: sel.value } }); msg.className = "okc"; msg.textContent = "Saved. The website and the MCP both use it for new summaries."; }
+      catch (err) { msg.className = "error"; msg.textContent = err.message; }
+    };
+  } catch (err) { sel.innerHTML = "<option>Couldn't load models</option>"; msg.className = "error"; msg.textContent = err.message; }
+}
+
 async function loadFiles(site, id, q) {
   const el = $("#tab-files");
   try {
@@ -280,7 +295,8 @@ async function openAccounts() {
       <p>${g.signedIn ? `<span class="okc">Signed in${g.account ? " as " + esc(g.account) : ""}.</span>` : g.apiKeyFallback ? "Not signed in; using the server's OpenAI API key." : "Not signed in."}</p>
       <div class="row"><button id="gptStart" class="primary">Sign in with ChatGPT</button>${g.signedIn ? '<button id="gptOut">Sign out</button>' : ""}</div>
       <p class="meta">This opens ChatGPT in a new tab. After you approve, that tab tries to open an address starting <code>${esc(g.redirectUri)}</code> and shows an error page. That's expected: copy the whole address from that tab and paste it here.</p>
-      <div class="row"><input id="gptUrl" type="url" placeholder="${esc(g.redirectUri)}?code=…" style="flex:1"><button id="gptFinish">Finish sign-in</button></div><p id="gptMsg" class="meta"></p></section>` : ""}
+      <div class="row"><input id="gptUrl" type="url" placeholder="${esc(g.redirectUri)}?code=…" style="flex:1"><button id="gptFinish">Finish sign-in</button></div><p id="gptMsg" class="meta"></p>
+      ${g.signedIn || g.apiKeyFallback ? `<div class="row"><label for="gptModel">Summary model</label><select id="gptModel" style="flex:1"><option>Loading models…</option></select></div><p id="gptModelMsg" class="meta"></p>` : ""}</section>` : ""}
     <section><h3><span class="badge printables">Printables</span></h3>${line(by.printables)}</section>
     <section><h3><span class="badge makerworld">MakerWorld</span></h3>${line(by.makerworld)}
       <p class="meta">Sign in with your Bambu Lab account. Bambu emails you a 6-digit code. Your password is never asked for.</p>
@@ -304,6 +320,7 @@ async function openAccounts() {
       catch (err) { w?.close(); $("#gptMsg").textContent = err.message; $("#gptMsg").className = "error"; }
     };
     act("#gptFinish", "#gptMsg", async () => { const r = await api("/api/chatgpt/finish", { body: { url: $("#gptUrl").value } }); setTimeout(openAccounts, 800); return "Signed in as " + r.account; });
+    if ($("#gptModel")) loadModels();
     if ($("#gptOut")) act("#gptOut", "#gptMsg", async () => { await api("/api/signout", { body: { site: "chatgpt" } }); setTimeout(openAccounts, 500); return "Signed out"; });
   }
   if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("/api/signout", { body: { site: "makerworld" } }); setTimeout(openAccounts, 500); return "Signed out"; });
