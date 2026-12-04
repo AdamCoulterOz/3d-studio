@@ -8,7 +8,7 @@ display: { name: Model search, icon: https://cdn.jsdelivr.net/gh/homarr-labs/das
 build:
   dockerfile: Dockerfile
   args:
-    REF: 7f9a2a1760956707c54c743f120d26b36c9eefba
+    REF: a7996dce431db2934ef46558dfc44e21c473248c
 mcp:
   port: 3000
   path: /mcp
