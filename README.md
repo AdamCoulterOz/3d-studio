@@ -14,8 +14,7 @@ names, dashboards, automations and agent config.
 ## What's here
 
 - [`home-assistant/`](home-assistant/) — filament drying package, the 3D Printers and Filament Drying dashboards, and the printer alert automation.
-- [`lab-app/`](lab-app/) — the app records (`app.yaml` and Dockerfile) for the printer, slicer and models apps on Home Lab's lab-app platform, and how to update them.
-- [`agents/3d-printing-plugin/`](agents/3d-printing-plugin/) — the Claude / Codex "3D Printing" plugin: the `3d-printing` skill and the MCP connector config.
+- [`lab-app/`](lab-app/) — the app records (`app.yaml` and Dockerfile) for the printer, slicer and models apps on Home Lab's lab-app platform, and how to update them. Each app's `mcp.guide` is its agent guide: lab-app publishes the three together as the "3D Printing" Claude / Codex plugin (`plugin.yaml`) and updates it on every apply.
 - [`cloud-env/`](cloud-env/) — setup, startup and cleanup scripts for the Claude cloud environments (Default and BambuLab).
 - [`entra/`](entra/) — a record of the retired "Bambu MCP Gateway" Entra app, which this project still owns.
 - [`tools/`](tools/) — small helpers: read or save an HA dashboard over the websocket API, through Tailscale.
@@ -24,8 +23,8 @@ names, dashboards, automations and agent config.
 
 - **lab-app** (Home Lab's app platform on ZimaOS): runs all three services and signs callers in.
   Home Lab owns lab-app, Caddy, sign-in, DNS and the router; we only send app records.
-  - Printer: MCP at `https://mcp.adamcoulter.au/printer`. `https://printer.adamcoulter.au` is only
-    for one-use upload links.
+  - Printer: MCP at `https://mcp.adamcoulter.au/printer`. File uploads go through lab-app's
+    uploads (`https://lab-app.adamcoulter.au/uploads/...`), which call the printer back.
   - Slicer: MCP at `https://mcp.adamcoulter.au/slicer`. No web page.
   - Models: MCP at `https://mcp.adamcoulter.au/models`, web page at `https://models.adamcoulter.au`.
   - The old containers, the OAuth gateway and the `/3d-printing` routes were removed on 2026-12-03/04.
