@@ -1,0 +1,7 @@
+# The 3D Printing plugin lab-app publishes (publish_plugin): the three MCP
+# apps' guides as skills and their MCPs as connectors, in one plugin.
+owner: 3d-printing
+name: 3d-printing
+display: { name: 3D Printing, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/bambu-lab.svg }
+description: Find models on Printables, MakerWorld and Thingiverse, slice them in a hosted OrcaSlicer, and prepare, queue and print them on the home Bambu Lab printers.
+apps: [printer, slicer, models]
