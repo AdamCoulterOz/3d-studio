@@ -75,8 +75,8 @@ export function previewUrl(url: string, width = 1024): string {
       const base = u.pathname.slice(i + 1).replace(/\.[^.]+$/, ".webp");
       // Printables only serves a few fixed thumbnail sizes.
       const size = width <= 320 ? "320x240" : width <= 640 ? "640x480" : "1280x960";
-      // The folder is named after the original's type: a PNG's resized copies sit under /png/.
-      const kind = /\.png$/i.test(u.pathname) ? "png" : "jpg";
+      // The folder is named after the original's own ending: /jpg/, /jpeg/ or /png/.
+      const kind = u.pathname.slice(u.pathname.lastIndexOf(".") + 1).toLowerCase();
       u.pathname = `${u.pathname.slice(0, i)}/thumbs/inside/${size}/${kind}/${base}`;
       return u.toString();
     }

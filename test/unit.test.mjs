@@ -220,6 +220,14 @@ test("a PNG's smaller copy is asked for under /png/", async () => {
   );
 });
 
+test("a .jpeg original's smaller copy is asked for under /jpeg/", async () => {
+  const { previewUrl } = await import("../dist/text.js");
+  assert.equal(
+    previewUrl("https://media.printables.com/media/prints/1/images/2_x/image.JPEG", 800),
+    "https://media.printables.com/media/prints/1/images/2_x/thumbs/inside/1280x960/jpeg/image.webp",
+  );
+});
+
 test("the summary shape is valid for strict structured output", async () => {
   const { SUMMARY_SCHEMA, SUMMARY_VERSION } = await import("../dist/summary-schema.js");
   assert.ok(Number.isInteger(SUMMARY_VERSION));
