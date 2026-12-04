@@ -13,6 +13,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { ChatGPT } from "./chatgpt.js";
 import { buildMcpServer } from "./mcp.js";
+import { SavedStore } from "./saved.js";
 import { Matcher } from "./matcher.js";
 import { ModelSearch } from "./service.js";
 import { Summarizer } from "./summary.js";
@@ -140,6 +141,7 @@ if (env.MCP_TRANSPORT === "stdio") {
       publicUrl: webUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",
       ai: { chatgpt, summarizer },
+      saved: new SavedStore(stateDir),
       matcher,
     });
     createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
