@@ -1,0 +1,130 @@
+apiVersion: homelab/v1
+kind: capability
+owner: 3d-printing
+name: admin-bambu-printers
+title: "Bambu Printers"
+group: admin
+summary: Reach Adam's Bambu printers (X2D, A1) and the hosted printer service, with the Bambu signing files for tests and diagnostics.
+needs: [access-home-network]
+skill: |
+  Adam has two Bambu Lab printers on the home LAN. This capability lets a cloud session reach
+  them over the tailnet and gives it the Bambu signing files (the slicer certificate, its key,
+  the CRL and the printer CA bundle).
+
+  ## The one rule: the hosted printer service does the printing
+
+  Control the printers through the hosted printer service, never directly from this session.
+  The service runs on ZimaOS (lab-app app `printer`) and is the only thing that sends signed
+  commands to the real printers.
+
+  - MCP: https://mcp.adamcoulter.au/printer. In Claude Code it is the `printer` connector from the
+    `3d-printing` plugin (tools `mcp__printer__*`), signed in through claude.ai. Use it for
+    status, files, camera, queue, and starting, pausing or stopping prints.
+  - Signed printer commands carry a sequence counter, and that counter is kept per host. The
+    ZimaOS service keeps its own. If this session also signs commands with the same certificate,
+    the two counters collide: the printer refuses commands from one side or the other (error
+    0x0502400A, "sequence ID outside the window"), and the service can lose control in the middle
+    of a print. So **a cloud session must not send signed commands to a real printer.**
+  - Use the signing files here only for things that stay inside this session: unit and
+    integration tests, signing test fixtures, checking a signature, checking the certificate and
+    CRL. Point test code at `BAMBU_SIGNING_STATE_DIR` so its counter never touches the service's.
+  - The only exception: Adam asks for it in the thread, and the ZimaOS printer service is stopped
+    first (ask Home Lab via Adam, or Adam stops it). Start it again when you are done.
+
+  ## Printer rules (from Adam)
+
+  - X2D: serial 20P8BJ682901354, LAN 192.168.0.126, the default printer. It must stay in cloud
+    mode. Never switch it to LAN-only or developer mode.
+  - A1: serial 03900D5B2918987, LAN 192.168.0.171.
+  - Prepare a print and send it as two separate steps, and check the bed is clear (camera) before
+    sending. Restarting the printer service mid-print is fine.
+  - The addresses above are a snapshot. The printer service (`list_configured_printers`) has the
+    current ones; printers come from Adam's Bambu account.
+
+  ## Reaching the printers over the tailnet
+
+  ZimaOS advertises the home LAN (192.168.0.0/24) as a tailnet subnet route. When the session
+  starts, this capability turns on `accept-routes` once Tailscale is up, so LAN addresses work
+  through the SOCKS5 proxy at 127.0.0.1:1055 (plain sockets still do not):
+
+  ```bash
+  nc -z -w5 -X 5 -x 127.0.0.1:1055 192.168.0.126 990 && echo X2D answers
+  ts-run curl -s http://192.168.0.134:8123/   # ZimaOS on its LAN address
+  bambu-lan-routes                            # turn the routes on again by hand if needed
+  ```
+
+  Ports: 990 (FTPS files), 8883 (MQTT), 6000 (camera). The X2D sometimes stops answering for a
+  few seconds; try again before deciding it is offline. Reaching a port is fine; logging in or
+  sending commands is covered by the rule above. Printer access codes are not part of this capability.
+
+  ## Keeping the signing files current
+
+  - Certificate valid to 2028-01-25. CRL next update 2026-12-20, so refresh it around then.
+    Check with `openssl crl -in ~/.bambu-signing/slicer_crl.pem -noout -nextupdate` and
+    `openssl x509 -in ~/.bambu-signing/slicer_cert.pem -noout -enddate`.
+  - To update one (from a session in the `3d-printing` project, with the Lab Apps MCP):
+    get the new file from Adam or from the printer service's signing directory on ZimaOS (that
+    service runs with automatic renewal on, so its copy may already be newer), compare it with
+    the current copy by fingerprint (`sha256sum`, `openssl ... -fingerprint`), and never print
+    it. Then call `set_capability_secret` with capability `admin-bambu-printers`, owner
+    `3d-printing`, the secret name (`BAMBU_SLICER_CRL`, `BAMBU_SLICER_CERT`, `BAMBU_SLICER_KEY` or
+    `BAMBU_DEVICE_TRUST_CAS`) and the file's exact text, including its last newline.
+    Environments that have this capability are rebuilt with the new file.
+  - The certificate and key must stay a pair: replace both together, and check
+    `openssl pkey -in KEY -pubout` matches `openssl x509 -in CERT -noout -pubkey`.
+secrets:
+  - name: BAMBU_SLICER_KEY
+    description: Bambu slicer signing private key (PEM)
+    expose: { file: ~/.bambu-signing/slicer_key.pem }
+  - name: BAMBU_SLICER_CERT
+    description: Bambu slicer signing certificate chain (PEM)
+    expose: { file: ~/.bambu-signing/slicer_cert.pem }
+  - name: BAMBU_SLICER_CRL
+    description: Bambu slicer certificate revocation list (PEM); refresh before its next update
+    expose: { file: ~/.bambu-signing/slicer_crl.pem }
+  - name: BAMBU_DEVICE_TRUST_CAS
+    description: CA bundle that printer device certificates chain to (PEM)
+    expose: { file: ~/.bambu-signing/device-trust-cas.pem }
+env:
+  BAMBU_SIGNING_DIR: ~/.bambu-signing
+  BAMBU_SIGNING_DEVICE_CA_FILE: ~/.bambu-signing/device-trust-cas.pem
+  BAMBU_SIGNING_STATE_DIR: ~/.local/state/bambu-printer-mcp/signing
+packages: [openssl, netcat-openbsd]
+setup: |
+  cat > /usr/local/bin/bambu-lan-routes <<'ROUTES'
+  #!/bin/bash
+  # Accept the home LAN subnet route that ZimaOS advertises, once Tailscale is up.
+  # Usage: bambu-lan-routes [seconds to wait, default 90]
+  SOCK=/run/tailscale-userspace.sock
+  for _ in $(seq "${1:-90}"); do
+    if [ -f /run/tailscale-userspace ] && tailscale --socket="$SOCK" status >/dev/null 2>&1; then
+      tailscale --socket="$SOCK" set --accept-routes=true && echo "LAN routes accepted" && exit 0
+    fi
+    sleep 1
+  done
+  echo "Tailscale not up; LAN routes not accepted"; exit 1
+  ROUTES
+  chmod 755 /usr/local/bin/bambu-lan-routes
+startup: |
+  mkdir -p "$HOME/.local/state/bambu-printer-mcp/signing" && chmod 700 "$HOME/.local/state/bambu-printer-mcp/signing"
+  ( /usr/local/bin/bambu-lan-routes 120 ) >>/tmp/cloud-session.log 2>&1 < /dev/null &
+  log "Bambu LAN routes: waiting for Tailscale in the background"
+check: |
+  for f in slicer_key.pem slicer_cert.pem slicer_crl.pem device-trust-cas.pem; do
+    test -s "$HOME/.bambu-signing/$f" || { echo "missing or empty: $f"; exit 1; }
+  done
+  /usr/local/bin/bambu-lan-routes 60 >/dev/null || exit 1
+  # A printer counts as answering if any of FTPS, MQTT or camera accepts a connection.
+  # The X2D sometimes goes quiet for a few seconds, so try a few rounds.
+  answers() {
+    for _ in 1 2 3 4 5; do
+      for port in 990 8883 6000; do
+        nc -z -w5 -X 5 -x 127.0.0.1:1055 "$1" "$port" 2>/dev/null && return 0
+      done
+      sleep 3
+    done
+    return 1
+  }
+  for ip in 192.168.0.126 192.168.0.171; do
+    answers "$ip" || { echo "printer $ip does not answer"; exit 1; }
+  done
