@@ -28,7 +28,7 @@ function card(m: ModelSummary): ModelSummary {
 }
 
 export class SavedStore {
-  private items?: SavedModel[];
+  private loading?: Promise<SavedModel[]>;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(private readonly stateDir: string) {}
@@ -39,15 +39,15 @@ export class SavedStore {
 
   /** Newest first. */
   async list(): Promise<SavedModel[]> {
-    if (!this.items) {
-      try {
-        const data = JSON.parse(await fs.readFile(this.file, "utf8"));
-        this.items = Array.isArray(data) ? data : [];
-      } catch {
-        this.items = [];
-      }
-    }
-    return this.items;
+    // One shared first read, so two requests arriving together can't each start from their own copy.
+    this.loading ??= fs.readFile(this.file, "utf8").then(
+      (text) => {
+        const data = JSON.parse(text);
+        return Array.isArray(data) ? (data as SavedModel[]) : [];
+      },
+      () => [],
+    ).catch(() => []);
+    return this.loading;
   }
 
   /** Saves a model, or refreshes its card if it is already saved (keeping when it was first saved). */
@@ -71,7 +71,7 @@ export class SavedStore {
   }
 
   private async write() {
-    const snapshot = JSON.stringify(this.items ?? []);
+    const snapshot = JSON.stringify(await this.list());
     this.writing = this.writing.then(async () => {
       const tmp = `${this.file}.${process.pid}.tmp`;
       await fs.mkdir(this.stateDir, { recursive: true });

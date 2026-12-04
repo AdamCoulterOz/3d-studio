@@ -437,7 +437,7 @@ $("#pickMode").onclick = () => setPicking(!$("#results").classList.contains("pic
 $("#mergeCancel").onclick = () => setPicking(false);
 $("#mergeBtn").onclick = async () => {
   $("#mergeBtn").disabled = true;
-  try { const r = await api("/api/match/merge", { body: { keys: [...picked] } }); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
+  try { const r = await api("/api/match/merge", { body: { keys: [...picked] } }); details.clear(); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
   catch (err) { toast(err.message); paintMergeBar(); }
 };
 $("#results").addEventListener("click", (e) => {
@@ -668,7 +668,7 @@ async function showModel(site, id) {
   $$("[data-copy]", view).forEach((a) => a.onclick = () => { route.keepFrom = true; });
   $("#notSame")?.addEventListener("click", async (e) => {
     e.preventDefault();
-    try { await api("/api/match/split", { body: { key } }); details.delete(key); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
+    try { await api("/api/match/split", { body: { key } }); details.clear(); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
     catch (err) { toast(err.message); }
   });
   const state = { token, q, sumQ: gq, m, files: null, summary: null };
@@ -801,10 +801,17 @@ async function loadComments(q, cursor) {
     const page = await api("/api/comments?" + q + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
     if (token !== modelToken) return;
     if (!cursor) el.innerHTML = "";
+    $("#commentError")?.remove();
     $("#moreComments")?.parentElement.remove();
     el.insertAdjacentHTML("beforeend", page.items.map(commentHtml).join("") || (cursor ? "" : '<p class="muted">No comments yet.</p>'));
     if (page.next) { el.insertAdjacentHTML("beforeend", '<div class="more"><button class="btn" id="moreComments">More comments</button></div>'); $("#moreComments").onclick = () => loadComments(q, page.next); }
-  } catch (err) { if (token === modelToken) el.insertAdjacentHTML("beforeend", `<p class="error">${esc(err.message)}</p>`); }
+  } catch (err) {
+    if (token !== modelToken) return;
+    // Leave the button usable, so the same page can be asked for again.
+    $("#commentError")?.remove();
+    $("#loadComments, #moreComments")?.removeAttribute("disabled");
+    el.insertAdjacentHTML("beforeend", `<p class="error" id="commentError">${esc(err.message)}</p>`);
+  }
 }
 document.addEventListener("click", (e) => {
   const img = e.target.closest("img[data-big]"); if (!img) return;
