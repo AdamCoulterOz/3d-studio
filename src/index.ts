@@ -13,6 +13,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { ChatGPT } from "./chatgpt.js";
 import { buildMcpServer } from "./mcp.js";
+import { Matcher } from "./matcher.js";
 import { ModelSearch } from "./service.js";
 import { Summarizer } from "./summary.js";
 import { MakerWorld } from "./sites/makerworld.js";
@@ -59,6 +60,8 @@ const chatgpt = new ChatGPT(
   vault.hostId,
   secretFile("OPENAI_API_KEY_FILE") ?? env.OPENAI_API_KEY,
 );
+const matcher = new Matcher(svc, stateDir);
+svc.onResults = (items) => void matcher.remember(items).catch((e) => console.error(`[match] ${(e as Error).message}`));
 const summarizer = new Summarizer(svc, chatgpt, stateDir, env.MODEL_SEARCH_SUMMARY_MODEL);
 
 const webUrl = env.MODEL_SEARCH_WEB_URL ?? env.PUBLIC_URL;
@@ -68,6 +71,7 @@ const mcpOptions = {
   maxImageBytes: Number(env.MODEL_SEARCH_MAX_IMAGE_BYTES ?? 4 * 1024 * 1024),
   summarizer,
   chatgpt,
+  matcher,
 };
 
 if (env.MCP_TRANSPORT === "stdio") {
@@ -136,11 +140,12 @@ if (env.MCP_TRANSPORT === "stdio") {
       publicUrl: webUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",
       ai: { chatgpt, summarizer },
+      matcher,
     });
     createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
   }
 
-  const stop = () => process.exit(0);
+  const stop = () => void matcher.flush().finally(() => process.exit(0));
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
 }

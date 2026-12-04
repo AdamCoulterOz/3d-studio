@@ -67,6 +67,16 @@ td, th { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: lef
 .sum .pill.mixed { background: #8a6d00; color: #fff; }
 .sum .pill.negative, .sum .pill.mostly_negative { background: #a12a2a; color: #fff; }
 code { font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+.card { position: relative; }
+.card .pick { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.card .also { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+.card .also .badge { cursor: pointer; }
+.card.dup-new { animation: pop .5s ease; }
+@keyframes pop { from { box-shadow: 0 0 0 3px var(--accent); } to { box-shadow: none; } }
+.mergebar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 6; display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 10px 8px 16px; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
+.copies { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 13px; }
+.copies button { padding: 4px 10px; font-size: 13px; }
+.copies button.on { border-color: var(--accent); }
 @media (max-width: 600px) { .gallery img { height: 160px; } .bar h1 { width: 100%; } }
 </style>
 </head>
@@ -91,6 +101,7 @@ code { font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 
   <div id="results" class="grid"></div>
   <div class="more"><button id="moreBtn" class="hidden">More results</button></div>
 </main>
+<div id="mergeBar" class="mergebar hidden"><span id="mergeCount"></span><button id="mergeBtn" class="primary">Merge as the same model</button><button id="mergeClear">Clear</button></div>
 </div>
 
 <dialog id="model"><div class="dlg-head"><h2 id="mTitle"></h2><a id="mLink" target="_blank" rel="noopener">Open on site</a><button id="mClose">Close</button></div><div class="dlg-body" id="mBody"></div></dialog>
@@ -103,6 +114,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const num = (n) => n == null ? "" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
 const LABEL = { printables: "Printables", makerworld: "MakerWorld", thingiverse: "Thingiverse" };
 let lastQuery = null, nextCursor = null;
+// Results so far, their cards, and which ones are the same model on several sites.
+let shown = [], cards = new Map(), groupOf = new Map(), matchCtl = null;
+const selected = new Set();
+const keyOf = (m) => m.site + ":" + m.id;
 
 async function api(path, opts = {}) {
   const init = { headers: { "x-requested-with": "model-search" }, credentials: "same-origin" };
@@ -125,21 +140,82 @@ async function start() {
 }
 
 function card(m) {
-  const el = document.createElement("div"); el.className = "card";
-  el.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(m.thumbnail || "")}" alt="">
+  const el = document.createElement("div"); el.className = "card"; el.dataset.key = keyOf(m);
+  el.innerHTML = `<input type="checkbox" class="pick" title="Select to merge with another result" aria-label="Select"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(m.thumbnail || "")}" alt="">
     <div class="body"><div><span class="badge ${m.site}">${LABEL[m.site]}</span> ${m.paid ? '<span class="meta">paid</span>' : ""}</div>
     <div class="title">${esc(m.title)}</div>
     <div class="meta">${esc(m.author?.name || "")}${m.license ? " · " + esc(m.license) : ""}</div>
-    <div class="meta">♥ ${num(m.stats.likes)} · ⤓ ${num(m.stats.downloads)}${m.stats.makes != null ? " · makes " + num(m.stats.makes) : ""}</div></div>`;
+    <div class="meta">♥ ${num(m.stats.likes)} · ⤓ ${num(m.stats.downloads)}${m.stats.makes != null ? " · makes " + num(m.stats.makes) : ""}</div>
+    <div class="also hidden"></div></div>`;
+  const pick = el.querySelector(".pick");
+  pick.onclick = (e) => { e.stopPropagation(); pick.checked ? selected.add(keyOf(m)) : selected.delete(keyOf(m)); mergeBar(); };
   el.onclick = () => openModel(m.site, m.id, m.title, m.url);
   return el;
 }
+
+// Collapse every group into its first card, with "also on" badges for the other copies.
+function applyGroups() {
+  const first = new Map();
+  for (const m of shown) {
+    const k = keyOf(m), el = cards.get(k), g = groupOf.get(k);
+    if (!el) continue;
+    const also = el.querySelector(".also");
+    if (!g) { el.classList.remove("hidden"); also.classList.add("hidden"); also.innerHTML = ""; continue; }
+    if (first.has(g.id)) { el.classList.add("hidden"); continue; }
+    first.set(g.id, k);
+    el.classList.remove("hidden");
+    const others = g.members.filter((x) => x.key !== k);
+    const html = "Also on " + others.map((x) => `<span class="badge ${x.site}" data-key="${esc(x.key)}" title="${esc(x.title)}">${LABEL[x.site]}</span>`).join(" ");
+    if (also.innerHTML !== html) {
+      also.innerHTML = html; also.title = "Same model: " + g.why.join(", ");
+      also.querySelectorAll(".badge").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const x = g.members.find((y) => y.key === b.dataset.key); openModel(x.site, x.id, x.title, x.url); });
+      el.classList.remove("dup-new"); void el.offsetWidth; el.classList.add("dup-new");
+    }
+    also.classList.remove("hidden");
+  }
+}
+
+function setGroups(groups, replace) {
+  if (replace) groupOf = new Map();
+  for (const g of groups) for (const m of g.members) groupOf.set(m.key, g);
+  applyGroups();
+}
+
+// Ask the server to match everything shown so far; it answers right away from what it knows,
+// then again as it checks pictures and model pages.
+async function matchShown() {
+  matchCtl?.abort(); const ctl = matchCtl = new AbortController();
+  try {
+    const res = await fetch("/api/match", { method: "POST", signal: ctl.signal, credentials: "same-origin",
+      headers: { "x-requested-with": "model-search", "content-type": "application/json" }, body: JSON.stringify({ keys: shown.map(keyOf) }) });
+    if (!res.ok || !res.body) return;
+    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line) continue;
+        const msg = JSON.parse(line); if (msg.groups && ctl === matchCtl) setGroups(msg.groups, true); }
+    }
+  } catch (err) { if (err.name !== "AbortError") console.warn("matching stopped", err); }
+}
+
+function mergeBar() {
+  $("#mergeBar").classList.toggle("hidden", selected.size < 2);
+  $("#mergeCount").textContent = selected.size + " selected";
+}
+$("#mergeClear").onclick = () => { selected.clear(); document.querySelectorAll(".pick").forEach((p) => p.checked = false); mergeBar(); };
+$("#mergeBtn").onclick = async () => {
+  $("#mergeBtn").disabled = true;
+  try { const r = await api("/api/match/merge", { body: { keys: [...selected] } }); setGroups([r.group]); $("#mergeClear").onclick(); }
+  catch (err) { notice(err.message, true); }
+  $("#mergeBtn").disabled = false;
+};
 
 async function search(more) {
   const sites = [...document.querySelectorAll("input[name=site]:checked")].map((i) => i.value);
   const params = new URLSearchParams({ q: $("#q").value, sites: sites.join(","), sort: $("#sort").value, free: $("#free").checked ? "1" : "0" });
   if (more && nextCursor) params.set("cursor", nextCursor);
-  if (!more) { $("#results").innerHTML = ""; $("#siteStatus").textContent = "Searching…"; }
+  if (!more) { $("#results").innerHTML = ""; $("#siteStatus").textContent = "Searching…"; shown = []; cards = new Map(); groupOf = new Map(); matchCtl?.abort(); $("#mergeClear").onclick(); }
   $("#moreBtn").disabled = true;
   try {
     const r = await api("/api/search?" + params);
@@ -147,7 +223,8 @@ async function search(more) {
     $("#siteStatus").innerHTML = r.sites.map((s) => s.ok
       ? `<span><span class="badge ${s.site}">${LABEL[s.site]}</span> ${s.total != null ? num(s.total) + " found" : s.count + " shown"}</span>`
       : `<span class="bad"><span class="badge ${s.site}">${LABEL[s.site]}</span> ${esc(s.error)}</span>`).join("");
-    r.results.forEach((m) => $("#results").appendChild(card(m)));
+    r.results.forEach((m) => { if (cards.has(keyOf(m))) return; const el = card(m); shown.push(m); cards.set(keyOf(m), el); $("#results").appendChild(el); });
+    applyGroups(); matchShown();
     if (!r.results.length && !more) $("#results").innerHTML = '<p class="meta">No results.</p>';
   } catch (err) { $("#siteStatus").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
   $("#moreBtn").disabled = false;
@@ -167,31 +244,44 @@ function videoEmbed(url) {
 
 async function openModel(site, id, title, url) {
   const dlg = $("#model"); $("#mTitle").textContent = title; $("#mLink").href = url;
-  $("#mBody").innerHTML = '<p class="meta">Loading…</p>'; dlg.showModal();
+  $("#mBody").innerHTML = '<p class="meta">Loading…</p>'; if (!dlg.open) dlg.showModal();
   const q = `site=${site}&id=${encodeURIComponent(id)}`;
   try {
     const m = await api("/api/model?" + q);
-    $("#mBody").innerHTML = `
+    const g = m.group;
+    if (g) setGroups([g]);
+    // With several copies, comments and the summary cover all of them (this copy first).
+    const keys = g ? [keyOf(m), ...g.members.map((x) => x.key).filter((k) => k !== keyOf(m))] : null;
+    const gq = keys ? "keys=" + encodeURIComponent(keys.join(",")) : q;
+    const copies = g ? `<div class="copies"><span class="meta">Same model on:</span>${g.members.map((x) => `<button data-key="${esc(x.key)}" class="${x.key === keyOf(m) ? "on" : ""}"><span class="badge ${x.site}">${LABEL[x.site]}</span> ${esc(x.author || "")}</button>`).join("")}
+      <a href="#" id="notSame" class="meta">This one isn't the same model</a><span class="meta" title="${esc(g.why.join(", "))}">· why: ${esc(g.why.slice(0, 3).join(", "))}</span></div>` : "";
+    $("#mBody").innerHTML = `${copies}
       <div class="meta"><span class="badge ${site}">${LABEL[site]}</span> by ${m.author?.url ? `<a href="${esc(m.author.url)}" target="_blank" rel="noopener">${esc(m.author.name)}</a>` : esc(m.author?.name || "")}
         ${m.license ? " · licence " + esc(m.license) : ""}${m.published ? " · " + esc(m.published.slice(0, 10)) : ""}
         · ♥ ${num(m.stats.likes)} · ⤓ ${num(m.stats.downloads)}${m.stats.makes != null ? " · makes " + num(m.stats.makes) : ""}${m.stats.comments != null ? " · comments " + num(m.stats.comments) : ""}</div>
       <div class="gallery">${m.images.map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noopener"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(i.preview || i.url)}" alt="${esc(i.caption || "")}"></a>`).join("")}</div>
       <div class="tabs"><button data-t="summary" class="on">Summary</button><button data-t="about">About</button><button data-t="files">Files</button><button data-t="comments">Comments</button>${m.videos.length ? '<button data-t="videos">Videos (' + m.videos.length + ")</button>" : ""}</div>
-      <div id="tab-summary" class="sum"><p class="meta">Summarising this model, its files and comments… a new summary can take a minute.</p></div>
+      <div id="tab-summary" class="sum"><p class="meta">Summarising this model${g ? " across every copy" : ""}, its files, comments and photos… a new summary can take a minute.</p></div>
       <div id="tab-about" class="hidden"><p class="meta">${(m.tags || []).map(esc).join(" · ")}${m.category ? "<br>Category: " + esc(m.category) : ""}</p>
         ${m.remixOf?.length ? `<p class="meta">Remix of: ${m.remixOf.map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a>`).join(", ")}</p>` : ""}
         <div class="desc">${esc(m.description || "")}</div></div>
       <div id="tab-files" class="hidden"><p class="meta">Loading files…</p></div>
       <div id="tab-comments" class="hidden"><p class="meta">Loading comments…</p></div>
       <div id="tab-videos" class="hidden videos">${m.videos.map((v) => `<p>${videoEmbed(v.url)}</p>`).join("")}</div>`;
+    $("#mBody").querySelectorAll(".copies button").forEach((b) => b.onclick = () => { const x = g.members.find((y) => y.key === b.dataset.key); openModel(x.site, x.id, x.title, x.url); });
+    $("#notSame")?.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try { await api("/api/match/split", { body: { key: keyOf(m) } }); groupOf.delete(keyOf(m)); await matchShown(); dlg.close(); notice("Got it. That one is kept apart from now on."); }
+      catch (err) { notice(err.message, true); }
+    });
     let filesLoaded = false, commentsLoaded = false;
     $("#mBody").querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
       $("#mBody").querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
       ["summary", "about", "files", "comments", "videos"].forEach((t) => $("#tab-" + t)?.classList.toggle("hidden", t !== b.dataset.t));
       if (b.dataset.t === "files" && !filesLoaded) { filesLoaded = true; loadFiles(site, id, q); }
-      if (b.dataset.t === "comments" && !commentsLoaded) { commentsLoaded = true; loadComments(site, id, q); }
+      if (b.dataset.t === "comments" && !commentsLoaded) { commentsLoaded = true; loadComments(site, id, gq); }
     });
-    loadSummary(q);
+    loadSummary(gq);
   } catch (err) { $("#mBody").innerHTML = `<p class="error">${esc(err.message)}</p>`; }
 }
 
@@ -215,6 +305,7 @@ async function loadSummary(q, refresh) {
       <h4>Files</h4>${list(s.files, (f) => `<b>${esc(f.name)}</b> <span class="meta">${esc(f.needed)}</span> — ${esc(f.purpose)}${f.notes ? `<div class="meta">${esc(f.notes)}</div>` : ""}`)}
       <h4>Print settings</h4>${kv("Materials", ps.materials.join(", "))}${kv("Nozzle", ps.nozzle)}${kv("Layer height", ps.layer_height)}${kv("Infill", ps.infill)}${kv("Walls", ps.walls)}${kv("Supports", ps.supports)}${kv("Orientation", ps.orientation)}${ps.other.length ? list(ps.other) : ""}
       ${d.hardware_needed.length ? `<h4>Hardware needed</h4>${list(d.hardware_needed)}` : ""}
+      ${s.copies?.length > 1 ? `<h4>Copies</h4>${list(s.copies, (x) => `<span class="badge ${esc(x.site)}">${esc(LABEL[x.site] || x.site)}</span> ${esc(x.notes)}`)}` : ""}
       ${kv("Assembly", d.assembly)}${kv("Size / fit", d.dimensions)}${kv("Printer notes", d.printer_notes)}${kv("Licence", d.license)}
       <h4>Description</h4><div class="desc">${esc(s.description)}</div>
       <p class="meta" style="margin-top:14px">${r.cached ? "Saved summary" : "New summary"} from ${esc(r.createdAt.slice(0, 16).replace("T", " "))} · ${esc(r.model)} · ${s.comments_read} comments read
@@ -260,7 +351,7 @@ async function loadFiles(site, id, q) {
 }
 
 function commentHtml(c) {
-  return `<div class="comment"><div class="meta"><b>${esc(c.author?.name || "")}</b> · ${esc((c.created || "").slice(0, 10))}${c.rating ? " · rating " + esc(c.rating) : ""}${c.likes ? " · ♥ " + c.likes : ""}</div>
+  return `<div class="comment"><div class="meta">${c.site ? `<span class="badge ${c.site}">${LABEL[c.site]}</span> ` : ""}<b>${esc(c.author?.name || "")}</b> · ${esc((c.created || "").slice(0, 10))}${c.rating ? " · rating " + esc(c.rating) : ""}${c.likes ? " · ♥ " + c.likes : ""}</div>
     <div class="desc">${esc(c.text)}</div>${(c.images || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" referrerpolicy="no-referrer" style="height:90px;border-radius:6px;margin:4px 4px 0 0"></a>`).join("")}
     ${(c.replies || []).map((r) => `<div class="reply">${commentHtml(r)}</div>`).join("")}${!c.replies?.length && c.replyCount ? `<div class="meta">${c.replyCount} replies on the site</div>` : ""}</div>`;
 }

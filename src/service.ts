@@ -6,7 +6,9 @@ import { request } from "./http.js";
 import {
   SITES,
   SiteError,
+  type Comment,
   type ModelSummary,
+  type Page,
   type SearchOptions,
   type SiteAdapter,
   type SiteId,
@@ -32,6 +34,8 @@ export interface CombinedSearch {
 
 export class ModelSearch {
   readonly adapters: Map<SiteId, SiteAdapter>;
+  /** Told about every page of search results (the matcher uses it). */
+  onResults?: (items: ModelSummary[]) => void;
 
   constructor(adapters: SiteAdapter[]) {
     this.adapters = new Map(adapters.map((a) => [a.id, a]));
@@ -71,7 +75,37 @@ export class ModelSearch {
     for (let i = 0; perSite.some((list) => i < list.length); i++) {
       for (const list of perSite) if (i < list.length) results.push(list[i]);
     }
+    this.onResults?.(results);
     return { query, results, sites, next: Object.keys(nextCursors).length ? encodeCursor(nextCursors) : undefined };
+  }
+
+  /**
+   * Comments from several copies of one model (the same model on different
+   * sites), newest first, each marked with the copy it is on.
+   */
+  async commentsAcross(refs: { site: SiteId; id: string }[], opts: { limit: number; cursor?: string }): Promise<Page<Comment> & { sources: { site: SiteId; id: string; ok: boolean; error?: string }[] }> {
+    let cursors: Record<string, string> = {};
+    if (opts.cursor) {
+      try {
+        cursors = JSON.parse(Buffer.from(opts.cursor, "base64url").toString("utf8"));
+      } catch {
+        throw new Error("That cursor is not one this server gave out.");
+      }
+    }
+    const wanted = opts.cursor ? refs.filter((r) => typeof cursors[`${r.site}:${r.id}`] === "string") : refs;
+    const per = Math.max(5, Math.ceil(opts.limit / Math.max(1, wanted.length)));
+    const settled = await Promise.allSettled(wanted.map((r) => this.site(r.site).comments(r.id, { limit: per, cursor: cursors[`${r.site}:${r.id}`] })));
+    const items: Comment[] = [];
+    const next: Record<string, string> = {};
+    const sources = settled.map((r, i) => {
+      const ref = wanted[i];
+      if (r.status === "rejected") return { ...ref, ok: false, error: (r.reason as Error).message };
+      for (const c of r.value.items) items.push({ ...c, site: ref.site, modelId: ref.id });
+      if (r.value.next) next[`${ref.site}:${ref.id}`] = r.value.next;
+      return { ...ref, ok: true };
+    });
+    items.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? ""));
+    return { items, sources, next: Object.keys(next).length ? Buffer.from(JSON.stringify(next)).toString("base64url") : undefined };
   }
 
   async statuses(): Promise<SiteStatus[]> {
