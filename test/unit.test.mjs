@@ -197,7 +197,7 @@ test("summary cache follows title, description and files only", async () => {
     async files() { return files; },
     async comments() { throw new Error("comments should not be read on a cache hit"); },
   };
-  writeFileSync(path.join(dir, "summaries.json"), JSON.stringify({ "printables:1": { fingerprint: base, createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Box" } } }));
+  writeFileSync(path.join(dir, "summaries.json"), JSON.stringify({ "printables:1": { version: 2, fingerprint: base, createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Box" } } }));
   const s = new Summarizer(new ModelSearch([adapter]), { bearer: async () => { throw new Error("AI should not be called on a cache hit"); } }, dir);
   const r = await s.summarize("printables", "1");
   assert.equal(r.cached, true);

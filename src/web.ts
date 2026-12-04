@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AiError, type ChatGPT } from "./chatgpt.js";
+import type { SavedStore } from "./saved.js";
 import { fetchBytes, parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
 import type { MakerWorld } from "./sites/makerworld.js";
@@ -31,6 +32,8 @@ export interface WebOptions {
   secureCookie: boolean;
   /** ChatGPT sign-in and model summaries, when set up. */
   ai?: { chatgpt: ChatGPT; summarizer: Summarizer };
+  /** The Saved list, when the server keeps one. */
+  saved?: SavedStore;
 }
 
 function sign(key: Buffer, value: string) {
@@ -171,6 +174,19 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
           ...security,
         });
         return res.end(f.bytes);
+      }
+
+      // ---- saved list ----
+      if (p === "/api/saved" || p === "/api/saved/remove") {
+        if (!opts.saved) return send(res, 404, { error: "The Saved list is not set up on this server." });
+        if (req.method === "POST") {
+          const { site, id } = await readJson(req);
+          if (!(SITES as string[]).includes(site) || typeof id !== "string" || !id) return send(res, 400, { error: "site and id are needed." });
+          if (p === "/api/saved/remove") await opts.saved.remove(site, id);
+          // Read the model from its site, so the list only ever holds real listings.
+          else await opts.saved.add(await svc.site(site).details(id));
+        }
+        return send(res, 200, { items: await opts.saved.list() });
       }
 
       // ---- summaries ----

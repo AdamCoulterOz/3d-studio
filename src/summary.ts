@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { AiError, OPENAI_API, type ChatGPT } from "./chatgpt.js";
 import { send } from "./http.js";
+import { INSTRUCTIONS, SUMMARY_SCHEMA, SUMMARY_VERSION } from "./summary-schema.js";
 import type { ModelSearch } from "./service.js";
 import type { Comment, ModelDetail, ModelFile, SiteId } from "./types.js";
 
@@ -16,66 +17,7 @@ const MAX_COMMENT_PAGES = 25;
 const MAX_COMMENTS = 600;
 const MAX_INPUT_CHARS = 150_000;
 
-const str = { type: "string" } as const;
-const nstr = { type: ["string", "null"] } as const;
-const strs = { type: "array", items: str } as const;
-const int = { type: "integer" } as const;
-function obj(properties: Record<string, unknown>) {
-  return { type: "object", additionalProperties: false, required: Object.keys(properties), properties };
-}
-
-/** The JSON the summary always has (strict structured output). */
-export const SUMMARY_SCHEMA = obj({
-  title: { ...str, description: "A clean, plain title: no emoji, no ALL CAPS, no marketing filler." },
-  one_line: { ...str, description: "One sentence saying what this is." },
-  description: { ...str, description: "A clean, well-organised description in plain language, from the designer's text." },
-  details: obj({
-    designer: nstr,
-    license: nstr,
-    category: nstr,
-    tags: strs,
-    use_cases: strs,
-    dimensions: { ...nstr, description: "Size or fit information, when stated." },
-    print_settings: obj({
-      materials: strs,
-      nozzle: nstr,
-      layer_height: nstr,
-      infill: nstr,
-      walls: nstr,
-      supports: nstr,
-      orientation: nstr,
-      other: strs,
-    }),
-    hardware_needed: { ...strs, description: "Screws, magnets, inserts and other non-printed parts." },
-    assembly: nstr,
-    printer_notes: { ...nstr, description: "Printer-specific notes, e.g. multi-colour/AMS, bed size, enclosure." },
-  }),
-  files: {
-    type: "array",
-    description: "Every file in the files list, in the same order, with what it is for.",
-    items: obj({ name: str, purpose: str, needed: { type: "string", enum: ["required", "optional", "alternative", "reference"] }, notes: nstr }),
-  },
-  community: obj({
-    overall: { type: "string", enum: ["positive", "mostly_positive", "mixed", "mostly_negative", "negative", "not_enough_feedback"] },
-    summary: { ...str, description: "What makers say overall, in two to four sentences." },
-    positives: { type: "array", items: obj({ point: str, mentions: int }) },
-    issues: {
-      type: "array",
-      items: obj({ issue: str, severity: { type: "string", enum: ["minor", "moderate", "major"] }, mentions: int, fix: { ...nstr, description: "A fix or workaround makers suggested, if any." } }),
-    },
-    tips: { ...strs, description: "Practical tips makers shared." },
-  }),
-  comments_read: int,
-});
-
-const INSTRUCTIONS = `You summarise one 3D-printable model listing for a maker deciding whether to print it.
-Use only the listing text, files list and comments given. Never invent settings, sizes or files.
-Write in plain, simple English. Use null or an empty list when something isn't stated.
-For "files", cover every listed file in order and say what each one is for (e.g. the main part, a variant size, a test piece, a print profile).
-For "community", read every comment. Group repeated points and count roughly how many comments raise each one in "mentions".
-Put real problems (failed prints, bad fit, missing parts, errors in the files) in "issues", with any fix makers suggested.
-Ignore spam, thanks-only and off-topic comments, but count them in comments_read.
-If there are fewer than about three substantive comments, use "not_enough_feedback".`;
+export { INSTRUCTIONS, SUMMARY_SCHEMA, SUMMARY_VERSION } from "./summary-schema.js";
 
 export interface ModelSummaryResult {
   site: SiteId;
@@ -87,6 +29,8 @@ export interface ModelSummaryResult {
 }
 
 interface CacheEntry {
+  /** The summary shape this was written in; older shapes are made again. */
+  version?: number;
   fingerprint: string;
   createdAt: string;
   model: string;
@@ -205,7 +149,7 @@ export class Summarizer {
     const adapter = this.svc.site(site);
     const [detail, files] = await Promise.all([adapter.details(id), adapter.files(id).catch(() => [])]);
     const hit = (await this.load())[`${site}:${id}`];
-    if (hit && hit.fingerprint === fingerprint(detail, files)) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
+    if (hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fingerprint(detail, files)) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
     return undefined;
   }
 
@@ -225,7 +169,7 @@ export class Summarizer {
     const fp = fingerprint(detail, files);
     const key = `${site}:${id}`;
     const hit = (await this.load())[key];
-    if (!refresh && hit && hit.fingerprint === fp) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
+    if (!refresh && hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fp) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
 
     const comments: Comment[] = [];
     let cursor: string | undefined;
@@ -269,7 +213,7 @@ export class Summarizer {
     } catch {
       throw new AiError("The summary came back in an unexpected shape. Try again.", "upstream");
     }
-    const entry: CacheEntry = { fingerprint: fp, createdAt: new Date().toISOString(), model, summary };
+    const entry: CacheEntry = { version: SUMMARY_VERSION, fingerprint: fp, createdAt: new Date().toISOString(), model, summary };
     await this.store(key, entry);
     return { site, id, cached: false, createdAt: entry.createdAt, model, summary };
   }
