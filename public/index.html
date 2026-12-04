@@ -85,14 +85,24 @@ main { max-width: 1360px; margin: 0 auto; padding: 20px 20px 80px; }
 .card .body { padding: 11px 13px 12px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
 .card .title { font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .by { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .foot span { white-space: nowrap; flex: none; }
 .card .foot { display: flex; gap: 10px; align-items: center; margin-top: auto; padding-top: 7px; font-size: 12.5px; color: var(--muted); }
-.card .foot .src { margin-left: auto; font-size: 11.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .foot .src { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: 11.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .paid { position: absolute; left: 10px; top: 10px; }
 .heart { position: absolute; right: 9px; top: 9px; width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(255,255,255,.92); color: #333; box-shadow: 0 1px 4px rgba(0,0,0,.25); opacity: 0; transition: opacity .12s; }
 .card:hover .heart, .heart:focus-visible, .heart.on { opacity: 1; }
 @media (hover: none) { .heart { opacity: 1; } }
 .heart.on, .btn.saved { color: #d6336c; }
 .heart.on svg, .btn.saved svg { fill: currentColor; }
+.card.hidden-copy { display: none; }
+.card.joined { animation: joined .7s ease; }
+@keyframes joined { from { box-shadow: 0 0 0 3px var(--accent); } }
+.tick { position: absolute; left: 9px; top: 9px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.35); box-shadow: 0 1px 4px rgba(0,0,0,.3); display: none; place-items: center; color: #fff; }
+.picking .tick { display: grid; } .picking .heart, .picking .paid { display: none; }
+.card.picked { outline: 3px solid var(--accent); } .card.picked .tick { background: var(--accent); border-color: var(--accent); }
+.tick svg { opacity: 0; } .card.picked .tick svg { opacity: 1; }
+.mergebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 30; display: flex; gap: 8px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 8px 8px 18px; box-shadow: 0 6px 24px rgba(0,0,0,.2); white-space: nowrap; max-width: calc(100vw - 20px); }
+.copies { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 14px; font-size: 13px; color: var(--muted); }
 .more { text-align: center; margin: 26px 0; min-height: 40px; }
 .empty { text-align: center; color: var(--muted); padding: 60px 0; }
 
@@ -184,7 +194,7 @@ pre.raw { white-space: pre-wrap; font-size: 12px; background: var(--sunken); pad
 @keyframes pulse { 50% { opacity: .25; transform: scale(.7); } }
 
 /* big photo viewer */
-.lb { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,8,.96); color: #fff; display: flex; flex-direction: column; }
+.lb { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,8,.985); color: #fff; display: flex; flex-direction: column; }
 .lb-track { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
 .lb-track::-webkit-scrollbar { display: none; }
 .lb-slide { flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: grid; place-items: center; padding: 56px 12px 8px; }
@@ -213,7 +223,7 @@ code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radi
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
 
 @media (max-width: 900px) {
-  .model { grid-template-columns: 1fr; gap: 20px; }
+  .model { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .gal { position: static; }
   .cols { grid-template-columns: 1fr; }
   .thumbs { display: flex; overflow-x: auto; } .thumbs button { flex: none; width: 64px; }
@@ -238,6 +248,7 @@ code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radi
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.500-4.500M12 15l4.500-4.500M5 20h14"/></symbol>
   <symbol id="i-grow" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z"/><path d="M19 16l.7 1.800 1.800.7-1.800.7L19 21l-.7-1.800-1.800-.7 1.800-.7z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
   <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3 4 7.500v9L12 21l8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></symbol>
 </svg>
 
@@ -269,6 +280,7 @@ code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radi
         <button type="button" class="toggle on" data-site="makerworld">MakerWorld</button>
         <button type="button" class="toggle on" data-site="thingiverse">Thingiverse</button>
         <button type="button" class="toggle" id="free">Free only</button>
+        <button type="button" class="toggle hidden" id="pickMode" title="Pick results that are the same model, to show them as one">Merge duplicates</button>
         <select id="sort" aria-label="Sort"><option value="relevance">Best match</option><option value="popular">Popular</option><option value="newest">Newest</option></select>
       </div>
       <div class="site-note hidden" id="siteNote"></div>
@@ -276,6 +288,7 @@ code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radi
       <div class="more" id="more"></div>
     </div>
   </section>
+  <div class="mergebar hidden" id="mergeBar"><span id="mergeCount"></span><button class="btn sm primary" id="mergeBtn">Show as one model</button><button class="btn sm ghost" id="mergeCancel">Cancel</button></div>
   <section id="v-model" class="hidden"></section>
   <section id="v-saved" class="hidden"></section>
   <section id="v-settings" class="hidden settings"></section>
@@ -310,6 +323,12 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 4500);
 }
 
+// A smaller copy of a picture that won't load falls back to the full picture, once.
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img.tagName === "IMG" && img.dataset.full && img.src !== img.dataset.full) { const full = img.dataset.full; delete img.dataset.full; img.src = full; }
+}, true);
+
 // ---------- saved list ----------
 const known = new Map();   // every model card seen this visit, by "site:id"
 let saved = new Map();     // the Saved list, by "site:id"
@@ -343,19 +362,91 @@ document.addEventListener("click", (e) => {
 // ---------- cards ----------
 function card(m) {
   known.set(keyOf(m), m);
-  const others = (m.alsoOn || []).map((o) => SITE[o.site || o]).filter(Boolean);
   const s = m.stats || {};
-  return `<a class="card" href="${hrefOf(m)}">
+  return `<a class="card" href="${hrefOf(m)}" data-key="${esc(keyOf(m))}"><span class="tick">${icon("check")}</span>
     <div class="pic">${m.thumbnail ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(m.thumbnail)}" alt="">` : ""}</div>
     ${m.paid ? '<span class="chip paid">Paid</span>' : ""}
     ${savedOn ? `<button class="heart${saved.has(keyOf(m)) ? " on" : ""}" data-save="${esc(keyOf(m))}" aria-label="Save">${icon("heart")}</button>` : ""}
     <div class="body"><div class="title">${esc(m.title)}</div><div class="by">${esc(m.author?.name || "")}</div>
       <div class="foot">${s.likes != null ? `<span>${icon("heart")} ${num(s.likes)}</span>` : ""}${s.downloads != null ? `<span>${icon("down")} ${num(s.downloads)}</span>` : ""}
-      <span class="src">${esc(SITE[m.site])}${others.length ? " + " + others.length : ""}</span></div></div></a>`;
+      <span class="src">${esc(SITE[m.site])}</span></div></div></a>`;
 }
 
 // ---------- search ----------
 const search = { key: "", q: "", next: null, loading: false, total: 0 };
+
+// The same model is often posted on more than one site. The server works out
+// which results are copies of each other; each set shows as one card.
+let shown = [], groupOf = new Map(), matchCtl = null, matchOn = true;
+const picked = new Set();
+function applyGroups() {
+  const els = new Map($$("#results .card[data-key]").map((el) => [el.dataset.key, el])), first = new Set();
+  for (const m of shown) {
+    const k = keyOf(m), el = els.get(k), g = groupOf.get(k), src = el && $(".src", el);
+    if (!el) continue;
+    if (g && first.has(g.id)) { el.classList.add("hidden-copy"); continue; }
+    el.classList.remove("hidden-copy");
+    const sites = g ? [...new Set([m.site, ...g.members.map((x) => x.site)])] : [m.site];
+    const text = sites.map((x) => SITE[x]).join(" · ");
+    if (g) first.add(g.id);
+    if (src.textContent !== text) {
+      src.textContent = text; src.title = g ? "Same model on each site: " + g.why.join(", ") : "";
+      if (g) { el.classList.remove("joined"); void el.offsetWidth; el.classList.add("joined"); }
+    }
+  }
+}
+function setGroups(groups, replace) {
+  if (replace) groupOf = new Map();
+  for (const g of groups) for (const m of g.members) groupOf.set(m.key, g);
+  applyGroups();
+}
+// The server answers straight away with what it already knows, then again as it compares pictures and pages.
+async function matchShown() {
+  if (!matchOn || !shown.length) return;
+  matchCtl?.abort(); const ctl = matchCtl = new AbortController();
+  try {
+    const res = await fetch("/api/match", { method: "POST", signal: ctl.signal, credentials: "same-origin",
+      headers: { "x-requested-with": "model-search", "content-type": "application/json" }, body: JSON.stringify({ keys: shown.slice(-200).map(keyOf) }) });
+    if (res.status === 404) { matchOn = false; return; }
+    if (!res.ok || !res.body) return;
+    $("#pickMode").classList.remove("hidden");
+    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line) continue;
+        const msg = JSON.parse(line); if (msg.groups && ctl === matchCtl) setGroups(msg.groups, true);
+      }
+    }
+  } catch (err) { if (err.name !== "AbortError") console.warn("matching stopped", err); }
+}
+// Merging by hand: turn on picking, tap the cards that are the same model, then join them.
+function setPicking(on) {
+  $("#results").classList.toggle("picking", on); $("#pickMode").classList.toggle("on", on);
+  if (!on) { picked.clear(); $$("#results .card.picked").forEach((c) => c.classList.remove("picked")); }
+  paintMergeBar();
+}
+function paintMergeBar() {
+  const on = $("#results").classList.contains("picking") && route.view === "search";
+  $("#mergeBar").classList.toggle("hidden", !on);
+  $("#mergeCount").textContent = picked.size < 2 ? "Tap the results that are the same model" : picked.size + " picked";
+  $("#mergeBtn").disabled = picked.size < 2;
+}
+$("#pickMode").onclick = () => setPicking(!$("#results").classList.contains("picking"));
+$("#mergeCancel").onclick = () => setPicking(false);
+$("#mergeBtn").onclick = async () => {
+  $("#mergeBtn").disabled = true;
+  try { const r = await api("/api/match/merge", { body: { keys: [...picked] } }); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
+  catch (err) { toast(err.message); paintMergeBar(); }
+};
+$("#results").addEventListener("click", (e) => {
+  const c = e.target.closest(".card[data-key]");
+  if (!c || !$("#results").classList.contains("picking")) return;
+  e.preventDefault();
+  if (picked.has(c.dataset.key)) picked.delete(c.dataset.key); else if (picked.size < 8) picked.add(c.dataset.key);
+  c.classList.toggle("picked", picked.has(c.dataset.key)); paintMergeBar();
+});
 const filters = store.get("filters", { sites: ["printables", "makerworld", "thingiverse"], sort: "relevance", free: false });
 function paintFilters() {
   $$(".toggle[data-site]").forEach((b) => b.classList.toggle("on", filters.sites.includes(b.dataset.site)));
@@ -384,6 +475,7 @@ async function runSearch(q, force) {
   $("#home").classList.add("hidden"); $("#found").classList.remove("hidden");
   if (key === search.key && !force) return;
   Object.assign(search, { key, q, next: null, total: 0 });
+  shown = []; groupOf = new Map(); matchCtl?.abort(); setPicking(false);
   store.set("recent", [q, ...store.get("recent", []).filter((x) => x !== q)].slice(0, 8));
   $("#results").innerHTML = Array.from({ length: 8 }, () => '<div class="card"><div class="pic sk"></div><div class="body"><div class="sk" style="height:16px;width:80%"></div><div class="sk" style="height:12px;width:45%;margin-top:6px"></div></div></div>').join("");
   $("#resultCount").textContent = "Searching…"; $("#siteNote").classList.add("hidden"); $("#more").innerHTML = "";
@@ -406,7 +498,10 @@ async function loadPage(key, more) {
       $("#siteNote").innerHTML = bad.map((s) => `${esc(SITE[s.site])} didn't answer: ${esc(s.error)}`).join("<br>");
       $("#siteNote").classList.toggle("hidden", !bad.length);
     }
-    $("#results").insertAdjacentHTML("beforeend", r.results.map(card).join(""));
+    const have = new Set(shown.map(keyOf)), fresh = r.results.filter((m) => !have.has(keyOf(m)) && have.add(keyOf(m)));
+    shown.push(...fresh);
+    $("#results").insertAdjacentHTML("beforeend", fresh.map(card).join(""));
+    applyGroups(); matchShown();
     if (!more && !r.results.length) $("#results").innerHTML = '<div class="empty" style="grid-column:1/-1">Nothing found. Try fewer or different words.</div>';
     $("#more").innerHTML = search.next ? '<button class="btn" id="moreBtn">More results</button>' : "";
     if (search.next) { $("#moreBtn").onclick = () => loadPage(key, true); watchMore(); }
@@ -437,7 +532,7 @@ function openViewer(pics, at = 0, onMove) {
   el.innerHTML = `<div class="lb-bar"><span id="lbPos"></span><span class="cap" id="lbCap"></span><a class="lbb" id="lbOpen" target="_blank" rel="noopener" title="Open the original picture">${icon("out")}</a><button id="lbClose" title="Close (Esc)">${icon("x")}</button></div>
     <div class="lb-track" id="lbTrack">${pics.map((p, i) => `<div class="lb-slide"><img data-src="${esc(p.url)}" alt="${esc(p.caption || "Photo " + (i + 1))}" referrerpolicy="no-referrer"></div>`).join("")}</div>
     ${pics.length > 1 ? `<button class="side prev" title="Previous (left arrow)">${icon("left")}</button><button class="side next" title="Next (right arrow)">${icon("right")}</button>
-    <div class="lb-thumbs">${pics.map((p, i) => `<button data-i="${i}"><img loading="lazy" src="${esc(p.preview || p.url)}" alt="" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}`;
+    <div class="lb-thumbs">${pics.map((p, i) => `<button data-i="${i}"><img loading="lazy" src="${esc(p.preview || p.url)}" data-full="${esc(p.url)}" alt="" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}`;
   document.body.appendChild(el); document.body.style.overflow = "hidden";
   const track = $("#lbTrack");
   $("#lbClose").onclick = closeViewer;
@@ -498,7 +593,7 @@ function galleryGo(i) {
   const n = gallery.pics.length; if (!n) return;
   gallery.at = (i + n) % n;
   const p = gallery.pics[gallery.at], img = $("#stageImg"); if (!img) return;
-  img.src = p.preview || p.url; img.alt = p.caption || "";
+  img.dataset.full = p.url; img.src = p.preview || p.url; img.alt = p.caption || "";
   $("#stagePos").textContent = `${gallery.at + 1} / ${n}`;
   $$("#thumbs button").forEach((b, k) => b.classList.toggle("on", k === gallery.at));
   const nextUp = gallery.pics[(gallery.at + 1) % n]; new Image().src = nextUp.preview || nextUp.url;
@@ -527,24 +622,29 @@ async function showModel(site, id) {
   }
   if (token !== modelToken) return;
   details.set(key, m); known.set(key, m);
-  const s = m.stats || {}, copies = [m, ...(m.alsoOn || []).filter((o) => o.url)];
+  const s = m.stats || {}, g = m.group;
+  if (g) setGroups([g]);
+  // With several copies, the summary and the comments cover all of them (this copy first).
+  const gq = g ? "keys=" + encodeURIComponent([key, ...g.members.map((x) => x.key).filter((k) => k !== key)].join(",")) : q;
   gallery.pics = m.images || []; gallery.at = 0;
   view.querySelector(".model").innerHTML = `
     <div class="gal">${gallery.pics.length ? `<div class="stage"><img id="stageImg" referrerpolicy="no-referrer" alt="">
         ${gallery.pics.length > 1 ? `<button class="arrow prev" id="gPrev" aria-label="Previous photo">${icon("left")}</button><button class="arrow next" id="gNext" aria-label="Next photo">${icon("right")}</button>` : ""}
         <button class="big" id="gBig">${icon("grow")} View big</button><span class="pos" id="stagePos"></span></div>
-      ${gallery.pics.length > 1 ? `<div class="thumbs" id="thumbs">${gallery.pics.map((p, i) => `<button data-i="${i}" aria-label="Photo ${i + 1}"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(p.preview || p.url)}" alt=""></button>`).join("")}</div>` : ""}` : '<div class="stage"></div>'}</div>
+      ${gallery.pics.length > 1 ? `<div class="thumbs" id="thumbs">${gallery.pics.map((p, i) => `<button data-i="${i}" aria-label="Photo ${i + 1}"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(p.preview || p.url)}" data-full="${esc(p.url)}" alt=""></button>`).join("")}</div>` : ""}` : '<div class="stage"></div>'}</div>
     <div>
       <div class="m-head"><h1 id="mTitle">${esc(m.title)}</h1><p class="tagline hidden" id="mTagline"></p>
         <div class="byline">${m.author?.name ? `<span>by ${m.author.url ? `<a href="${esc(m.author.url)}" target="_blank" rel="noopener">${esc(m.author.name)}</a>` : esc(m.author.name)}</span>` : ""}
           ${m.published ? `<span>${esc(day(m.published))}</span>` : ""}
           ${s.likes != null ? `<span>${icon("heart")} ${num(s.likes)}</span>` : ""}${s.downloads != null ? `<span>${icon("down")} ${num(s.downloads)}</span>` : ""}
           ${s.makes != null ? `<span>${num(s.makes)} makes</span>` : ""}${m.paid ? '<span class="chip">Paid</span>' : ""}
-          <span>on ${copies.map((c) => `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(SITE[c.site] || c.site)}</a>`).join(", ")}</span></div>
+          <span>on <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(SITE[m.site])}</a></span></div>
+        ${g ? `<div class="copies"><span>Same model on</span>${g.members.map((x) => `<a class="btn sm${x.key === key ? " on" : ""}" href="${hrefOf(x)}" data-copy title="${esc(x.title)}${x.author ? " by " + esc(x.author) : ""}">${esc(SITE[x.site])}</a>`).join("")}
+          <a class="link" href="#" id="notSame" title="Why they were matched: ${esc(g.why.join(", "))}">Not the same?</a></div>` : ""}
         <div class="actions">${savedOn ? `<button class="btn" data-save="${esc(key)}">${icon("heart")} <span class="lbl">Save</span></button>` : ""}
           <a class="btn" href="#files" id="toFiles">${icon("down")} Files</a>
           <a class="btn ghost" href="${esc(m.url)}" target="_blank" rel="noopener">Open original ${icon("out")}</a></div></div>
-      <div id="sum"><div class="block"><div class="working"><span class="dot"></span><span>Reading the listing, the files and ${s.comments ? "about " + num(s.comments) + " comments" : "the comments"}… a first summary can take a minute.</span></div>
+      <div id="sum"><div class="block"><div class="working"><span class="dot"></span><span>Reading ${g ? "every copy of the listing" : "the listing"}, the files, the photos and ${s.comments && !g ? "about " + num(s.comments) + " comments" : "the comments"}… a first summary can take a minute.</span></div>
         <div class="sk" style="height:110px"></div><div class="tiles" style="margin-top:14px">${'<div class="sk" style="height:58px"></div>'.repeat(8)}</div></div></div>
       <div class="block" id="files"><h2>Files</h2><div id="fileList"><div class="sk" style="height:60px"></div></div></div>
       ${m.videos?.length ? `<div class="block videos"><h2>Videos</h2>${m.videos.map((v) => `<p style="margin-bottom:10px">${videoEmbed(v.url)}</p>`).join("")}</div>` : ""}
@@ -563,8 +663,15 @@ async function showModel(site, id) {
     $$("#thumbs button").forEach((b) => b.onclick = () => galleryGo(+b.dataset.i));
   }
   $("#toFiles").onclick = (e) => { e.preventDefault(); $("#files").scrollIntoView({ behavior: "smooth" }); };
-  $("#loadComments").onclick = () => loadComments(q);
-  const state = { token, q, m, files: null, summary: null };
+  $("#loadComments").onclick = () => loadComments(gq);
+  // Moving between copies keeps the way back to the results.
+  $$("[data-copy]", view).forEach((a) => a.onclick = () => { route.keepFrom = true; });
+  $("#notSame")?.addEventListener("click", async (e) => {
+    e.preventDefault();
+    try { await api("/api/match/split", { body: { key } }); details.delete(key); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
+    catch (err) { toast(err.message); }
+  });
+  const state = { token, q, sumQ: gq, m, files: null, summary: null };
   api("/api/files?" + q).then((f) => { state.files = f; }, (err) => { state.files = []; state.filesError = err.message; }).then(() => token === modelToken && paintFiles(state));
   loadSummary(state);
 }
@@ -629,8 +736,9 @@ function summaryHtml(r) {
     ${printNotes ? `<div class="block"><h2>Printing</h2>${printNotes}</div>` : ""}
     ${buildBits ? `<div class="block"><h2>Building it</h2>${buildBits}</div>` : ""}
     ${s.description?.length ? `<div class="block prose"><h2>About this model</h2>${s.description.map((x) => `${x.heading ? `<h3>${esc(x.heading)}</h3>` : ""}${paras(x.body)}`).join("")}</div>` : ""}
+    ${s.copies?.length > 1 ? `<div class="block"><h2>Differences between sites</h2><dl class="rows">${s.copies.map((x) => `<dt>${esc(SITE[x.site] || x.site)}</dt><dd>${esc(x.notes)}</dd>`).join("")}</dl></div>` : ""}
     ${about || d.tags?.length ? `<div class="block"><h2>Details</h2>${about}${d.tags?.length ? `<div style="margin-top:14px">${d.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}</div>` : ""}
-    <p class="foot-note">${icon("spark")} ${r.cached ? "Summary" : "New summary"} written ${esc(day(r.createdAt))} by ${esc(r.model)} from the listing, its files and ${s.comments_read ?? 0} comments${r.copies > 1 ? ` across ${r.copies} sites` : ""}.
+    <p class="foot-note">${icon("spark")} ${r.cached ? "Summary" : "New summary"} written ${esc(day(r.createdAt))} by ${esc(r.model)} from the listing, its files and ${s.comments_read ?? 0} comments${r.copies?.length > 1 ? ` across ${r.copies.length} copies` : ""}.
       <a class="link" href="#" id="sumRefresh">Write a new one</a> · <a class="link" href="#" id="sumJson">Show the data</a></p><pre id="sumRaw" class="raw hidden"></pre>`;
 }
 
@@ -638,7 +746,7 @@ async function loadSummary(state, refresh) {
   const el = $("#sum"), alive = () => state.token === modelToken && $("#sum") === el;
   if (refresh) el.innerHTML = '<div class="block"><div class="working"><span class="dot"></span><span>Writing a new summary… this can take a minute.</span></div><div class="sk" style="height:110px"></div></div>';
   try {
-    const r = await api("/api/summary?" + state.q + (refresh ? "&refresh=1" : ""), { body: {} });
+    const r = await api("/api/summary?" + state.sumQ + (refresh ? "&refresh=1" : ""), { body: {} });
     if (!alive()) return;
     if (!r.summary?.verdict) throw new Error("The summary came back in an older shape. Write a new one.");
     state.summary = r.summary;
@@ -774,8 +882,9 @@ function go() {
   const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
   const view = parts[0] === "m" && parts[2] ? "model" : parts[0] === "saved" ? "saved" : parts[0] === "settings" ? "settings" : "search";
   if (route.view) scrollAt[route.view + route.q] = window.scrollY;
-  const from = route.view === "saved" ? "#/saved" : route.view === "search" && route.q ? "#/s/" + encodeURIComponent(route.q) : route.view === "model" ? route.from : "";
-  Object.assign(route, { view, q: view === "search" ? parts.slice(1).join("/") : "", from });
+  const from = route.view === "saved" ? "#/saved" : route.view === "search" && route.q ? "#/s/" + encodeURIComponent(route.q) : route.view === "model" && route.keepFrom ? route.from : "";
+  Object.assign(route, { view, q: view === "search" ? parts.slice(1).join("/") : "", from, keepFrom: false });
+  paintMergeBar();
   closeViewer();
   for (const v of ["search", "model", "saved", "settings"]) $("#v-" + v).classList.toggle("hidden", v !== view);
   $("#navSaved").classList.toggle("on", view === "saved"); $("#navSettings").classList.toggle("on", view === "settings");

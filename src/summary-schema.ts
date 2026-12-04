@@ -97,7 +97,7 @@ export const SUMMARY_SCHEMA = obj({
 
   files: list(
     { name: str, purpose: str, needed: pick("required", "optional", "alternative", "reference"), notes: nstr },
-    "Every file in the files list, in the same order and with the exact same name, with what it is for.",
+    "Every file in the files lists, in order and with the exact same name, with what it is for.",
   ),
   file_guide: d(nstr, "One or two sentences on which files to print for a normal build, when there is a choice to make."),
 
@@ -115,17 +115,22 @@ export const SUMMARY_SCHEMA = obj({
     { heading: nstr, body: str },
     "The designer's description, cleaned up and split into short sections in plain language. Keep the facts; drop filler, emoji and self-promotion.",
   ),
+  copies: list(
+    { site: str, url: str, notes: str },
+    "One entry per listing given, in order: what is different about that copy (files, versions, settings, extras), or that it matches the others.",
+  ),
   comments_read: int,
 });
 
-export const INSTRUCTIONS = `You summarise one 3D-printable model listing for a maker deciding whether to print it.
-Use only the listing text, files list and comments given. Never invent settings, sizes, parts or files.
+export const INSTRUCTIONS = `You summarise one 3D-printable model for a maker deciding whether to print it.
+The same model is sometimes posted on more than one site. You then get every copy's listing, files and comments: treat them as one model, combine what all of them say, and use "copies" to note what differs between them.
+Use only the listing text, files lists, comments and photos given. Never invent settings, sizes, parts or files. Use the photos to understand what the model is and how it looks printed.
 Write in plain, simple English, in short sentences. No emoji, no marketing words.
 When something isn't stated, use null, an empty list, or the "unknown" choice. Don't guess to fill a field.
 Keep values short enough to show in a small box: "0.2 mm", "15%", "PETG", "About 3 h 20 min".
 "verdict" is your honest read for a maker: weigh the designer's claims against what makers actually report.
-For "files", cover every listed file in order, with its exact name, and say what each one is for (e.g. the main part, a variant size, a test piece, a print profile).
-For "community", read every comment. Group repeated points and count roughly how many comments raise each one in "mentions".
+For "files", cover every listed file, with its exact name, and say what each one is for (e.g. the main part, a variant size, a test piece, a print profile). A file that appears on several copies is listed once.
+For "community", read every comment from every copy. Group repeated points and count roughly how many comments raise each one in "mentions".
 Put real problems (failed prints, bad fit, missing parts, errors in the files) in "issues", with any fix makers suggested.
 Ignore spam, thanks-only and off-topic comments, but count them in comments_read.
 If there are fewer than about three substantive comments, use "not_enough_feedback".

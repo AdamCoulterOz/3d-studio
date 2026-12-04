@@ -9,6 +9,7 @@ import { previewUrl, sniffImageType } from "./text.js";
 import { AiError, type ChatGPT } from "./chatgpt.js";
 import { parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
+import { keyOf, type Group, type Matcher } from "./matcher.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
 
 const VERSION = "0.1.0";
@@ -63,6 +64,28 @@ export interface McpOptions {
   maxImageBytes: number;
   summarizer?: Summarizer;
   chatgpt?: ChatGPT;
+  matcher?: Matcher;
+}
+
+const copyOf = (m: { site: SiteId; id: string; url: string; title: string }) => ({ site: m.site, id: m.id, url: m.url, title: m.title });
+
+/** Show each group once: the first copy in the results stays, with the others under also_on. */
+export function combineResults<T extends { site: SiteId; id: string }>(results: T[], groups: Group[]) {
+  const byKey = new Map<string, Group>();
+  for (const g of groups) for (const m of g.members) byKey.set(m.key, g);
+  const seen = new Set<Group>();
+  const out: (T & { also_on?: ReturnType<typeof copyOf>[]; same_because?: string[] })[] = [];
+  for (const r of results) {
+    const g = byKey.get(keyOf(r));
+    if (!g) {
+      out.push(r);
+      continue;
+    }
+    if (seen.has(g)) continue;
+    seen.add(g);
+    out.push({ ...r, also_on: g.members.filter((m) => m.key !== keyOf(r)).map(copyOf), same_because: g.why });
+  }
+  return out;
 }
 
 export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
@@ -73,6 +96,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         "Search Printables, MakerWorld and Thingiverse together. Start with search_models, then get_model for full details, " +
         "list_model_files for the downloadable files, list_comments for what makers said, and view_images to look at photos. " +
         "summarize_model gives one structured summary of a model, its files and its comments. " +
+        "A model posted on several sites shows once, with the other copies under also_on; merge_models and split_model fix wrong or missed matches. " +
         "To hand a file to the printer service, call get_download_link and pass its url to the printer's workspace_import_file " +
         "(links expire, so get a fresh one right before importing). Respect each model's licence when suggesting what to do with it. " +
         "If a site says it needs a sign-in, call site_status and ask the person to sign in on the web page it names.",
@@ -93,13 +117,17 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         sort: z.enum(["relevance", "popular", "newest", "downloads"]).default("relevance"),
         free_only: z.boolean().default(false).describe("Hide paid / points-locked models where the site says so."),
         cursor: z.string().optional().describe("The `next` value from a previous call, for the next page."),
+        combine_duplicates: z.boolean().default(true).describe("Show a model posted on several sites once, with the other copies under also_on."),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     (a) =>
       guard(async () => {
         const r = await svc.search(a.query, { sites: a.sites, limit: a.limit, sort: a.sort, freeOnly: a.free_only, cursor: a.cursor });
-        return ok(r);
+        if (!opts.matcher || !a.combine_duplicates) return ok(r);
+        await opts.matcher.remember(r.results);
+        const groups = await opts.matcher.match(r.results.map(keyOf), undefined, { budgetMs: 8000 });
+        return ok({ ...r, results: combineResults(r.results, groups) });
       }),
   );
 
@@ -114,7 +142,10 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
     (a) =>
       guard(async () => {
         const ref = resolve(a);
-        return ok(await svc.site(ref.site).details(ref.id));
+        const detail = await svc.site(ref.site).details(ref.id);
+        void opts.matcher?.noteDetail(detail).catch(() => undefined);
+        const g = await opts.matcher?.groupOf(ref);
+        return ok(g ? { ...detail, also_on: g.members.filter((m) => m.key !== keyOf(ref)).map(copyOf), same_because: g.why } : detail);
       }),
   );
 
@@ -189,17 +220,25 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
     "list_comments",
     {
       title: "List comments",
-      description: "Read the comments (and MakerWorld ratings) on a model, newest first where the site allows, with replies when the site includes them.",
+      description:
+        "Read the comments (and MakerWorld ratings) on a model, newest first where the site allows, with replies when the site includes them. " +
+        "When the same model is on several sites, comments from every copy are merged, each marked with its site.",
       inputSchema: {
         ...modelRef,
         limit: z.number().int().min(1).max(100).default(20),
         cursor: z.string().optional().describe("The `next` value from a previous call."),
+        this_copy_only: z.boolean().default(false).describe("Only this site's copy, not every copy of the model."),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     (a) =>
       guard(async () => {
         const ref = resolve(a);
+        const g = a.this_copy_only ? undefined : await opts.matcher?.groupOf(ref);
+        if (g) {
+          const page = await svc.commentsAcross(g.members.map((m) => ({ site: m.site, id: m.id })), { limit: a.limit, cursor: a.cursor });
+          return ok({ site: ref.site, id: ref.id, copies: g.members.map(copyOf), ...page });
+        }
         const page = await svc.site(ref.site).comments(ref.id, { limit: a.limit, cursor: a.cursor });
         return ok({ site: ref.site, id: ref.id, ...page });
       }),
@@ -259,15 +298,53 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         description:
           "Read a model's whole listing, files and every comment, and return one structured JSON summary: a clean title and description, " +
           "details and print settings, what each file is for, and what the community says (overall sentiment, positives, issues with fixes, tips). " +
-          "Uses the person's ChatGPT sign-in. Cached per model until its title, description or files list changes; refresh: true makes a new one. " +
-          "A new summary can take a minute.",
-        inputSchema: { ...modelRef, refresh: z.boolean().default(false).describe("Ignore the cached summary and make a new one.") },
+          "Uses the person's ChatGPT sign-in and also looks at a few photos. When the same model is on several sites, one summary covers every copy " +
+          "(all their comments, text, files and photos) and says what differs between copies. " +
+          "Cached until a title, description or files list changes; refresh: true makes a new one. A new summary can take a minute.",
+        inputSchema: {
+          ...modelRef,
+          refresh: z.boolean().default(false).describe("Ignore the cached summary and make a new one."),
+          this_copy_only: z.boolean().default(false).describe("Summarise only this site's copy."),
+        },
         annotations: { readOnlyHint: true, openWorldHint: true },
       },
       (a) =>
         guard(async () => {
           const ref = resolve(a);
-          return ok(await summarizer.summarize(ref.site, ref.id, { refresh: a.refresh }));
+          const g = a.this_copy_only ? undefined : await opts.matcher?.groupOf(ref);
+          const refs = g ? [ref, ...g.members.filter((m) => m.key !== keyOf(ref)).map((m) => ({ site: m.site, id: m.id }))] : [ref];
+          return ok(await summarizer.summarizeGroup(refs, { refresh: a.refresh }));
+        }),
+    );
+  }
+
+  if (opts.matcher) {
+    const matcher = opts.matcher;
+    const one = z.object(modelRef);
+    server.registerTool(
+      "merge_models",
+      {
+        title: "Mark models as the same",
+        description:
+          "Say that two or more models (on different sites, or the same site) are the same model, when search didn't spot it. " +
+          "From then on they show as one result with also_on, and comments and summaries cover every copy. Saved on the server.",
+        inputSchema: { models: z.array(one).min(2).max(8).describe("Each as url, or site + id.") },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      (a) => guard(async () => ok({ group: await matcher.merge(a.models.map(resolve)) })),
+    );
+    server.registerTool(
+      "split_model",
+      {
+        title: "Mark a model as different",
+        description: "Say that a model is NOT the same as the others it was matched with. It is taken out of its group and won't be matched with them again.",
+        inputSchema: modelRef,
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      (a) =>
+        guard(async () => {
+          const ref = resolve(a);
+          return ok({ removed: keyOf(ref), rest_of_group: (await matcher.split(ref)) ?? null });
         }),
     );
   }

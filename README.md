@@ -7,6 +7,7 @@ One search across **Printables**, **MakerWorld** and **Thingiverse**, as an MCP 
 - List and download the files: meshes and CAD files, MakerWorld print profiles (3MF projects), G-code and zip packs.
 - Read the comments (and MakerWorld ratings).
 - Look at the pictures. The MCP returns them as images an agent can see.
+- Browse on the web page: each model opens on its AI summary, with a full-screen photo viewer (arrow keys, scroll or swipe) and a Saved list kept on the server.
 - Sign in to MakerWorld and Thingiverse from the web page. The service keeps those sessions in a private file on the server.
 
 It talks to each site directly, through the same public APIs their own websites use. There is no third-party index in between.
@@ -44,7 +45,7 @@ If Thingiverse still answers with a bot check, the service reports Thingiverse a
 | `download_file` | Downloads a file through the server and returns it inline (25 MB cap by default), with its SHA-256. |
 | `list_comments` | Lists comments and replies, one page at a time. |
 | `view_images` | Returns pictures as images, using each CDN's resize so they stay small. Also lists the video links. |
-| `summarize_model` | Reads a model's listing, files and every comment, and returns one structured JSON summary: a clean title and description, details and print settings, what each file is for, and what the community says (overall sentiment, positives, issues with fixes, tips). Cached per model until its title, description or files list changes. |
+| `summarize_model` | Reads a model's listing, files, photos and every comment (across every copy of the same model), and returns one structured JSON summary: a verdict, an overview, a fixed set of print, build and design attributes, what each file is for, what the community says (positives, issues with fixes, tips, questions) and things to know before printing. The shape is in `src/summary-schema.ts`. Cached until the title, description or files list changes. |
 | `site_status` | Shows which sites are signed in (and ChatGPT), the last error for each, and the web page address. |
 
 ## Running it

@@ -22,10 +22,19 @@ export { INSTRUCTIONS, SUMMARY_SCHEMA, SUMMARY_VERSION } from "./summary-schema.
 export interface ModelSummaryResult {
   site: SiteId;
   id: string;
+  /** Every copy summarised together, when the model is on more than one site. */
+  copies?: Ref[];
   cached: boolean;
   createdAt: string;
   model: string;
   summary: Record<string, unknown>;
+}
+
+type Ref = { site: SiteId; id: string };
+const MAX_PHOTOS = 6;
+
+function cacheKey(refs: Ref[]): string {
+  return refs.length === 1 ? `${refs[0].site}:${refs[0].id}` : refs.map((r) => `${r.site}:${r.id}`).sort().join("+");
 }
 
 interface CacheEntry {
@@ -40,6 +49,11 @@ interface CacheEntry {
 export function fingerprint(detail: Pick<ModelDetail, "title" | "description">, files: Pick<ModelFile, "id" | "name" | "size">[]): string {
   const list = files.map((f) => [f.id, f.name, f.size ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   return createHash("sha256").update(JSON.stringify({ t: detail.title.trim(), d: (detail.description ?? "").trim(), f: list })).digest("hex");
+}
+
+function groupFingerprint(copies: { detail: ModelDetail; files: ModelFile[] }[]): string {
+  if (copies.length === 1) return fingerprint(copies[0].detail, copies[0].files);
+  return createHash("sha256").update(copies.map((c) => fingerprint(c.detail, c.files)).join("+")).digest("hex");
 }
 
 function commentLines(list: Comment[], depth = 0): string[] {
@@ -146,67 +160,110 @@ export class Summarizer {
 
   /** The cached summary when it still matches, without calling the AI. */
   async cached(site: SiteId, id: string): Promise<ModelSummaryResult | undefined> {
-    const adapter = this.svc.site(site);
-    const [detail, files] = await Promise.all([adapter.details(id), adapter.files(id).catch(() => [])]);
-    const hit = (await this.load())[`${site}:${id}`];
-    if (hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fingerprint(detail, files)) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
+    return this.cachedGroup([{ site, id }]);
+  }
+
+  async cachedGroup(refs: Ref[]): Promise<ModelSummaryResult | undefined> {
+    const copies = await Promise.all(refs.map((r) => this.read(r)));
+    const fp = groupFingerprint(copies);
+    const hit = (await this.load())[cacheKey(refs)];
+    if (hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fp) return this.result(refs, true, hit);
     return undefined;
   }
 
   summarize(site: SiteId, id: string, opts: { refresh?: boolean } = {}): Promise<ModelSummaryResult> {
-    const key = `${site}:${id}`;
+    return this.summarizeGroup([{ site, id }], opts);
+  }
+
+  /** One summary across every copy of a model (the same model on several sites). */
+  summarizeGroup(refs: Ref[], opts: { refresh?: boolean } = {}): Promise<ModelSummaryResult> {
+    if (!refs.length) throw new AiError("Nothing to summarise.", "upstream");
+    const key = cacheKey(refs);
     let job = this.inFlight.get(key);
     if (!job) {
-      job = this.run(site, id, opts.refresh ?? false).finally(() => this.inFlight.delete(key));
+      job = this.run(refs, opts.refresh ?? false).finally(() => this.inFlight.delete(key));
       this.inFlight.set(key, job);
     }
     return job;
   }
 
-  private async run(site: SiteId, id: string, refresh: boolean): Promise<ModelSummaryResult> {
-    const adapter = this.svc.site(site);
-    const [detail, files] = await Promise.all([adapter.details(id), adapter.files(id).catch(() => [] as ModelFile[])]);
-    const fp = fingerprint(detail, files);
-    const key = `${site}:${id}`;
-    const hit = (await this.load())[key];
-    if (!refresh && hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fp) return { site, id, cached: true, createdAt: hit.createdAt, model: hit.model, summary: hit.summary };
+  private result(refs: Ref[], cached: boolean, e: CacheEntry): ModelSummaryResult {
+    return { site: refs[0].site, id: refs[0].id, ...(refs.length > 1 ? { copies: refs } : {}), cached, createdAt: e.createdAt, model: e.model, summary: e.summary };
+  }
 
+  private async read(ref: Ref): Promise<{ ref: Ref; detail: ModelDetail; files: ModelFile[] }> {
+    const adapter = this.svc.site(ref.site);
+    const [detail, files] = await Promise.all([adapter.details(ref.id), adapter.files(ref.id).catch(() => [] as ModelFile[])]);
+    return { ref, detail, files };
+  }
+
+  private async allComments(ref: Ref, max: number): Promise<Comment[]> {
+    const adapter = this.svc.site(ref.site);
     const comments: Comment[] = [];
     let cursor: string | undefined;
-    for (let pageNo = 0; pageNo < MAX_COMMENT_PAGES && comments.length < MAX_COMMENTS; pageNo++) {
-      const page = await adapter.comments(id, { limit: 50, cursor }).catch(() => undefined);
+    for (let pageNo = 0; pageNo < MAX_COMMENT_PAGES && comments.length < max; pageNo++) {
+      const page = await adapter.comments(ref.id, { limit: 50, cursor }).catch(() => undefined);
       if (!page) break;
       comments.push(...page.items);
       if (!page.next || !page.items.length) break;
       cursor = page.next;
     }
+    return comments;
+  }
 
-    const listing = {
-      site,
-      url: detail.url,
-      title: detail.title,
-      designer: detail.author?.name,
-      license: detail.license,
-      category: detail.category,
-      tags: detail.tags,
-      published: detail.published,
-      stats: detail.stats,
-      remix_of: detail.remixOf,
-      print_settings: detail.printSettings,
-      extra: detail.extra,
-    };
-    const fileList = files.map((f) => ({ name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: f.details }));
-    let commentText = commentLines(comments).join("\n");
-    const head = `LISTING:\n${JSON.stringify(listing, null, 1)}\n\nDESCRIPTION:\n${detail.description ?? "(none)"}\n\nFILES:\n${JSON.stringify(fileList, null, 1)}\n\n`;
-    const room = MAX_INPUT_CHARS - head.length - 200;
-    let note = "";
-    if (commentText.length > room) {
-      commentText = commentText.slice(0, Math.max(0, room));
-      note = " (cut short: only the first comments fit)";
+  private async run(refs: Ref[], refresh: boolean): Promise<ModelSummaryResult> {
+    const copies = await Promise.all(refs.map((r) => this.read(r)));
+    const fp = groupFingerprint(copies);
+    const key = cacheKey(refs);
+    const hit = (await this.load())[key];
+    if (!refresh && hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fp) return this.result(refs, true, hit);
+
+    const perCopy = Math.ceil(MAX_COMMENTS / copies.length);
+    const comments = await Promise.all(copies.map((c) => this.allComments(c.ref, perCopy)));
+    const many = copies.length > 1;
+    const heads = copies.map(({ ref, detail, files }, i) => {
+      const listing = {
+        site: ref.site,
+        url: detail.url,
+        title: detail.title,
+        designer: detail.author?.name,
+        license: detail.license,
+        category: detail.category,
+        tags: detail.tags,
+        published: detail.published,
+        stats: detail.stats,
+        remix_of: detail.remixOf,
+        print_settings: detail.printSettings,
+        extra: detail.extra,
+      };
+      const fileList = files.map((f) => ({ name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: f.details }));
+      const label = many ? `COPY ${i + 1} OF ${copies.length} (${ref.site}) ` : "";
+      return `${label}LISTING:\n${JSON.stringify(listing, null, 1)}\n\n${label}DESCRIPTION:\n${detail.description ?? "(none)"}\n\n${label}FILES:\n${JSON.stringify(fileList, null, 1)}\n\n`;
+    });
+    const room = Math.max(0, MAX_INPUT_CHARS - heads.join("").length - 400 * copies.length);
+    const share = Math.floor(room / copies.length);
+    const parts = copies.map(({ ref, detail }, i) => {
+      let text = commentLines(comments[i]).join("\n");
+      let note = "";
+      if (text.length > share) {
+        text = text.slice(0, share);
+        note = " (cut short: only the first comments fit)";
+      }
+      const label = many ? `COPY ${i + 1} (${ref.site}) ` : "";
+      return `${heads[i]}${label}COMMENTS (${comments[i].length} read${detail.stats.comments ? ` of about ${detail.stats.comments}` : ""}${note}):\n${text || "(none)"}`;
+    });
+    const input = parts.join("\n\n----------\n\n");
+
+    // A few photos, taken in turn from each copy.
+    const photos: string[] = [];
+    for (let i = 0; photos.length < MAX_PHOTOS && copies.some((c) => i < c.detail.images.length); i++) {
+      for (const c of copies) {
+        const img = c.detail.images[i];
+        if (img && photos.length < MAX_PHOTOS && /^https:/.test(img.preview ?? img.url)) photos.push(img.preview ?? img.url);
+      }
     }
-    const input = `${head}COMMENTS (${comments.length} read${detail.stats.comments ? ` of about ${detail.stats.comments}` : ""}${note}):\n${commentText || "(none)"}`;
 
-    const { output, model } = await this.ask(input);
+    const { output, model } = await this.ask(input, photos);
     let summary: Record<string, unknown>;
     try {
       summary = JSON.parse(output);
@@ -215,7 +272,7 @@ export class Summarizer {
     }
     const entry: CacheEntry = { version: SUMMARY_VERSION, fingerprint: fp, createdAt: new Date().toISOString(), model, summary };
     await this.store(key, entry);
-    return { site, id, cached: false, createdAt: entry.createdAt, model, summary };
+    return this.result(refs, false, entry);
   }
 
   private settingsCache?: { summaryModel?: string };
@@ -297,12 +354,13 @@ export class Summarizer {
     return listed;
   }
 
-  private async ask(input: string): Promise<{ output: string; model: string }> {
+  private async ask(input: string, photos: string[] = []): Promise<{ output: string; model: string }> {
     const { token } = await this.ai.bearer();
     const models = await this.candidates(token);
     let lastError = "";
     let plainJson = false;
     let inlineInstructions = false;
+    let withPhotos = photos.length > 0;
     for (let i = 0; i < models.length; i++) {
       const model = models[i];
       const rules = plainJson ? `${INSTRUCTIONS}\n\nReply with only one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(SUMMARY_SCHEMA)}` : INSTRUCTIONS;
@@ -315,7 +373,14 @@ export class Summarizer {
           // The ChatGPT sign-in only takes a list of input items, not a bare string.
           input: [
             ...(inlineInstructions ? [{ type: "message", role: "developer", content: [{ type: "input_text", text: rules }] }] : []),
-            { type: "message", role: "user", content: [{ type: "input_text", text: input }] },
+            {
+              type: "message",
+              role: "user",
+              content: [
+                { type: "input_text", text: input },
+                ...(withPhotos ? photos.map((url) => ({ type: "input_image", image_url: url, detail: "low" })) : []),
+              ],
+            },
           ],
           ...(plainJson ? {} : { text: { format: { type: "json_schema", name: "model_summary", strict: true, schema: SUMMARY_SCHEMA } } }),
           store: false,
@@ -344,6 +409,12 @@ export class Summarizer {
           i--;
           continue;
         }
+        // Photos not accepted (or one couldn't be fetched): summarise from the text alone.
+        if (withPhotos && res.status === 400 && /image/i.test(`${code} ${msg}`)) {
+          withPhotos = false;
+          i--;
+          continue;
+        }
         // Instructions not accepted: send them as a developer message instead, same model.
         if (!inlineInstructions && res.status === 400 && /instructions/i.test(`${code} ${msg}`)) {
           inlineInstructions = true;
@@ -357,14 +428,14 @@ export class Summarizer {
         }
         throw new AiError(`OpenAI answered ${res.status}: ${msg}`, "upstream");
       }
-      const out = extractJson(this.read(text));
+      const out = extractJson(this.readSse(text));
       this.listedModel = model;
       return { output: out, model };
     }
     throw new AiError(`None of the models your sign-in lists would answer (${lastError}). Pick one under Sign-ins.`, "upstream");
   }
 
-  private read(text: string): string {
+  private readSse(text: string): string {
     const parsed = parseSse(text);
     if (parsed.error) {
       const limit = /usage_limit|usage_unavailable/.test(parsed.error.code ?? "");

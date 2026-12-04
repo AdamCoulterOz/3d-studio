@@ -211,3 +211,51 @@ test("model ids are read from both /models reply shapes", async () => {
   assert.deepEqual(modelIds({ data: [{ id: "a" }, { id: "b" }] }), ["a", "b"]);
   assert.deepEqual(modelIds({}), []);
 });
+
+test("a PNG's smaller copy is asked for under /png/", async () => {
+  const { previewUrl } = await import("../dist/text.js");
+  assert.equal(
+    previewUrl("https://media.printables.com/media/prints/1/images/2_x/render.png", 800),
+    "https://media.printables.com/media/prints/1/images/2_x/thumbs/inside/1280x960/png/render.webp",
+  );
+});
+
+test("the summary shape is valid for strict structured output", async () => {
+  const { SUMMARY_SCHEMA, SUMMARY_VERSION } = await import("../dist/summary-schema.js");
+  assert.ok(Number.isInteger(SUMMARY_VERSION));
+  let objects = 0;
+  (function walk(node, at) {
+    if (!node || typeof node !== "object") return;
+    const types = [].concat(node.type ?? []);
+    if (types.includes("object")) {
+      objects++;
+      assert.equal(node.additionalProperties, false, `${at} must not allow extra fields`);
+      assert.deepEqual([...node.required].sort(), Object.keys(node.properties).sort(), `${at} must require every field`);
+      for (const [k, v] of Object.entries(node.properties)) walk(v, `${at}.${k}`);
+    }
+    if (types.includes("array")) walk(node.items, `${at}[]`);
+    if (node.enum) assert.ok(node.enum.length > 1 && new Set(node.enum).size === node.enum.length, `${at} choices`);
+  })(SUMMARY_SCHEMA, "summary");
+  assert.ok(objects > 8);
+  for (const key of ["verdict", "print", "build", "design", "files", "community", "copies"]) assert.ok(SUMMARY_SCHEMA.properties[key], key);
+});
+
+test("the Saved list adds, keeps its order, and removes", async () => {
+  const { SavedStore } = await import("../dist/saved.js");
+  const dir = mkdtempSync(path.join(tmpdir(), "saved-"));
+  const a = { site: "printables", id: "1", url: "https://x/1", title: "Box", stats: { likes: 2 }, description: "not kept" };
+  const b = { site: "makerworld", id: "9", url: "https://x/9", title: "Hook", stats: {} };
+  const s = new SavedStore(dir);
+  await s.add(a);
+  await s.add(b);
+  const first = (await s.list()).find((m) => m.id === "1").savedAt;
+  await s.add({ ...a, title: "Box v2" });
+  const again = await new SavedStore(dir).list();
+  assert.deepEqual(again.map((m) => `${m.site}:${m.id}`), ["makerworld:9", "printables:1"]);
+  assert.equal(again[1].title, "Box v2");
+  assert.equal(again[1].savedAt, first);
+  assert.equal(again[1].description, undefined);
+  assert.equal(await s.remove("printables", "1"), true);
+  assert.equal(await s.remove("printables", "1"), false);
+  assert.equal((await new SavedStore(dir).list()).length, 1);
+});

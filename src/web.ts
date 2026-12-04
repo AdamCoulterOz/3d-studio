@@ -16,6 +16,7 @@ import { AiError, type ChatGPT } from "./chatgpt.js";
 import type { SavedStore } from "./saved.js";
 import { fetchBytes, parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
+import { keyOf, splitKey, type Matcher } from "./matcher.js";
 import type { MakerWorld } from "./sites/makerworld.js";
 import type { Thingiverse } from "./sites/thingiverse.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
@@ -34,6 +35,8 @@ export interface WebOptions {
   ai?: { chatgpt: ChatGPT; summarizer: Summarizer };
   /** The Saved list, when the server keeps one. */
   saved?: SavedStore;
+  /** Finds the same model on several sites. */
+  matcher?: Matcher;
 }
 
 function sign(key: Buffer, value: string) {
@@ -145,13 +148,53 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         return { site: site as SiteId, id };
       };
 
+      // Several copies of one model, as "site:id,site:id".
+      const refs = () => {
+        const list = (url.searchParams.get("keys") ?? "").split(",").filter(Boolean).slice(0, 8).map(splitKey);
+        return list.length ? list : [ref()];
+      };
+
       if (p === "/api/model") {
         const r = ref();
-        return send(res, 200, await svc.site(r.site).details(r.id));
+        const detail = await svc.site(r.site).details(r.id);
+        void opts.matcher?.noteDetail(detail).catch(() => undefined);
+        return send(res, 200, { ...detail, group: await opts.matcher?.groupOf(r) });
+      }
+
+      // ---- duplicates across sites ----
+      if (p === "/api/match" && req.method === "POST") {
+        if (!opts.matcher) return send(res, 404, { error: "Matching is not set up on this server." });
+        const { keys } = await readJson(req);
+        const list = (Array.isArray(keys) ? keys : []).filter((k: unknown): k is string => typeof k === "string").slice(0, 200);
+        for (const k of list) splitKey(k);
+        // One JSON line per update: the groups known now, then again as more checks finish.
+        res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no", ...security });
+        let closed = false;
+        res.on("close", () => (closed = true));
+        await opts.matcher.match(list, (groups) => {
+          if (!closed) res.write(`${JSON.stringify({ groups })}\n`);
+        }, { budgetMs: 90_000 });
+        if (!closed) res.end(`${JSON.stringify({ done: true })}\n`);
+        return;
+      }
+      if (p === "/api/match/merge" && req.method === "POST") {
+        if (!opts.matcher) return send(res, 404, { error: "Matching is not set up on this server." });
+        const { keys } = await readJson(req);
+        const list = (Array.isArray(keys) ? keys : []).map(String).slice(0, 8).map(splitKey);
+        return send(res, 200, { group: await opts.matcher.merge(list) });
+      }
+      if (p === "/api/match/split" && req.method === "POST") {
+        if (!opts.matcher) return send(res, 404, { error: "Matching is not set up on this server." });
+        const { key } = await readJson(req);
+        const r = splitKey(String(key ?? ""));
+        return send(res, 200, { key: keyOf(r), rest: (await opts.matcher.split(r)) ?? null });
       }
       if (p === "/api/files") {
         const r = ref();
         return send(res, 200, await svc.site(r.site).files(r.id));
+      }
+      if (p === "/api/comments" && url.searchParams.get("keys")) {
+        return send(res, 200, await svc.commentsAcross(refs(), { limit: 30, cursor: url.searchParams.get("cursor") ?? undefined }));
       }
       if (p === "/api/comments") {
         const r = ref();
@@ -192,10 +235,10 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
       // ---- summaries ----
       if (p === "/api/summary" && req.method === "POST") {
         if (!opts.ai) return send(res, 404, { error: "Summaries are not set up on this server." });
-        const r = ref();
+        const rs = refs();
         const result = url.searchParams.get("cached") === "1"
-          ? await opts.ai.summarizer.cached(r.site, r.id)
-          : await opts.ai.summarizer.summarize(r.site, r.id, { refresh: url.searchParams.get("refresh") === "1" });
+          ? await opts.ai.summarizer.cachedGroup(rs)
+          : await opts.ai.summarizer.summarizeGroup(rs, { refresh: url.searchParams.get("refresh") === "1" });
         return send(res, 200, result ?? { cached: false, summary: null });
       }
 

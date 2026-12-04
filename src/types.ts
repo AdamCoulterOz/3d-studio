@@ -68,6 +68,9 @@ export interface ModelDetail extends ModelSummary {
 
 export interface Comment {
   id: string;
+  /** Which copy of a matched model the comment is on, in merged lists. */
+  site?: SiteId;
+  modelId?: string;
   author?: Person;
   text: string;
   created?: string;
