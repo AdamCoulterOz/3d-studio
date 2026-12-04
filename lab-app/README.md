@@ -8,7 +8,7 @@ the users they list (`adam`).
 
 | App | Web | MCP | Notes |
 |---|---|---|---|
-| `printer` | https://printer.adamcoulter.au (only for one-use lab-app upload links) | https://mcp.adamcoulter.au/printer | Builds bambu-printer-mcp at a pinned commit. State in /data: `home/`, `secrets/`. |
+| `printer` | none (file uploads come in through lab-app uploads, callback `/hooks/model`) | https://mcp.adamcoulter.au/printer | Builds bambu-printer-mcp at a pinned commit. State in /data: `home/`, `secrets/`. |
 | `slicer` | none | https://mcp.adamcoulter.au/slicer | Builds on 3D Printing's `orca-base` image in lab-app's registry, then adds Orca's MCP front end (`gateway.py`, `supervisor.py`, `export_store.py` from OrcaSlicer's `deploy/orca`) at a pinned commit. State in /data: `home/`, `artifacts/`. |
 | `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | Builds model-search-mcp at a pinned commit. State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
 
@@ -33,6 +33,15 @@ group, which both services pick up from the folder.
      adopted with `workspace_adopt_export` on the printer.
    - models: `site_status` and a search.
 6. Merge the `REF` change here.
+
+## Agent guides and the plugin
+
+Each MCP app's `mcp.guide` (in its `app.yaml`) is what agents read: lab-app
+publishes it as a skill beside the app's connector. `plugin.yaml` bundles the
+three apps into one "3D Printing" plugin (`publish_plugin`). lab-app rebuilds
+and re-versions the plugin whenever an app, a guide or the bundle changes, and
+claude.ai picks up the new version by itself. Update a guide whenever the
+app's MCP tools change; a guide-only apply doesn't restart the app.
 
 Restarting the services is fine during a print.
 
