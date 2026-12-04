@@ -428,7 +428,19 @@ export class Summarizer {
         }
         throw new AiError(`OpenAI answered ${res.status}: ${msg}`, "upstream");
       }
-      const out = extractJson(this.readSse(text));
+      let out: string;
+      try {
+        out = extractJson(this.readSse(text));
+      } catch (error) {
+        // A photo OpenAI couldn't fetch fails the whole answer part-way: summarise from the text alone.
+        if (withPhotos && error instanceof AiError && /download|image|file/i.test(error.message)) {
+          console.error(`[summary] ${model}: ${error.message}; trying again without photos`);
+          withPhotos = false;
+          i--;
+          continue;
+        }
+        throw error;
+      }
       this.listedModel = model;
       return { output: out, model };
     }
