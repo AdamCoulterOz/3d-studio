@@ -66,9 +66,9 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 | `MODEL_SEARCH_PLATFORM_AUTH` | Set to `1` when a platform in front does all sign-in and is the only way in. Then an MCP request is let in only if it carries `X-Auth-User` (the platform must strip any copy a caller sends), no bearer is needed, and both listeners default to `0.0.0.0`. |
 | `MODEL_SEARCH_STATE_DIR` | Where `sessions.json` (the saved sign-ins, mode `600`), `summaries.json` and `settings.json` live (default `./.state`, or `/state` in the container). |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | MCP listener (default `127.0.0.1`, `3000`, `/mcp`). `MCP_PORT` also sets the port. |
-| `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by an OAuth gateway in front. |
+| `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by a proxy in front that signs callers in. Not needed with `MODEL_SEARCH_PLATFORM_AUTH`. |
 | `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
-| `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://zimaos:8191`. Used for the Thingiverse callback and shown by `site_status`. |
+| `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://your-host:8191`. Used for the Thingiverse callback and shown by `site_status`. |
 | `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` work too. |
 | `OPENAI_API_KEY_FILE` / `OPENAI_API_KEY` | Optional. An OpenAI API key used for summaries when nobody has signed in with ChatGPT. |
 | `MODEL_SEARCH_SUMMARY_MODEL` | Optional. The model for summaries. By default the first model your ChatGPT plan lists. |
