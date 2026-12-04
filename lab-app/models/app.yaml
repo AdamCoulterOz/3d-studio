@@ -7,7 +7,7 @@ name: models
 build:
   dockerfile: Dockerfile
   args:
-    REF: 8d2f7d524b58bce66fa1542c49afc8740767ea75
+    REF: 7f9a2a1760956707c54c743f120d26b36c9eefba
 mcp:
   port: 3000
   path: /mcp
