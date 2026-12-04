@@ -259,3 +259,14 @@ test("the Saved list adds, keeps its order, and removes", async () => {
   assert.equal(await s.remove("printables", "1"), false);
   assert.equal((await new SavedStore(dir).list()).length, 1);
 });
+
+test("two saves arriving together on a fresh Saved list both stick", async () => {
+  const { SavedStore } = await import("../dist/saved.js");
+  const dir = mkdtempSync(path.join(tmpdir(), "saved-"));
+  const s = new SavedStore(dir);
+  await Promise.all([
+    s.add({ site: "printables", id: "1", url: "https://x/1", title: "A", stats: {} }),
+    s.add({ site: "makerworld", id: "2", url: "https://x/2", title: "B", stats: {} }),
+  ]);
+  assert.equal((await new SavedStore(dir).list()).length, 2);
+});
