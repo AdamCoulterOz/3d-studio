@@ -4,8 +4,7 @@ Moved here from the bambu-printer-mcp fork (`plugins/3d-printing`) on 2026-12-02
 because it is set up for this deployment.
 
 
-This is the repository checkpoint of the private **3D Printing** plugin release
-`0.1.6`. It provides the `3d-printing` skill and portable/legacy MCP manifests.
+This is the private **3D Printing** plugin (the version is in `plugin.json`). It provides the `3d-printing` skill and portable/legacy MCP manifests.
 The skill is guidance only: it neither supplies credentials nor authorizes a
 print.
 
@@ -36,7 +35,8 @@ configured by that client; do not create a second edited copy of the skill.
 
 Both MCP manifests point at this deployment's lab-app MCP host,
 `mcp.adamcoulter.au`, on the `/printer`, `/slicer` and `/models` paths
-(model search uses scope `models.read`). lab-app signs callers in. `mcp.json`
+(model search uses scope `models.read`). lab-app signs callers in; the old
+`/3d-printing` gateway addresses no longer work. `mcp.json`
 is the portable manifest; `.mcp.json` is the legacy compatibility manifest.
 Both retain OAuth DCR configuration, but contain no tokens,
 client secrets, private IDs, or local-machine paths.
