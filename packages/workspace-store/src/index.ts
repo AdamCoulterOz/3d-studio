@@ -378,6 +378,22 @@ export class WorkspaceStore {
     return { path: rel, size, sha256 };
   }
 
+  /**
+   * Takes a file out of a workspace: moves it to .trash/<id>/ under the root, where it can
+   * still be recovered by hand, and logs a remove line.
+   */
+  async removeFile(id: string, rel: string): Promise<{ path: string; trashed: string }> {
+    const abs = await this.resolve(id, rel);
+    const st = await fs.lstat(abs).catch((e) => (e.code === "ENOENT" ? null : Promise.reject(e)));
+    if (!st?.isFile()) fail("NOT_FOUND", `There is no file ${rel} in this workspace.`);
+    const trash = path.join(this.root, ".trash", id);
+    await fs.mkdir(trash, { recursive: true, mode: 0o2770 });
+    const dest = path.join(trash, `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(2).toString("hex")}-${path.basename(abs)}`);
+    await fs.rename(abs, dest);
+    await this.appendLog(id, { action: "remove", path: rel, size: st!.size });
+    return { path: rel, trashed: dest };
+  }
+
   async sha256(id: string, rel: string): Promise<string> {
     const abs = await this.resolve(id, rel);
     const hash = createHash("sha256");

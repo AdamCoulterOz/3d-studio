@@ -90,6 +90,11 @@ async function workspace(id) {
     }
     workspace(id);
   }
+  async function remove(p) {
+    if (!confirm('Delete ' + p.slice(p.indexOf('/') + 1) + ' from this workspace?')) return;
+    try { await api(`api/w/${id}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: p }) }); workspace(id); }
+    catch (e) { status.textContent = e.message; }
+  }
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); });
@@ -97,12 +102,13 @@ async function workspace(id) {
   const sections = Object.entries(groups).map(([folder, title]) => {
     const files = w.files.filter(f => f.path.startsWith(folder + '/'));
     return [el('h2', {}, title), files.length ? el('table', {},
-      el('tr', {}, el('th', {}, ''), el('th', {}, 'File'), el('th', {}, 'From'), el('th', { class: 'num' }, 'Size'), el('th', { class: 'num' }, 'Changed')),
+      el('tr', {}, el('th', {}, ''), el('th', {}, 'File'), el('th', {}, 'From'), el('th', { class: 'num' }, 'Size'), el('th', { class: 'num' }, 'Changed'), el('th', {}, '')),
       files.map(f => el('tr', {},
         el('td', {}, IMG.test(f.path) ? el('img', { class: 'thumb', src: fileUrl(f.path, true), alt: '' }) : ''),
         el('td', {}, el('a', { href: fileUrl(f.path) }, f.path.slice(folder.length + 1))),
         el('td', { class: 'quiet' }, f.source?.site ? f.source.site : f.source?.url ? new URL(f.source.url).hostname : f.source?.upload !== undefined ? 'upload' : f.added_by || ''),
-        el('td', { class: 'num' }, size(f.size)), el('td', { class: 'num quiet' }, when(f.modified))))) : el('div', { class: 'quiet' }, 'Nothing here yet.')];
+        el('td', { class: 'num' }, size(f.size)), el('td', { class: 'num quiet' }, when(f.modified)),
+        el('td', {}, folder === 'sources' ? el('button', { title: 'Delete this file', onclick: () => remove(f.path) }, 'Delete') : '')))) : el('div', { class: 'quiet' }, 'Nothing here yet.')];
   });
   app.replaceChildren(el('h1', {}, w.name), el('div', { class: 'quiet' }, 'ID ', el('code', {}, w.id), ' · created ' + when(w.created)),
     w.notes ? el('p', {}, w.notes) : '', drop, status, ...sections.flat());

@@ -84,6 +84,15 @@ test("web page: create, upload, download, and same-site checks", async () => {
     assert.equal(info.log.length, 1);
     const escape = await fetch(`${url}/api/w/${made.id}/file?path=../workspace.json`);
     assert.equal(escape.status, 400);
+    // The same bytes again point to the file already there; then delete it (sources/ only).
+    const again = await (await fetch(`${url}/api/w/${made.id}/upload?filename=copy.stl`, { method: "POST", headers: { "x-studio": "1" }, body: "solid web" })).json();
+    assert.deepEqual([again.path, again.existing], ["sources/part.stl", true]);
+    const del = (p, h = { "x-studio": "1" }) => fetch(`${url}/api/w/${made.id}/remove`, { method: "POST", headers: h, body: JSON.stringify({ path: p }) });
+    assert.equal((await del("sources/part.stl", {})).status, 403);
+    assert.equal((await del("design/x.stl")).status, 400);
+    assert.equal((await del("sources/part.stl")).status, 200);
+    assert.equal((await (await fetch(`${url}/api/w/${made.id}`)).json()).files.length, 0);
+    assert.equal((await del("sources/part.stl")).status, 404);
   } finally {
     s.close();
   }

@@ -100,6 +100,13 @@ export function createWebHandler(store: WorkspaceStore, opts: { maxFileBytes: nu
           const added = await store.addFile(id, "sources", name, req, { maxBytes: opts.maxFileBytes, source: { upload: "web", filename: name } });
           return send(res, 200, added);
         }
+        if (action === "/remove" && req.method === "POST") {
+          if (!sameSite(req)) return send(res, 403, { error: "forbidden" });
+          const rel = String((await readJson(req)).path ?? "");
+          // Only sources/ is the Workspace app's folder; design/ and slice/ belong to Model and Slice.
+          if (!rel.startsWith("sources/")) return send(res, 400, { error: "NOT_ALLOWED", message: "Only files in sources/ can be deleted here." });
+          return send(res, 200, await store.removeFile(id, rel));
+        }
         if (action === "/rename" && req.method === "POST") {
           if (!sameSite(req)) return send(res, 403, { error: "forbidden" });
           const body = await readJson(req);

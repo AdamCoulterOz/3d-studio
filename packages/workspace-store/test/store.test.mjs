@@ -108,3 +108,20 @@ test("adding a file whose bytes are already in the folder points to that file in
   assert.equal((await store.log(w.id)).filter((e) => e.action === "add").length, 5, "a skipped copy adds no log line");
   assert.deepEqual((await fs.readdir(path.join(root, w.id, "sources"))).filter((n) => n.startsWith(".")), []);
 });
+
+test("removing a file moves it to the bin and logs it", async () => {
+  const root = await tmp();
+  const store = new WorkspaceStore(root, "test");
+  const w = await store.create("Remove");
+  await store.addFile(w.id, "sources", "a.stl", bytes("aaa"), { maxBytes: 100 });
+  const r = await store.removeFile(w.id, "sources/a.stl");
+  assert.deepEqual(await store.files(w.id), []);
+  assert.equal(await fs.readFile(r.trashed, "utf8"), "aaa");
+  assert.ok(r.trashed.startsWith(path.join(root, ".trash", w.id)));
+  assert.equal((await store.log(w.id)).at(-1).action, "remove");
+  await assert.rejects(store.removeFile(w.id, "sources/a.stl"), /no file/);
+  await assert.rejects(store.removeFile(w.id, "sources/../log.jsonl"), WorkspaceError);
+  assert.equal((await store.list()).length, 1, "the bin is not a workspace");
+  // Adding the same bytes again after a delete makes a new file.
+  assert.equal((await store.addFile(w.id, "sources", "a.stl", bytes("aaa"), { maxBytes: 100 })).existing, undefined);
+});
