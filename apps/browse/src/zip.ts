@@ -42,8 +42,20 @@ export function zipEntries(zip: Buffer): ZipEntry[] {
 export function zipExtract(zip: Buffer, name: string, maxBytes = Infinity): Buffer {
   const files = zipEntries(zip).filter((e) => !e.name.endsWith("/"));
   const base = (s: string) => s.split("/").pop()!;
-  const hit = files.find((e) => e.name === name) ?? files.filter((e) => base(e.name) === base(name)).at(0);
-  if (!hit) throw new Error(`${name} is not in the downloaded zip.`);
+  // Sites rename files when they zip them (spaces to underscores, other case), so fall back to
+  // a loose match on letters and digits, and then to the only file with the same extension.
+  const loose = (s: string) => base(s).toLowerCase().replace(/[^a-z0-9.]+/g, "");
+  const ext = (s: string) => /\.[^./]+$/.exec(s)?.[0].toLowerCase();
+  const sameExt = files.filter((e) => ext(e.name) === ext(name));
+  const hit =
+    files.find((e) => e.name === name) ??
+    files.find((e) => base(e.name) === base(name)) ??
+    files.find((e) => loose(e.name) === loose(name)) ??
+    (sameExt.length === 1 ? sameExt[0] : undefined);
+  if (!hit) {
+    const listed = files.slice(0, 10).map((e) => e.name).join(", ");
+    throw new Error(`${name} is not in the downloaded zip (it holds ${files.length ? listed : "no files"}${files.length > 10 ? ", …" : ""}).`);
+  }
   const tooBig = () => new Error(`${name} unpacks to more than the ${maxBytes}-byte limit.`);
   if (hit.size > maxBytes) throw tooBig();
   if (zip.readUInt32LE(hit.offset) !== 0x04034b50) throw new Error("The zip is damaged.");
