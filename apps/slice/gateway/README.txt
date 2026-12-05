@@ -1,3 +1,9 @@
+Note (3D Studio): this folder came from the OrcaSlicer fork's deploy/orca, with its
+history. The from-source build below still fetches the qualified source merge
+b1b1fb328d from the OrcaSlicer fork. Orca's MCP is now in upstream OrcaSlicer main,
+so the next step is to build the base image from an upstream build instead and
+drop the fork dependency. Until then, keep that commit reachable in the fork.
+
 Hosted OrcaSlicer MCP runtime
 
 This directory packages the Linux amd64 / Ubuntu 24.04 hosted runtime around

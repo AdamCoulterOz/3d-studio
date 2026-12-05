@@ -8,9 +8,13 @@ OrcaSlicer's own MCP server does the slicing; it is part of upstream OrcaSlicer.
 gateway in front of it: one Orca process per workspace, sign-in behind lab-app, and the export store
 that hands plates to Print.
 
-**Moving in:** today `Dockerfile` builds on a copy of the old slicer image (`orca-base:a60b71a`) and
-adds the gateway files from the OrcaSlicer fork's `deploy/orca` at `REF`. The gateway, its tests and
-its build move into this folder next, built on an upstream OrcaSlicer Linux release instead.
-
+- `gateway/`: the gateway (`gateway.py`, `supervisor.py`, `export_store.py`, `workspace.py` and
+  friends), its tests, and the image build files. It came from the OrcaSlicer fork's `deploy/orca`
+  with its history. Run its tests with `python3 -m unittest` in that folder; `test_linux_process`
+  needs a real Linux session and is skipped in CI.
 - `app.yaml`: the lab-app record, including the agent guide (`mcp.guide`).
-- `Dockerfile`: the image lab-app builds.
+- `Dockerfile`: the image lab-app builds. It starts from the `orca-base:a60b71a` image in lab-app's
+  registry (a copy of the old slicer image) and adds the gateway files from `REPO` at `REF`, folder
+  `DIR`. The live app still takes them from the fork until it is switched over.
+
+Next: build the base image from an upstream OrcaSlicer build, since Orca's MCP is now upstream.
