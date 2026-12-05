@@ -53,8 +53,9 @@ mcp:
 
       ## Handing on
 
-      Slice reads `design/<name>/<name>.stl` or `.step` from the same workspace by path. Never move file
-      bytes through the conversation, and never print from Model.
+      A design's files stay in `design/<name>/` of the workspace. Slice doesn't read 3D Studio workspaces
+      yet, so a design has no direct path to slicing: say so to the person. Never move file bytes through
+      the conversation, and never print from Model.
 api:
   port: 3001
   site: { name: studio, path: /model }
