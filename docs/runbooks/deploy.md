@@ -1,16 +1,21 @@
-# lab-app apps
+# Deploying an app on lab-app
 
-All three 3D printing services run on Home Lab's lab-app platform. Each app here
-is an `app.yaml` record plus a Dockerfile, applied with the Lab Apps MCP
+Every 3D Studio app runs on Home Lab's lab-app platform. Each app is an
+`apps/<app>/app.yaml` record plus `apps/<app>/Dockerfile`, applied with the Lab Apps MCP
 (`schema`, `validate`, `plan`, `apply`, `set_secret`, `status`). lab-app signs
 callers in and passes the user on as `X-Auth-*` headers; the apps only let in
 the users they list (`adam`).
 
-| App | Web | MCP | Notes |
-|---|---|---|---|
-| `printer` | none (file uploads come in through lab-app uploads, callback `/hooks/model`) | https://mcp.adamcoulter.au/printer | Builds bambu-printer-mcp at a pinned commit. State in /data: `home/`, `secrets/`. |
-| `slicer` | none | https://mcp.adamcoulter.au/slicer | Builds on 3D Printing's `orca-base` image in lab-app's registry, then adds Orca's MCP front end (`gateway.py`, `supervisor.py`, `export_store.py` from OrcaSlicer's `deploy/orca`) at a pinned commit. State in /data: `home/`, `artifacts/`. |
-| `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | Builds model-search-mcp at a pinned commit. State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
+Live today (the renames to `browse`, `slice` and `print` and the move to the
+3d-studio build are in progress):
+
+| Folder | lab-app app | Web | MCP | Builds from | Notes |
+|---|---|---|---|---|---|
+| `apps/print` | `printer` | none (file uploads come in through lab-app uploads, callback `/hooks/model`) | https://mcp.adamcoulter.au/printer | bambu-printer-mcp at `REF` | State in /data: `home/`, `secrets/`. |
+| `apps/slice` | `slicer` | none | https://mcp.adamcoulter.au/slicer | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from OrcaSlicer's `deploy/orca` at `REF` | State in /data: `home/`, `artifacts/`. |
+| `apps/browse` | `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | model-search-mcp at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
+| `apps/workspace` | `workspace` (not applied yet) | https://studio.adamcoulter.au/ | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
+| `apps/model` | `model` (not applied yet) | https://studio.adamcoulter.au/model | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
 
 The printer and slicer swap files through two lab-app shared folders. The
 printer offers `print-store` and reads `print-outbox`; the slicer offers
@@ -19,12 +24,13 @@ group, which both services pick up from the folder.
 
 ## Updating an app
 
-1. Merge the change in the product repo, then set `REF` in the app's `app.yaml`
-   to the new commit (bambu-printer-mcp `main`, OrcaSlicer
-   `codex/hosted-orca-mcp`, or model-search-mcp).
+1. Merge the change, then set `REF` in the app's `app.yaml` to the merge
+   commit. Apps built from this repo use `REPO: AdamCoulterOz/3d-studio` and
+   `DIR: apps/<app>`. Apps not moved yet still build from their old repo
+   (see the table above).
 2. Call `schema` if it has been a while, in case lab-app has changed.
 3. `validate`, then `plan` with the `app.yaml` and a base64 tar.gz of the app's
-   Dockerfile as the bundle. Tell Adam about anything marked `exposes_more`.
+   Dockerfile as the bundle. Get Adam's OK before every apply. Tell Adam about anything marked `exposes_more`.
 4. `apply`, then check `status`.
 5. Check the app works:
    - printer: `get_agent_readiness`, `account_status`, a fresh status of each
@@ -37,8 +43,8 @@ group, which both services pick up from the folder.
 ## Agent guides and the plugin
 
 Each MCP app's `mcp.guide` (in its `app.yaml`) is what agents read: lab-app
-publishes it as a skill beside the app's connector. `plugin.yaml` bundles the
-three apps into one "3D Printing" plugin (`publish_plugin`). lab-app rebuilds
+publishes it as a skill beside the app's connector. `plugin/plugin.yaml` bundles the
+apps into one "3D Printing" plugin (`publish_plugin`). lab-app rebuilds
 and re-versions the plugin whenever an app, a guide or the bundle changes, and
 claude.ai picks up the new version by itself. Update a guide whenever the
 app's MCP tools change; a guide-only apply doesn't restart the app.
@@ -74,4 +80,4 @@ containers, which sat behind an OAuth gateway at
 was at `/3d-printing/models`). Home Lab copied the old state in and then
 removed the old containers, the gateway and the `/3d-printing` routes. A backup
 of the old state is at `/DATA/AppData/3d-printing-move-backup-20261204-045512.tar`
-on ZimaOS. The gateway's Entra app is recorded in [`../entra/`](../entra/).
+on ZimaOS. The gateway's Entra app is recorded in [`../history/entra-bambu-mcp-gateway.md`](../history/entra-bambu-mcp-gateway.md).

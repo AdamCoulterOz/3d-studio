@@ -1,7 +1,7 @@
-# studio-model
+# Model
 
 Model is 3D Studio's code-CAD app. It builds parametric [build123d](https://github.com/gumyr/build123d)
-designs inside a shared workspace (see [WORKSPACES.md](WORKSPACES.md)), measures and renders them,
+designs inside a shared workspace (see [the workspaces contract](../../docs/contracts/workspaces.md)), measures and renders them,
 and shows each workspace's designs live in a web viewer (the page from
 [yacv](https://github.com/yeicor-3d/yet-another-cad-viewer)).
 

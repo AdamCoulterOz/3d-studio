@@ -14,7 +14,7 @@ import { createWebHandler } from "./web.js";
 
 const env = process.env;
 // Files we write must stay readable and writable by the other apps in the
-// share's group (WORKSPACES.md).
+// share's group (docs/contracts/workspaces.md).
 process.umask(0o007);
 
 const root = path.resolve(env.WORKSPACE_ROOT ?? "/shares/workspaces");

@@ -1,5 +1,5 @@
 # Printer service (bambu-printer-mcp) on the Home Lab lab-app platform.
-# Bundle: send lab-app/printer/Dockerfile as the build bundle. It builds the
+# Bundle: send apps/print/Dockerfile as the build bundle. It builds the
 # public AdamCoulterOz/bambu-printer-mcp repo at the commit in REF.
 # State in /data: home/ (account session, signing state, records, queue,
 # drying) and secrets/ (printer and device CA files, signing certificate).

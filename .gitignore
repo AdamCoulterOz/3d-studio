@@ -7,3 +7,8 @@
 *.local.*
 **/__pycache__/
 cloud-env/*.env
+node_modules/
+dist/
+.venv/
+*.egg-info/
+.pytest_cache/

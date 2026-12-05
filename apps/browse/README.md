@@ -1,4 +1,6 @@
-# model-search-mcp
+# Browse
+
+3D Studio's model search (it began as the separate `model-search-mcp` repo).
 
 One search across **Printables**, **MakerWorld** and **Thingiverse**, as an MCP server for AI agents and a small personal web page.
 
@@ -78,8 +80,10 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 
 ### Container
 
+The `Dockerfile` downloads this repo at a commit and builds `apps/browse`:
+
 ```sh
-docker build -t model-search-mcp .
+docker build --build-arg REF=<commit> -t model-search-mcp apps/browse
 docker run -d --name model-search-mcp -u 1000:1000 --read-only \
   -v /path/state:/state \
   -v /path/secrets:/run/model-search:ro \

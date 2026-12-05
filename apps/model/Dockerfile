@@ -1,13 +1,12 @@
 # syntax=docker/dockerfile:1
 # Model (3D Studio's code-CAD app) from a pinned commit of a public repo.
-# REPO and DIR say where the app lives: today AdamCoulterOz/studio-model at its
-# root; after the move, AdamCoulterOz/3d-studio with DIR=apps/model.
+# REPO and DIR say where the app lives: AdamCoulterOz/3d-studio, apps/model.
 ARG PY=python:3.13-slim-bookworm
 
 FROM ${PY} AS src
-ARG REPO=AdamCoulterOz/studio-model
+ARG REPO=AdamCoulterOz/3d-studio
 ARG REF
-ARG DIR=.
+ARG DIR=apps/model
 RUN test -n "$REF" && python - <<'PY'
 import io, os, shutil, tarfile, urllib.request
 url = f"https://codeload.github.com/{os.environ['REPO']}/tar.gz/{os.environ['REF']}"

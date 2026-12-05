@@ -1,4 +1,4 @@
-"""The shared workspace folder, as WORKSPACES.md describes it.
+"""The shared workspace folder, as docs/contracts/workspaces.md describes it.
 
 Model reads anything in a workspace and writes only under design/. It never
 creates or deletes a workspace: the Workspace app does that.

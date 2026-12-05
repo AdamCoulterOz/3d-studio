@@ -1,5 +1,5 @@
 # Orca slicer (hosted OrcaSlicer MCP) on the Home Lab lab-app platform.
-# Bundle: send lab-app/slicer/Dockerfile. It builds on 3D Printing's orca-base
+# Bundle: send apps/slice/Dockerfile. It builds on 3D Printing's orca-base
 # image in lab-app's registry and adds the gateway at REF.
 # State in /data: home/ (Orca profiles, workspaces) and artifacts/ (exports).
 apiVersion: homelab/v1

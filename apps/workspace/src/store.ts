@@ -1,5 +1,5 @@
 // The workspace folder itself: creating, listing, renaming and deleting
-// workspaces, safe paths inside one, and the shared log. See WORKSPACES.md.
+// workspaces, safe paths inside one, and the shared log. See docs/contracts/workspaces.md.
 
 import { createHash, randomBytes } from "node:crypto";
 import { constants as C } from "node:fs";
@@ -65,7 +65,7 @@ export function newId(name: string): string {
   return slug ? `${slug}-${tail}` : `workspace-${tail}`;
 }
 
-/** Splits and checks a workspace-relative path (WORKSPACES.md, "File paths"). */
+/** Splits and checks a workspace-relative path (docs/contracts/workspaces.md, "File paths"). */
 export function checkPath(rel: unknown): { folder: Folder; parts: string[] } {
   if (typeof rel !== "string" || !rel) return fail("INVALID_PATH", "A path inside the workspace is required, like sources/part.stl.");
   const parts = rel.split("/");

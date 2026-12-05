@@ -1,4 +1,4 @@
-# studio-workspace
+# Workspace
 
 Shared workspaces for 3D Studio. A workspace is one folder for one job: the
 files pulled from model sites, the designs made from them and the sliced
@@ -7,7 +7,7 @@ so an agent only ever passes a workspace ID and a path between them, never the
 file itself.
 
 This app creates, lists, renames and deletes workspaces, and brings files in
-from a public link or an upload. [WORKSPACES.md](WORKSPACES.md) is the contract
+from a public link or an upload. [the workspaces contract](../../docs/contracts/workspaces.md) is the contract
 the other apps follow.
 
 ## MCP tools

@@ -1,6 +1,6 @@
 # Workspace: 3D Studio's shared workspaces. Offers the `workspaces` share the
 # other four apps mount read-write. Needs lab-app 0.8.0 (HomeLab-Apps PR 47) for web.site.
-# Bundle: send deploy/Dockerfile. It builds the public repo at REF.
+# Bundle: send apps/workspace/Dockerfile. It builds REPO at REF, from the folder DIR.
 apiVersion: homelab/v1
 owner: 3d-printing
 name: workspace
@@ -8,9 +8,9 @@ display: { name: Workspace, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashbo
 build:
   dockerfile: Dockerfile
   args:
-    REPO: AdamCoulterOz/studio-workspace
-    REF: "0316920493274f6e6c224ae111600eeb16e3d6b4"
-    DIR: .
+    REPO: AdamCoulterOz/3d-studio
+    REF: "PIN-AFTER-MERGE"
+    DIR: apps/workspace
 mcp:
   port: 3000
   path: /mcp

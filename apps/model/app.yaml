@@ -1,7 +1,7 @@
 # Model: 3D Studio's code-CAD app (build123d, MCP tools, live web viewer).
 # Mounts the `workspaces` share the Workspace app offers; writes only design/.
 # Needs lab-app 0.8.0 (HomeLab-Apps PR 47) for web.site and proxy.stream.
-# Bundle: send deploy/Dockerfile. It builds the public repo at REF.
+# Bundle: send apps/model/Dockerfile. It builds REPO at REF, from the folder DIR.
 apiVersion: homelab/v1
 owner: 3d-printing
 name: model
@@ -9,9 +9,9 @@ display: { name: Model, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-
 build:
   dockerfile: Dockerfile
   args:
-    REPO: AdamCoulterOz/studio-model
-    REF: "25306d7f2bb0d56a84b6fa755832fcc74cf796e3"
-    DIR: .
+    REPO: AdamCoulterOz/3d-studio
+    REF: "PIN-AFTER-MERGE"
+    DIR: apps/model
 mcp:
   port: 3000
   path: /mcp

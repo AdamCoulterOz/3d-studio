@@ -1,13 +1,12 @@
 # syntax=docker/dockerfile:1
 # Workspace (3D Studio's shared workspaces) from a pinned commit of a public repo.
-# REPO and DIR say where the app lives: today AdamCoulterOz/studio-workspace at its
-# root; after the move, AdamCoulterOz/3d-studio with DIR=apps/workspace.
+# REPO and DIR say where the app lives: AdamCoulterOz/3d-studio, apps/workspace.
 ARG NODE=node:24-alpine
 
 FROM ${NODE} AS src
-ARG REPO=AdamCoulterOz/studio-workspace
+ARG REPO=AdamCoulterOz/3d-studio
 ARG REF
-ARG DIR=.
+ARG DIR=apps/workspace
 RUN test -n "$REF" && mkdir /tmp/x /src && \
     wget -qO- "https://codeload.github.com/${REPO}/tar.gz/${REF}" | tar xz --strip-components=1 -C /tmp/x && \
     cp -a "/tmp/x/${DIR}/." /src/
