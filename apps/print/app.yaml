@@ -92,6 +92,7 @@ mcp:
       Slicing and inspection do not authorize printing, changing printer modes, or overwriting a user's model or presets. Use the existing printer MCP as the sole dispatch path, with its current preflight and authorization checks. Never bypass its deterministic safety validator. Report slice preparation, dispatch, first-layer observation, final quality and fit as separate evidence stages.
 # The web API for 3D Studio's Print and Printers screens (src/web.ts), on the
 # studio site under /print: the page calls /print/api/... and this app sees /api/...
+# lab-app sets WEB_PORT to this port itself.
 api:
   port: 3001
   site: { name: studio, path: /print }
@@ -112,7 +113,6 @@ env:
   MCP_HTTP_JSON_RESPONSE: "true"
   MCP_HTTP_PLATFORM_AUTH: "1"
   MCP_HTTP_PLATFORM_USERS: adam
-  WEB_PORT: 3001
   HOME: /data/home
   XDG_CONFIG_HOME: /data/home/.config
   BAMBU_PRINTER_NAME: X2D

@@ -13,30 +13,30 @@ Live today (the renames to `browse`, `slice` and `print` and the move to the
 |---|---|---|---|---|---|
 | `apps/print` | `printer` | API at https://studio.adamcoulter.au/print (not applied yet); file uploads come in through lab-app uploads, callback `/hooks/model` | https://mcp.adamcoulter.au/printer | bambu-printer-mcp at `REF` | State in /data: `home/`, `secrets/`. |
 | `apps/slice` | `slicer` | none | https://mcp.adamcoulter.au/slicer | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | State in /data: `home/`, `artifacts/`. |
-| `apps/browse` | `models` | Live: its own page at https://models.adamcoulter.au. Next: API at https://studio.adamcoulter.au/browse | https://mcp.adamcoulter.au/models (scope `models.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
-| `apps/workspace` | `workspace` | Live: its own page at https://studio.adamcoulter.au/. Next: API at https://studio.adamcoulter.au/workspace | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
-| `apps/model` | `model` | Live: its own viewer at https://studio.adamcoulter.au/model. Next: API at the same path | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
-| `apps/web` | `studio-web` (not applied yet) | https://studio.adamcoulter.au/ | none | 3d-studio `apps/web` at `REF` | Serves the one web page; keeps nothing. |
+| `apps/browse` | `models` | API at https://studio.adamcoulter.au/browse | https://mcp.adamcoulter.au/models (scope `models.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
+| `apps/workspace` | `workspace` | API at https://studio.adamcoulter.au/workspace | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
+| `apps/model` | `model` | API at https://studio.adamcoulter.au/model | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
+| `apps/web` | `studio-web` | https://studio.adamcoulter.au/ | none | 3d-studio `apps/web` at `REF` | Serves the one web page; keeps nothing. |
 
 The printer and slicer swap files through two lab-app shared folders. The
 printer offers `print-store` and reads `print-outbox`; the slicer offers
 `print-outbox` and reads `print-store`. lab-app gives each share its own setgid
 group, which both services pick up from the folder.
 
-## Moving to the one web app
+## The one web app
 
-The code in this repo now has one web app (`apps/web`) and API-only apps, as
-[the web APIs contract](../contracts/web-apis.md) describes. The live apps still serve their own pages until
-they are rebuilt, so switch them together, with Adam's OK for each apply:
+Live since 2026-12-05: `studio-web` serves the page at the site's `/`, and Workspace, Browse and
+Model are `api` apps under it, as [the web APIs contract](../contracts/web-apis.md) describes.
+`https://models.adamcoulter.au` no longer answers.
 
-1. Set `REF` in `apps/web/app.yaml` and in the Workspace, Browse, Model and Print records to the
-   merge commit.
-2. Apply `studio-web` (it takes the site's `/`), then Workspace, Browse, Model and Print, which move
-   from `web` to `api`. Between the first and the last apply some screens show "not connected".
-3. In the Thingiverse developer app, set the callback URL to
-   `https://studio.adamcoulter.au/browse/auth/thingiverse/callback`.
-4. Check: the site opens on the workspace list, a search works in Find, a design shows in 3D, and
-   the Printers screen shows both printers. `https://models.adamcoulter.au` stops answering.
+Still to do: Print's web API (`/print`). The live `printer` app still builds from the old fork, so
+applying `apps/print/app.yaml` also moves the printer to the build in this repo. Until then the Print
+and Printers screens say the printers aren't connected.
+
+Things learned on the way:
+
+- Two apps can't hold the same site path, so an app must leave `/` before another takes it.
+- lab-app sets `WEB_PORT` itself (to the `web` or `api` port) and refuses it in `env`.
 
 ## Updating an app
 
