@@ -55,4 +55,9 @@ test("finds a file the site renamed when zipping it", () => {
   const two = makeZip([["a.3mf", "a", false], ["b.3mf", "b", false]]);
   assert.throws(() => zipExtract(two, "c.3mf"), /it holds a\.3mf, b\.3mf/);
   assert.throws(() => zipExtract(makeZip([]), "c.3mf"), /zip is empty/);
+  // Non-Latin names keep their letters, and an ambiguous loose match is refused.
+  const cjk = makeZip([["支架_.3mf", "bracket", false], ["底座_.3mf", "base", false]]);
+  assert.equal(zipExtract(cjk, "底座 .3mf").toString(), "base");
+  const twins = makeZip([["a/Part 1.stl", "one", false], ["b/part_1.stl", "two", false], ["c.stl", "c", false]]);
+  assert.throws(() => zipExtract(twins, "PART-1.stl"), /not in the downloaded zip/);
 });

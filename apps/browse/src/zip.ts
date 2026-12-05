@@ -44,14 +44,16 @@ export function zipExtract(zip: Buffer, name: string, maxBytes = Infinity): Buff
   const base = (s: string) => s.split("/").pop()!;
   // Sites rename files when they zip them (spaces to underscores, other case), so fall back to
   // a loose match on letters and digits, and then to the only file with the same extension.
-  const loose = (s: string) => base(s).toLowerCase().replace(/[^a-z0-9.]+/g, "");
+  const loose = (s: string) => base(s).toLowerCase().replace(/[^\p{L}\p{N}.]+/gu, "");
+  // A fallback is taken only when exactly one file fits, never a guess between several.
+  const only = (list: ZipEntry[]) => (list.length === 1 ? list[0] : undefined);
   const ext = (s: string) => /\.[^./]+$/.exec(s)?.[0].toLowerCase();
   const sameExt = files.filter((e) => ext(e.name) === ext(name));
   const hit =
     files.find((e) => e.name === name) ??
-    files.find((e) => base(e.name) === base(name)) ??
-    files.find((e) => loose(e.name) === loose(name)) ??
-    (sameExt.length === 1 ? sameExt[0] : undefined);
+    only(files.filter((e) => base(e.name) === base(name))) ??
+    only(files.filter((e) => loose(e.name) === loose(name))) ??
+    only(sameExt);
   if (!hit) {
     const listed = files.slice(0, 10).map((e) => e.name).join(", ");
     if (!files.length) throw new Error(`The downloaded zip is empty, so ${name} isn't available on its own. The designer may only share it inside print profiles.`);
