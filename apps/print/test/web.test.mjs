@@ -134,3 +134,10 @@ test("the camera gives a picture only when the printer has one", async t => {
   const none = await serve(t);
   assert.equal((await fetch(`${none.base}/api/printers/SERIAL1/camera.jpg`)).status, 404);
 });
+
+test("a job is tied to a 3D Studio workspace only by a well-formed studio_workspace", async () => {
+  const { studioWorkspace } = await import("../dist/queue/tools.js");
+  assert.equal(studioWorkspace("headphone-stand-7k2p"), "headphone-stand-7k2p");
+  assert.equal(studioWorkspace("../etc"), null);
+  assert.equal(studioWorkspace(undefined), null);
+});

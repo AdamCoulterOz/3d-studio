@@ -63,7 +63,7 @@ let printTimer = null, printLoading = null;
 export function loadPrint() {
   printLoading ??= Promise.all([api("print/api/printers"), api("print/api/queue")])
     .then(([p, q]) => { Object.assign(print, { available: true, printers: p.printers || [], queue: q.items || [], error: null }); },
-      (e) => { if (e.status === 404 || e.status === 502) print.available = false; else print.error = e.message; })
+      (e) => { if (e.status === 404 || e.status >= 502) print.available = false; else print.error = e.message; })
     .finally(() => { printLoading = null; changed(); });
   return printLoading;
 }
@@ -71,8 +71,9 @@ export function loadPrint() {
 export function startPrintPolling() {
   if (printTimer) return;
   const tick = async () => {
-    if (!document.hidden && print.available !== false) await loadPrint();
-    printTimer = setTimeout(tick, print.printers.some((p) => p.job) ? 10000 : 30000);
+    // Keeps asking even when Print isn't answering (a restart, a deploy), just less often, so the screens come back by themselves.
+    if (!document.hidden) await loadPrint();
+    printTimer = setTimeout(tick, print.available === false ? 60000 : print.printers.some((p) => p.job) ? 10000 : 30000);
   };
   tick();
 }

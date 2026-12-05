@@ -60,6 +60,8 @@ export function showOverview(el, id) {
     await state.refreshWorkspace(); state.loadWorkspaces(true);
   };
 
+  // The Find card lists four files until asked for all of them.
+  let allFiles = false;
   const paint = () => {
     if (state.open.id !== id) return;
     const w = state.open.data;
@@ -81,9 +83,9 @@ export function showOverview(el, id) {
       <div class="card nextup"><div class="ico">${icon(n.icon)}</div><div class="grow"><b>${esc(n.title)}</b><div class="small soft">${esc(n.text)}</div></div>
         <a class="btn primary" href="${link(n.go[1])}">${esc(n.go[0])} ${icon("arrow")}</a></div>
       <div class="grid pipe">
-        ${card(1, "Find", w.sources.length, w.sources.length ? plural(w.sources.length, "file") : "", w.sources.length ? `<div class="list">${w.sources.slice(0, 4).map((f) => `<div class="item">${thumb(id, f)}<div class="grow"><b title="${esc(base(f.path))}">${esc(base(f.path))}</b><span class="small muted">${esc([from(f), size(f.size)].filter(Boolean).join(" · "))}</span></div>
+        ${card(1, "Find", w.sources.length, w.sources.length ? plural(w.sources.length, "file") : "", w.sources.length ? `<div class="list">${(allFiles ? w.sources : w.sources.slice(0, 4)).map((f) => `<div class="item">${thumb(id, f)}<div class="grow"><b title="${esc(base(f.path))}">${esc(base(f.path))}</b><span class="small muted">${esc([from(f), size(f.size)].filter(Boolean).join(" · "))}</span></div>
             <a class="btn ghost sm" href="${esc(wsFile(id, f.path))}" title="Download" aria-label="Download ${esc(base(f.path))}">${icon("down")}</a><button class="btn ghost sm" data-del="${esc(f.path)}" title="Delete" aria-label="Delete ${esc(base(f.path))}">${icon("trash")}</button></div>`).join("")}</div>` : none("Models and files you bring in show here."),
-          `<a class="link small" href="${link("find")}">${w.sources.length ? "Find more models" : "Find a model"}</a> ${more(w.sources, 4, "find", "files")}`)}
+          `<a class="link small" href="${link("find")}">${w.sources.length ? "Find more models" : "Find a model"}</a> ${w.sources.length > 4 ? `<button class="link small" id="allFiles">${allFiles ? "Show fewer" : `All ${w.sources.length} files`}</button>` : ""}`)}
         ${card(2, "Design", w.designs.length, w.designs.length ? plural(w.designs.length, "design") : "", w.designs.length ? `<div class="list">${w.designs.slice(0, 4).map((d) => `<a class="item" href="${link("design")}/${encodeURIComponent(d.name)}"><div class="thumb">${d.render ? `<img loading="lazy" src="${esc(wsFile(id, d.render, true))}&v=${encodeURIComponent(d.modified)}" alt="">` : icon("pen")}</div><div class="grow"><b>${esc(d.name)}</b><span class="small muted">Built ${esc(ago(d.modified))}</span></div></a>`).join("")}</div>` : none("Parts Claude designs or changes for this job show here."),
           w.designs.length ? `<a class="link small" href="${link("design")}">Open the designs</a>` : "")}
         ${card(3, "Slice", w.plates.length, w.plates.length ? plural(w.plates.length, "plate") : "", w.plates.length ? `<div class="list">${w.plates.slice(0, 4).map((f) => `<div class="item"><div class="thumb">${icon("layers")}</div><div class="grow"><b title="${esc(base(f.path))}">${esc(base(f.path))}</b><span class="small muted">${esc([size(f.size), ago(f.modified)].join(" · "))}</span></div></div>`).join("")}</div>` : none("Sliced plates, checked and ready to print, show here."),
@@ -98,6 +100,7 @@ export function showOverview(el, id) {
       <div class="dropzone" id="drop" hidden><div>${icon("up")}<div>Drop to add to this workspace</div></div></div>`;
     $("#pick", el).onchange = (e) => upload([...e.target.files]);
     $("#rename", el).onclick = () => rename(w);
+    const all = $("#allFiles", el); if (all) all.onclick = () => { allFiles = !allFiles; paint(); };
     $$("[data-del]", el).forEach((b) => b.onclick = () => remove(b.dataset.del));
   };
 
