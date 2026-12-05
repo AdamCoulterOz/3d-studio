@@ -198,13 +198,12 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
       files.push({
         id: `raw:${encodeURIComponent(m.modelName ?? "")}`,
         name: m.modelName,
-        kind: m.protected ? "other" : "model",
+        kind: "model",
         format: m.modelType || /\.([a-z0-9]+)$/i.exec(m.modelName ?? "")?.[1],
         size: m.modelSize || undefined,
-        note: m.protected
-          ? "Protected by the designer: MakerWorld doesn't hand out this file on its own. Use a print profile (3MF), which contains the model."
-          : "Raw model file (comes out of MakerWorld's zip of all the model files).",
+        note: "Raw model file (comes out of MakerWorld's zip of all the model files).",
         needsSignIn: true,
+        ...(m.protected ? { unavailable: "The designer only shares this file inside the print profiles." } : {}),
       });
     }
     if (raw.some((m) => !m.protected)) {

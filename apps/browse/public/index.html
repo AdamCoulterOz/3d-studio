@@ -780,17 +780,26 @@ function paintFiles(state) {
   if (!state.files.length) { el.innerHTML = '<p class="muted">No files listed.</p>'; return; }
   const notes = state.summary?.files || [], byName = new Map(notes.map((n) => [String(n.name).toLowerCase(), n]));
   const rows = state.files.map((f, i) => ({ f, n: byName.get(String(f.name).toLowerCase()) || (notes.length === state.files.length ? notes[i] : null) }));
-  const groups = [["required", "Print these"], ["alternative", "Pick the one you need"], ["optional", "Optional"], ["reference", "For reference"], ["", notes.length ? "Other files" : ""]];
+  // Print profiles and model files are listed apart; within each, the summary's advice orders them.
+  const needed = { required: ["Print these", "good"], alternative: ["Pick one", ""], optional: ["Optional", ""], reference: ["For reference", ""] };
+  const order = ["required", "alternative", "optional", "reference", ""];
+  const sections = [["Print profiles", (f) => f.kind === "profile"], ["Model files", (f) => f.kind !== "profile"]];
   const fileRow = ({ f, n }) => {
-    const dt = f.details || {}, bits = [size(f.size), dt.printTime, dt.weightGrams ? dt.weightGrams + " g" : "", dt.needsAms ? "needs AMS" : "", dt.rating ? dt.rating + " rated" : "", f.needsSignIn ? "needs a sign-in" : ""].filter(Boolean);
-    return `<div class="file"><div class="ext">${esc(f.format || f.kind || "")}</div><div class="info"><div class="name">${esc(f.name || f.note || "File")}</div>
-      ${n?.purpose ? `<div>${esc(n.purpose)}${n.notes ? ` <span class="muted">${esc(n.notes)}</span>` : ""}</div>` : f.name && f.note ? `<div class="muted">${esc(f.note)}</div>` : ""}
+    const dt = f.details || {}, bits = [size(f.size), dt.printTime, dt.weightGrams ? dt.weightGrams + " g" : "", dt.needsAms ? "needs AMS" : "", dt.rating ? dt.rating + " rated" : "", f.needsSignIn && !f.unavailable ? "needs a sign-in" : ""].filter(Boolean);
+    const tag = needed[n?.needed];
+    return `<div class="file"><div class="ext">${esc(f.format || f.kind || "")}</div><div class="info"><div class="name">${esc(f.name || f.note || "File")}${tag ? ` <span class="chip ${tag[1]}">${tag[0]}</span>` : ""}</div>
+      ${n?.purpose ? `<div>${esc(n.purpose)}${n.notes ? ` <span class="muted">${esc(n.notes)}</span>` : ""}</div>` : f.name && f.note && !f.unavailable ? `<div class="muted">${esc(f.note)}</div>` : ""}
+      ${f.unavailable ? `<div class="muted">Not downloadable: ${esc(f.unavailable)}</div>` : ""}
       ${bits.length ? `<div class="meta">${bits.map(esc).join(" · ")}</div>` : ""}</div>
-      <div class="row-btns">${workspaces.list?.length ? `<button class="btn sm" data-ws-file="${esc(f.id)}" title="Save this file into the chosen workspace">Add</button>` : ""}
-      <a class="btn sm" href="api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div></div>`;
+      ${f.unavailable ? "" : `<div class="row-btns">${workspaces.list?.length ? `<button class="btn sm" data-ws-file="${esc(f.id)}" title="Save this file into the chosen workspace">Add</button>` : ""}
+      <a class="btn sm" href="api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div>`}</div>`;
   };
+  const rank = (r) => order.indexOf(r.n?.needed || "") >>> 0;
   el.innerHTML = (state.summary?.file_guide ? `<p style="margin-bottom:12px">${esc(state.summary.file_guide)}</p>` : "") +
-    groups.map(([k, title]) => { const g = rows.filter((r) => (r.n?.needed || "") === k); return g.length ? `${title ? `<h3>${title}</h3>` : ""}<div class="files">${g.map(fileRow).join("")}</div>` : ""; }).join("");
+    sections.map(([title, inSection]) => {
+      const g = rows.filter((r) => inSection(r.f)).sort((a, b) => rank(a) - rank(b));
+      return g.length ? `<h3>${title}</h3><div class="files">${g.map(fileRow).join("")}</div>` : "";
+    }).join("");
   $$("[data-ws-file]", el).forEach((b) => b.onclick = () => addToWs(state, [b.dataset.wsFile]));
 }
 

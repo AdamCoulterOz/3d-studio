@@ -24,8 +24,9 @@ export const MAX_FILES = 25;
 
 /** The files to add when none are named: models and print profiles, else the whole-model pack. */
 export function defaultFiles(files: ModelFile[]): ModelFile[] {
-  const main = files.filter((f) => f.kind === "model" || f.kind === "profile");
-  return main.length ? main : files.filter((f) => f.kind === "pack");
+  const ok = files.filter((f) => !f.unavailable);
+  const main = ok.filter((f) => f.kind === "model" || f.kind === "profile");
+  return main.length ? main : ok.filter((f) => f.kind === "pack");
 }
 
 export async function addToWorkspace(svc: ModelSearch, store: WorkspaceStore, req: AddRequest, maxBytes: number): Promise<AddResult> {
