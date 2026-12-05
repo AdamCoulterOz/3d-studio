@@ -451,6 +451,21 @@ export class QueueDispatcher {
         }
         return check("done");
       }
+      if (step.kind === "maintenance") {
+        // A due maintenance task asked for as a setup step is marked done when it is ticked, just as the
+        // same task ticked on its own is. Steps saved before steps named their task are matched by title.
+        const due = (state.maintenance[printer.serial] ?? []).filter(isDue)
+          .find(entry => step.task_id ? entry.id === step.task_id : step.text.startsWith(`Maintenance due: ${entry.title} (`));
+        if (due) {
+          const before = this.revision(printer, state);
+          const after = await this.store.update(draft => { markMaintenanceDone(draft, printer.serial, [due.id]); return this.revision(printer, draft); });
+          await this.publish(printer);
+          // Marking it done changes the queue's revision. Ticks made on the view just before it still stand.
+          if (task.revision === before) task = { ...task, revision: after };
+          return check("done", `Marked done: ${due.title}.`);
+        }
+        return check("person");
+      }
       // A step the printer can only answer by trying (a printer check) is left ticked: once every step is ticked,
       // the confirmation below runs all of the Ready button's checks again and says what still stands in the way.
       return check("person", PERSON_ONLY.has(step.kind) ? null : "Checked again when every step is ticked.");

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -594,8 +595,9 @@ test("a job sliced for a nozzle the printer does not have fitted is refused when
   const dir = tempDir(t);
   const file = path.join(dir, "part.gcode.3mf"); fs.writeFileSync(file, "sliced");
   let fitted = async () => [{ index: 0, diameter: 0.4, type: "stainlesssteel", flow: "standard" }];
+  let inspectedHash = createHash("sha256").update("sliced").digest("hex");
   const tools = new QueueTools(dispatcher, {
-    inspect: async () => ({ sha256: "a".repeat(64), nozzle_diameters: [0.4], materials: ["PLA"], bed_type: "Textured PEI Plate", minutes: 10, grams: 5, filament_nozzles: null, nozzle_types: ["hardened_steel"], nozzle_flows: ["Standard"], used_nozzles: [0] }),
+    inspect: async () => ({ sha256: inspectedHash, nozzle_diameters: [0.4], materials: ["PLA"], bed_type: "Textured PEI Plate", minutes: 10, grams: 5, filament_nozzles: null, nozzle_types: ["hardened_steel"], nozzle_flows: ["Standard"], used_nozzles: [0] }),
     filaments: async () => [{ position: 0, tray_info_idx: "GFA00", type: "PLA", color: "FFFFFF" }], filamentLabel: () => "PLA", fitted: printer => fitted(printer),
   }, () => [{ name: "A1", serial: "039TEST", model: "a1" }]);
   await assert.rejects(tools.handle("queue_add", { jobs: [{ file_path: file }] }), /was refused for A1: It was sliced for a hardened steel 0\.4 mm nozzle/);
@@ -604,6 +606,13 @@ test("a job sliced for a nozzle the printer does not have fitted is refused when
   assert.equal(store.read().printers["039TEST"]?.jobs.length ?? 0, 0, "nothing unchecked is queued");
   fitted = async () => [{ index: 0, diameter: 0.4, type: "hardenedsteel", flow: "standard" }];
   assert.equal((await tools.handle("queue_add", { jobs: [{ file_path: file }] })).added.length, 1);
+  // The queue's copy must be the file that was inspected: a file changed in between is refused, and so is
+  // an inspection that names no hash.
+  inspectedHash = "a".repeat(64);
+  await assert.rejects(tools.handle("queue_add", { jobs: [{ file_path: file }] }), /changed after it was inspected/);
+  inspectedHash = "";
+  await assert.rejects(tools.handle("queue_add", { jobs: [{ file_path: file }] }), /inspected without a SHA-256/);
+  assert.equal(store.read().printers["039TEST"].jobs.length, 1);
 });
 
 test("a ticked task is checked against the printer, and ticking every step confirms like Ready", async t => {
@@ -632,6 +641,21 @@ test("a ticked task is checked against the printer, and ticking every step confi
   const due = store.read().maintenance[printer.serial][0];
   assert.equal((await dispatcher.verifyTask("A1", { kind: "maintenance", text: due.title })).outcome, "done");
   assert.equal(store.read().maintenance[printer.serial][0].prints_since, 0);
+});
+
+test("a maintenance step ticked during setup marks the task done, and the last tick still confirms", async t => {
+  const { dispatcher, world, head, store, printer } = await harness(t, [job("a")], { trays: [tray(1, "GFG02", "PETG", "FFFFFF")] });
+  await store.update(state => { for (const task of maintenanceFor(state, printer.serial)) task.prints_since = 10_000; });
+  await dispatcher.tick();
+  const steps = head().steps;
+  const chore = steps.find(step => step.kind === "maintenance");
+  assert.ok(chore?.task_id, "a due task is asked for as a setup step that names it");
+  assert.equal((await dispatcher.verifyTask("A1", { kind: "setup", text: steps.find(step => step.kind === "clear_bed").text })).outcome, "person");
+  const revision = world.published.at(-1).revision;
+  const last = await dispatcher.verifyTask("A1", { kind: "setup", text: chore.text, revision, allTicked: true });
+  assert.equal(last.outcome, "done");
+  assert.equal(store.read().maintenance[printer.serial].find(task => task.id === chore.task_id).prints_since, 0);
+  assert.deepEqual(world.prints, [{ id: "a", slots: [1] }], "the maintenance tick does not make the person's own view stale");
 });
 
 test("a printer check step stays ticked, and ticking every step tries the print again", async t => {

@@ -108,7 +108,7 @@ export const isDue = (task: MaintenanceTask) =>
   (task.every_hours !== null && task.hours_since >= task.every_hours) || (task.every_prints !== null && task.prints_since >= task.every_prints);
 
 export function maintenanceSteps(tasks: MaintenanceTask[]): SetupStep[] {
-  return tasks.filter(isDue).map(task => ({ kind: "maintenance" as const,
+  return tasks.filter(isDue).map(task => ({ kind: "maintenance" as const, task_id: task.id,
     text: `Maintenance due: ${task.title} (${task.every_hours !== null ? `${Math.round(task.hours_since)} h of printing` : `${task.prints_since} prints`} since it was last done).` }));
 }
 

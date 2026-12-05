@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -43,6 +43,8 @@ export interface SetupStep {
   kind: "clear_bed" | "load_filament" | "fit_hotend" | "fit_plate" | "apply_glue" | "maintenance" | "printer_check" | "reslice";
   text: string;
   position?: number;
+  /** For a maintenance step: the maintenance task it asks for, so ticking it marks that task done. */
+  task_id?: string;
 }
 
 export interface QueueJob {
@@ -168,14 +170,23 @@ export class QueueStore {
     return run;
   }
 
-  /** Copies a file into the queue's own storage and returns where it is kept. */
-  keepFile(jobId: string, source: string, filename: string, sha256: string): QueueFile {
+  /**
+   * Copies a file into the queue's own storage and returns where it is kept. With `sha256` (the hash of
+   * the file that was inspected), the copy must hash the same, so a file changed between inspection and
+   * copy is refused instead of queued. Without it (a source project, never printed) the copy's own hash is kept.
+   */
+  keepFile(jobId: string, source: string, filename: string, sha256: string | null): QueueFile {
     const dir = path.join(this.filesDir, jobId);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const safe = path.basename(filename).replace(/[^A-Za-z0-9._ -]/g, "_") || "file";
     const target = path.join(dir, safe);
     fs.copyFileSync(source, target);
-    return { path: target, sha256, size_bytes: fs.statSync(target).size, filename: safe };
+    const actual = createHash("sha256").update(fs.readFileSync(target)).digest("hex");
+    if (sha256 !== null && actual !== sha256.toLowerCase()) {
+      fs.rmSync(target, { force: true });
+      throw new QueueError(`${safe} changed after it was inspected, so it was not queued. Add it again.`);
+    }
+    return { path: target, sha256: actual, size_bytes: fs.statSync(target).size, filename: safe };
   }
 
   dropFiles(jobId: string): void {

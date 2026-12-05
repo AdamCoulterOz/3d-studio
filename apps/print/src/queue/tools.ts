@@ -342,6 +342,7 @@ export class QueueTools {
       catch { throw new QueueError(`${printer.name} could not be read, so the job could not be checked against its fitted nozzles. Add it again when the printer is on and connected.`); }
       assertNozzlesFit(printer.name, inspection, fitted);
     }
+    if (!/^[0-9a-f]{64}$/i.test(inspection.sha256)) throw new QueueError(`${source.filename} plate ${plateIndex} was inspected without a SHA-256, so its copy could not be checked.`);
     return {
       sha256: inspection.sha256,
       setup: { model: printer.model, nozzle_diameters: inspection.nozzle_diameters, bed_type: inspection.bed_type, materials: inspection.materials,
@@ -391,7 +392,7 @@ export class QueueTools {
           id, name: text(entry.name)?.slice(0, 120) ?? source.filename.replace(/(\.gcode)?\.3mf$/i, ""), project: text(entry.project)?.slice(0, 120) ?? null,
           plate_index: plateIndex, quantity, completed: 0,
           file: store.keepFile(id, source.file_path, source.filename, checked.sha256),
-          project_file: project ? store.keepFile(id, project.file_path, `project-${project.filename}`, "") : null,
+          project_file: project ? store.keepFile(id, project.file_path, `project-${project.filename}`, null) : null,
           setup: checked.setup, state: "queued", detail: null, steps: [], setup_token: null, saw_running: false,
           added_at: new Date().toISOString(), notified_at: null, started_at: null,
         };
