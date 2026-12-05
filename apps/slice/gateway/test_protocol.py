@@ -14,10 +14,10 @@ class Backend:
     def checkpoint(self,g): return False
     def commit_checkpoint(self,g): return False
     def stop(self,g): return True
-    def publication_idle(self,g): return True
+    def publication_idle(self,g,timeout=30): return True
 
 class ExportWorkspace:
-    def export_print_plates(self,workspace_id,plates,export):
+    def export_print_plates(self,workspace_id,plates,export,remaining=None):
         export(9,plates[0],'/artifacts/'+workspace_id+'/generated.gcode.3mf')
         return {'workspace_id':workspace_id,'exports':[{'source_plate_index':plates[0],'artifact_plate_index':plates[0],'receipt':{'export_id':'x'}}],'failures':[]}
 class Tests(unittest.TestCase):

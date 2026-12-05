@@ -144,7 +144,7 @@ class Router:
             idle=self._native_result(generation,request,headers,'wait',{'for':'idle','timeout_s':min(timeout_s,remaining)},deadline)
             if idle.get('satisfied') is not True:
                 raise _ExportUnsettled('Orca did not settle before the export timeout')
-        return self.workspace.export_print_plates(workspace_id,plates,export)
+        return self.workspace.export_print_plates(workspace_id,plates,export,remaining=lambda: deadline-self.clock())
     def handle(self, data, headers):
         try: req=json.loads(data)
         except (ValueError,UnicodeDecodeError): return 400,b''

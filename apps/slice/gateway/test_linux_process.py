@@ -125,6 +125,9 @@ with open(os.environ['ORCA_MCP_SESSION'],'w') as f: json.dump({'pid':app.pid},f)
                 if detached:
                     try: os.killpg(detached,signal.SIGKILL)
                     except ProcessLookupError: pass
+                    # Later tests compare whole-machine process snapshots, so wait until it is gone.
+                    deadline=time.monotonic()+5
+                    while any(entry[1]==detached for entry in backend.process_snapshot().values()) and time.monotonic()<deadline: time.sleep(.05)
 
 class SessionWrapperTests(unittest.TestCase):
     def test_wrapper_is_a_direct_exec_in_the_runtime_build_context(self):

@@ -84,7 +84,7 @@ class Workspace:
         if not isinstance(ids,list) or not ids or any(not isinstance(value,int) or isinstance(value,bool) or value<0 for value in ids):
             raise WorkspaceError('Orca export does not declare usable filament IDs for its plate')
         return ids
-    def export_print_plates(self, workspace_id, plates, export):
+    def export_print_plates(self, workspace_id, plates, export, remaining=None):
         """Export selected source plates separately, validate, then publish each.
 
         ``export`` owns the native export-and-wait interaction.  It receives the
@@ -106,7 +106,10 @@ class Workspace:
                 def settled(what):
                     # A probe that fails leaves Orca's state unknown, the same as one
                     # that sees work still running: stop, keeping earlier receipts.
-                    try: idle=self.backend.publication_idle(gen)
+                    # `remaining` gives the seconds left of the caller's whole request, which the probes must fit in.
+                    left=remaining() if remaining else None
+                    if left is not None and left<1: raise _ExportUnsettled('composite export request deadline reached')
+                    try: idle=self.backend.publication_idle(gen,**({'timeout':left} if left is not None else {}))
                     except (OSError, RuntimeError, ValueError) as exc: raise _ExportUnsettled(f'could not check that Orca settled: {exc}') from exc
                     if not idle: raise _ExportUnsettled(what)
                 try:

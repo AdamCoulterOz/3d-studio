@@ -87,10 +87,16 @@ class OrcaBackend:
         self.create(workspace_id)
         return True
 
-    def publication_idle(self, generation):
+    def publication_idle(self, generation, timeout=30):
+        """Whether Orca has no jobs or dialogs. Both queries together take at most `timeout` seconds."""
         if not self.current or self.current['generation']!=generation: return False
-        idle=self.call('wait',{'for':'idle','timeout_s':0})
-        state=self.call('get_app_state',{})
+        end=time.monotonic()+timeout
+        def left():
+            remaining=end-time.monotonic()
+            if remaining<=0: raise RuntimeError('Orca did not answer within the time left')
+            return min(30,remaining)
+        idle=self.call('wait',{'for':'idle','timeout_s':0},timeout=left())
+        state=self.call('get_app_state',{},timeout=left())
         return (isinstance(idle,dict) and idle.get('satisfied') is True and isinstance(state,dict)
                 and isinstance(state.get('jobs'),list) and isinstance(state.get('dialogs'),list)
                 and not state['dialogs'] and all(isinstance(j,dict) and j.get('state') in ('done','failed') for j in state['jobs']))
@@ -182,16 +188,16 @@ class OrcaBackend:
         project=state.get('project') if isinstance(state,dict) else None
         if not isinstance(project,dict) or project.get('path')!=str(saved) or project.get('dirty') is not False:
             raise RuntimeError('restored project identity not confirmed')
-    def call(self, name, arguments):
+    def call(self, name, arguments, timeout=30):
         c=self.current
         if not c: raise RuntimeError('no Orca child')
         name,arguments=native_tool_call(c.get('native_tools',set()),name,arguments)
-        return self._call_raw(name,arguments)
-    def _call_raw(self, name, arguments):
+        return self._call_raw(name,arguments,timeout)
+    def _call_raw(self, name, arguments, timeout=30):
         c=self.current
         if not c: raise RuntimeError('no Orca child')
         body=json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':arguments}}).encode()
-        conn=http.client.HTTPConnection('127.0.0.1',13619,timeout=30)
+        conn=http.client.HTTPConnection('127.0.0.1',13619,timeout=timeout)
         try:
             conn.request('POST','/mcp',body,{'Host':'127.0.0.1:13619','Authorization':'Bearer '+c['token'],'Content-Type':'application/json'})
             response=conn.getresponse(); data=json.loads(response.read(8*1024*1024))
