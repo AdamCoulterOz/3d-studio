@@ -298,9 +298,22 @@ export class WorkspaceStore {
     return fail("NAME_TAKEN", "Too many files with that name.");
   }
 
+  /** A file already in the folder with exactly these bytes (checked by hashing it), if any. */
+  async findSame(id: string, folder: Folder, size: number, sha256: string): Promise<string | undefined> {
+    const same = (await this.files(id, folder)).filter((f) => f.size === size);
+    // Files the log already says match go first; the hash is checked again either way.
+    same.sort((a, b) => Number(b.sha256 === sha256) - Number(a.sha256 === sha256));
+    for (const f of same) {
+      if ((await this.sha256(id, f.path).catch(() => "")) === sha256) return f.path;
+    }
+    return undefined;
+  }
+
   /**
    * Writes a new file from a stream of bytes: a hidden temporary file in the
    * same folder, then a rename, then a log line. Never replaces a file.
+   * When the folder already holds a file with the same bytes, nothing is written:
+   * the existing file's path comes back with existing: true.
    */
   async addFile(
     id: string,
@@ -308,7 +321,7 @@ export class WorkspaceStore {
     fileName: string,
     bytes: AsyncIterable<Uint8Array>,
     opts: { maxBytes: number; source?: Record<string, unknown>; expectSha256?: string },
-  ): Promise<{ path: string; size: number; sha256: string }> {
+  ): Promise<{ path: string; size: number; sha256: string; existing?: true }> {
     const dir = await this.resolve(id, `${folder}/${safeFileName(fileName)}`).then(path.dirname);
     await fs.mkdir(dir, { recursive: true, mode: 0o2770 });
     const tmp = path.join(dir, `.incoming-${randomBytes(8).toString("hex")}`);
@@ -333,6 +346,17 @@ export class WorkspaceStore {
     if (opts.expectSha256 && opts.expectSha256 !== sha256) {
       await fs.rm(tmp, { force: true });
       fail("HASH_MISMATCH", "The file's SHA-256 does not match what was expected.");
+    }
+    let same: string | undefined;
+    try {
+      same = await this.findSame(id, folder, size, sha256);
+    } catch (e) {
+      await fs.rm(tmp, { force: true });
+      throw e;
+    }
+    if (same) {
+      await fs.rm(tmp, { force: true });
+      return { path: same, size, sha256, existing: true };
     }
     // Choose the name only now, and take the next one if another upload took it
     // meanwhile: link() never overwrites.

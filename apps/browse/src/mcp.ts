@@ -230,7 +230,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         description:
           "Download a model's files straight into a 3D Studio workspace's sources/ folder (workspace ID from the Workspace app), with where each came from " +
           "recorded in the workspace log. Without file_ids it adds every model and print-profile file (or the whole-model pack when there is nothing else); " +
-          `name file_ids from list_model_files to pick, at most ${MAX_FILES}. Returns each saved path with its size and SHA-256, and any file it skipped and why. ` +
+          `name file_ids from list_model_files to pick, at most ${MAX_FILES}. Returns each saved path with its size and SHA-256, under already the files whose exact bytes were in the workspace before (not copied again; path is the existing file), and any file it skipped and why. ` +
           "Model, Slice and Print then read the files from the workspace by path.",
         inputSchema: {
           ...modelRef,

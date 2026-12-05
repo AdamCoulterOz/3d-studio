@@ -78,7 +78,9 @@ workspace folder down, is a symbolic link.
 An app writes only in its own folder (table above). It writes a new file under
 a temporary name starting with `.` in the same folder, then renames it into
 place, so a reader never sees half a file. It never replaces a file another
-app wrote.
+app wrote. When the folder already holds a file with exactly the same bytes
+(same SHA-256, checked by hashing the file), the new copy is dropped and the
+existing file's path is given back instead, with no new log line.
 
 ## The log
 

@@ -86,3 +86,25 @@ test("concurrent adds of one name keep both files; a linked log is refused", asy
   await fs.symlink(outside, path.join(root, w.id, "log.jsonl"));
   await assert.rejects(store.log(w.id), WorkspaceError);
 });
+
+test("adding a file whose bytes are already in the folder points to that file instead", async () => {
+  const root = await tmp();
+  const store = new WorkspaceStore(root, "test");
+  const w = await store.create("Dedupe");
+  const a = await store.addFile(w.id, "sources", "tray.3mf", bytes("tray"), { maxBytes: 100 });
+  const again = await store.addFile(w.id, "sources", "tray.3mf", bytes("tray"), { maxBytes: 100 });
+  assert.deepEqual(again, { ...a, existing: true });
+  // A different name with the same bytes is still the same file.
+  assert.equal((await store.addFile(w.id, "sources", "Tray copy.3mf", bytes("tray"), { maxBytes: 100 })).path, "sources/tray.3mf");
+  // Same size, other bytes: a new file. A file changed on disk since the log is hashed again, not trusted.
+  assert.equal((await store.addFile(w.id, "sources", "tray.3mf", bytes("TRAY"), { maxBytes: 100 })).path, "sources/tray-2.3mf");
+  await fs.writeFile(path.join(root, w.id, "sources", "tray.3mf"), "edit");
+  const fresh = await store.addFile(w.id, "sources", "tray.3mf", bytes("tray"), { maxBytes: 100 });
+  assert.equal(fresh.existing, undefined);
+  assert.equal(fresh.path, "sources/tray-3.3mf");
+  // Only the folder it goes into counts.
+  await store.addFile(w.id, "design", "x.stl", bytes("same"), { maxBytes: 100 });
+  assert.equal((await store.addFile(w.id, "sources", "x.stl", bytes("same"), { maxBytes: 100 })).existing, undefined);
+  assert.equal((await store.log(w.id)).filter((e) => e.action === "add").length, 5, "a skipped copy adds no log line");
+  assert.deepEqual((await fs.readdir(path.join(root, w.id, "sources"))).filter((n) => n.startsWith(".")), []);
+});
