@@ -47,7 +47,7 @@ export async function addToWorkspace(svc: ModelSearch, store: WorkspaceStore, re
   const result: AddResult = { workspace: ws.id, model, added: [], skipped: [] };
   for (const f of chosen) {
     try {
-      const opened = await svc.openFile(req.site, req.id, f.id);
+      const opened = await svc.openFile(req.site, req.id, f.id, maxBytes);
       if (opened.size && opened.size > maxBytes) {
         await opened.cancel();
         result.skipped.push({ file_id: f.id, name: f.name, reason: `larger than ${maxBytes} bytes` });

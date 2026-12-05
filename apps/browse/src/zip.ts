@@ -38,18 +38,27 @@ export function zipEntries(zip: Buffer): ZipEntry[] {
   return out;
 }
 
-/** The file called `name` (matched on its full path, else on the last part of it). */
-export function zipExtract(zip: Buffer, name: string): Buffer {
+/** The file called `name` (matched on its full path, else on the last part of it), refused when it unpacks past maxBytes. */
+export function zipExtract(zip: Buffer, name: string, maxBytes = Infinity): Buffer {
   const files = zipEntries(zip).filter((e) => !e.name.endsWith("/"));
   const base = (s: string) => s.split("/").pop()!;
   const hit = files.find((e) => e.name === name) ?? files.filter((e) => base(e.name) === base(name)).at(0);
   if (!hit) throw new Error(`${name} is not in the downloaded zip.`);
+  const tooBig = () => new Error(`${name} unpacks to more than the ${maxBytes}-byte limit.`);
+  if (hit.size > maxBytes) throw tooBig();
   if (zip.readUInt32LE(hit.offset) !== 0x04034b50) throw new Error("The zip is damaged.");
   const start = hit.offset + 30 + zip.readUInt16LE(hit.offset + 26) + zip.readUInt16LE(hit.offset + 28);
   const data = zip.subarray(start, start + hit.compressedSize);
   if (hit.method === 0) return Buffer.from(data);
   if (hit.method === 8) {
-    const out = inflateRawSync(data);
+    let out: Buffer;
+    try {
+      // Stop at the declared size (or the limit), so a lying header can't make it unpack gigabytes.
+      out = inflateRawSync(data, { maxOutputLength: Math.max(1, Math.min(hit.size, maxBytes)) });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw hit.size <= maxBytes ? new Error(`${name} came out the wrong size.`) : tooBig();
+      throw e;
+    }
     if (out.length !== hit.size) throw new Error(`${name} came out the wrong size.`);
     return out;
   }

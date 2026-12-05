@@ -34,3 +34,15 @@ test("takes one file out of a zip, by full path or by its file name", () => {
   assert.throws(() => zipExtract(zip, "missing.stl"), /not in the downloaded zip/);
   assert.throws(() => zipEntries(Buffer.from("not a zip at all, honestly")), /Not a zip/);
 });
+
+test("refuses a file that unpacks past the limit, even when the zip under-states its size", () => {
+  const big = "x".repeat(100000);
+  const zip = makeZip([["big.stl", big, true]]);
+  assert.equal(zipExtract(zip, "big.stl", 100000).length, 100000);
+  assert.throws(() => zipExtract(zip, "big.stl", 1000), /more than the 1000-byte limit/);
+  // Say the entry is 10 bytes: unpacking stops there instead of filling memory.
+  const lying = Buffer.from(zip);
+  const dir = lying.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  lying.writeUInt32LE(10, dir + 24);
+  assert.throws(() => zipExtract(lying, "big.stl", 1000), /wrong size/);
+});
