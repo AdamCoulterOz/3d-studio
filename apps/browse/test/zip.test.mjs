@@ -50,8 +50,9 @@ test("refuses a file that unpacks past the limit, even when the zip under-states
 test("finds a file the site renamed when zipping it", () => {
   const zip = makeZip([["Grifintiy_Finnish_kit_Tray.3mf", "tray", false], ["notes.txt", "n", false]]);
   assert.equal(zipExtract(zip, "Grifintiy Finnish kit Tray.3mf").toString(), "tray");
-  const other = makeZip([["export/model-v2.3mf", "only 3mf", false], ["readme.txt", "r", false]]);
-  assert.equal(zipExtract(other, "Grifintiy Finnish kit Tray.3mf").toString(), "only 3mf");
+  // A different file of the same type never stands in for a missing one (it may be protected).
+  const other = makeZip([["bracket.stl", "bracket", false]]);
+  assert.throws(() => zipExtract(other, "base.stl"), /not in the downloaded zip \(it holds bracket\.stl\)/);
   const two = makeZip([["a.3mf", "a", false], ["b.3mf", "b", false]]);
   assert.throws(() => zipExtract(two, "c.3mf"), /it holds a\.3mf, b\.3mf/);
   assert.throws(() => zipExtract(makeZip([]), "c.3mf"), /zip is empty/);

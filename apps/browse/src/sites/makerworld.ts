@@ -236,14 +236,24 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
       // MakerWorld gives the raw model files only as one zip of them all, and only to a
       // signed-in request that comes from the model's own page (Referer), as its download button does.
       if (!/^\d+$/.test(modelId)) throw new SiteError("makerworld", "That is not a MakerWorld model id.", "bad_request");
+      const wanted = fileId === "raw:all" ? undefined : decodeURIComponent(fileId.slice(4));
+      const design = await this.get(`/v1/design-service/design/${modelId}`);
+      const raw: any[] = design.designExtension?.model_files ?? [];
+      const listed = wanted === undefined ? undefined : raw.find((m) => m.modelName === wanted);
+      if (wanted !== undefined && !listed) throw new SiteError("makerworld", `No raw file ${wanted} on this model; call list_model_files again.`, "bad_request");
+      if (listed?.protected || (wanted === undefined && !raw.some((m) => !m.protected))) {
+        throw new SiteError(
+          "makerworld",
+          "The designer doesn't let MakerWorld hand out this model's raw files. Use a print profile (3MF), which contains the model.",
+          "blocked",
+        );
+      }
       const page = `${SITE}/en/models/${modelId}`;
       const r = await this.get(`/v1/design-service/design/${modelId}/model?modelType=all&type=download`, true, page);
       if (!r.url) throw new SiteError("makerworld", "MakerWorld returned no download URL for the model files.", "upstream");
       const zip = { url: String(r.url), name: String(r.name || `${modelId}-models.zip`), expiresIn: 300, headers: { referer: page } };
       if (fileId === "raw:all") return /\.zip$/i.test(zip.name) ? zip : { ...zip, name: `${zip.name}.zip` };
-      const entry = decodeURIComponent(fileId.slice(4));
-      if (!entry) throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
-      return { ...zip, name: entry.split("/").pop()!, zipEntry: entry };
+      return { ...zip, name: wanted!.split("/").pop()!, zipEntry: wanted! };
     }
     throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
   }
