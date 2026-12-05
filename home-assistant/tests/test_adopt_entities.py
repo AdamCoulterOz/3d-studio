@@ -15,7 +15,9 @@ from custom_components.studio import async_adopt_entities
 def test_old_entities_move_with_their_ids_and_others_stay(tmp_path):
     async def run():
         hass = HomeAssistant(str(tmp_path))
-        # Newer Home Assistant versions need the device registry before the entity registry.
+        # The entity registry needs the device registry; newer versions set it up before loading.
+        if hasattr(dr, "async_setup"):
+            dr.async_setup(hass)
         await dr.async_load(hass)
         await er.async_load(hass)
         registry = er.async_get(hass)
