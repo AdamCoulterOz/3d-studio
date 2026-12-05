@@ -201,7 +201,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         kind: "model",
         format: m.modelType || /\.([a-z0-9]+)$/i.exec(m.modelName ?? "")?.[1],
         size: m.modelSize || undefined,
-        note: "Raw model file (comes out of MakerWorld's zip of all the model files).",
+        note: m.protected ? "Raw model file the designer keeps inside the print profiles; it can't be downloaded on its own." : "Raw model file (comes out of MakerWorld's zip of all the model files).",
         needsSignIn: true,
         ...(m.protected ? { unavailable: "The designer only shares this file inside the print profiles." } : {}),
       });
