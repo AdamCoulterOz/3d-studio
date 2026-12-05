@@ -44,6 +44,11 @@ def _sha256_fd(fd):
         h.update(chunk)
     return h.hexdigest()
 
+def _sha256_path(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try: return _sha256_fd(fd)
+    finally: os.close(fd)
+
 class StudioStore:
     def __init__(self, root, app='slice', max_bytes=256 * 1024 * 1024):
         self.root = Path(root); self.app = app; self.max_bytes = max_bytes
@@ -85,7 +90,8 @@ class StudioStore:
     def copy_out(self, workspace, rel, dest):
         """Copies one workspace file into ``dest`` (a private folder) for Orca to open, so Orca never
         writes into the workspace. Returns {workspace, path, file, size_bytes, sha256}; the copy sits
-        in dest/<first 16 hex of its SHA-256>/<file name> and is reused when it is already there."""
+        in dest/<first 16 hex of its SHA-256>/<file name> and is reused only while it still holds those
+        bytes; a copy Orca saved over is kept and the new one goes in a fresh folder."""
         target = self.resolve(workspace, rel)
         try: src = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
         except FileNotFoundError: raise StudioError(f'There is no file {rel} in workspace {workspace}.') from None
@@ -110,8 +116,13 @@ class StudioStore:
             digest = h.hexdigest()
             folder = dest / digest[:16]; folder.mkdir(exist_ok=True, mode=0o700)
             final = folder / safe_name(rel.rsplit('/', 1)[-1])
-            if final.exists(): os.unlink(tmp)
-            else: os.rename(tmp, final)
+            if final.exists() and not final.is_symlink() and final.is_file() and _sha256_path(final) == digest: os.unlink(tmp)
+            else:
+                # Orca may have saved over an earlier copy: keep that and give this take a fresh folder.
+                if final.exists() or final.is_symlink():
+                    folder = dest / (digest[:16] + '-' + secrets.token_hex(4)); folder.mkdir(mode=0o700)
+                    final = folder / final.name
+                os.rename(tmp, final)
             return {'workspace': workspace, 'path': rel, 'file': str(final), 'size_bytes': size, 'sha256': digest}
         except BaseException:
             try: os.unlink(tmp)

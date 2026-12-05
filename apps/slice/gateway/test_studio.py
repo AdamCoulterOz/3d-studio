@@ -71,6 +71,10 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(copy['sha256'],hashlib.sha256(b'STEP').hexdigest())
         self.assertTrue(copy['file'].startswith(str(self.base/'copies')))
         self.assertEqual(self.store.copy_out('bracket-7k2p','design/bracket/bracket.step',self.base/'copies')['file'],copy['file'])
+        Path(copy['file']).write_bytes(b'EDITED IN ORCA')
+        fresh=self.store.copy_out('bracket-7k2p','design/bracket/bracket.step',self.base/'copies')
+        self.assertNotEqual(fresh['file'],copy['file']); self.assertEqual(Path(fresh['file']).read_bytes(),b'STEP')
+        self.assertEqual(Path(copy['file']).read_bytes(),b'EDITED IN ORCA')
         with self.assertRaises(StudioError): self.store.copy_out('bracket-7k2p','sources/missing.stl',self.base/'copies')
 
 class SlicerTests(unittest.TestCase):

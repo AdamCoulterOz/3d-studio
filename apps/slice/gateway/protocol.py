@@ -2,6 +2,7 @@
 import copy
 import json
 import math
+import os
 import time
 from workspace import NOZZLES, ORCA_MODELS, WorkspaceError, _ExportUnsettled
 
@@ -86,10 +87,21 @@ class Router:
     def __init__(self, workspace, cache, forward, clock=time.monotonic, studio_root=None):
         self.workspace,self.cache,self.forward,self.clock=workspace,cache,forward,clock
         # Orca never reads or writes the shared workspaces directly, only copies.
-        self.studio_root=str(studio_root).rstrip('/')+'/' if studio_root else None
+        self.studio_root=os.path.realpath(studio_root) if studio_root else None
         catalog=cache.get(('tools/list',False),{})
         tools=catalog.get('tools') if isinstance(catalog,dict) else None
         self.native_tools={tool.get('name') for tool in tools if isinstance(tool,dict) and isinstance(tool.get('name'),str)} if isinstance(tools,list) else set()
+    def _names_shared_path(self, value):
+        """Whether any string in a native call's arguments names a path inside the shared workspaces,
+        however it is spelled (doubled slashes, dot segments, links, a file: URL)."""
+        if not self.studio_root: return False
+        if isinstance(value,dict): return any(self._names_shared_path(item) for item in value.values())
+        if isinstance(value,list): return any(self._names_shared_path(item) for item in value)
+        if not isinstance(value,str) or '/' not in value: return False
+        text=value[len('file://'):] if value.startswith('file://') else value
+        if not text.startswith('/'): return False
+        resolved=os.path.realpath(text)
+        return resolved==self.studio_root or resolved.startswith(self.studio_root+os.sep)
     @staticmethod
     def result(req,result,modern):
         if modern: result=dict(result,resultType='complete')
@@ -191,7 +203,7 @@ class Router:
             else:
                 hidden=name if name in HIDDEN_NATIVE else args.get('tool') if name in ('tool_call','tool_describe') and args.get('tool') in HIDDEN_NATIVE else None
                 if hidden: raise WorkspaceError(f'{hidden} prints or talks to a printer, which the slicer does not do. Hand the plates to the Print app with slice_export_plates.')
-                if self.studio_root and self.studio_root in json.dumps(args): raise WorkspaceError('Orca works on copies: use slice_take_file for a workspace file, and slice_export_plates to save plates in the workspace.')
+                if self._names_shared_path(args): raise WorkspaceError('Orca works on copies: use slice_take_file for a workspace file, and slice_export_plates to save plates in the workspace.')
                 generation=self.workspace.authorize(self.workspace.slot(studio))
                 try:
                     args=dict(args); args.pop('workspace',None)

@@ -71,8 +71,11 @@ class Tests(unittest.TestCase):
         for name,args in (('print_start',{}),('tool_call',{'tool':'printer_send'})):
             result,message=self.text(name,dict(args,workspace=WS))
             self.assertTrue(result['isError']); self.assertIn('Print app',message)
-        result,message=self.text('slice',{'workspace':WS,'path':str(self.studio_root/WS/'slice'/'x.3mf')})
-        self.assertTrue(result['isError']); self.assertIn('slice_take_file',message)
+        root=str(self.studio_root)
+        for path in (root+'/'+WS+'/slice/x.3mf', root.replace('/workspaces','//workspaces')+'/'+WS+'/sources/a.3mf',
+                     root+'/../workspaces/'+WS+'/design/b.step', 'file://'+root+'/'+WS, root):
+            result,message=self.text('slice',{'workspace':WS,'paths':[path],'overwrite':True})
+            self.assertTrue(result['isError'],path); self.assertIn('slice_take_file',message)
         self.assertEqual(self.sent,[])
     def test_take_file_returns_a_private_copy(self):
         (self.folder/'design'/'bracket').mkdir(); (self.folder/'design'/'bracket'/'bracket.step').write_bytes(b'STEP')
