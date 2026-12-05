@@ -140,4 +140,7 @@ test("a job is tied to a 3D Studio workspace only by a well-formed studio_worksp
   assert.equal(studioWorkspace("headphone-stand-7k2p"), "headphone-stand-7k2p");
   assert.equal(studioWorkspace("../etc"), null);
   assert.equal(studioWorkspace(undefined), null);
+  const { studioPath } = await import("../dist/queue/tools.js");
+  assert.equal(studioPath("slice/Plate 1.gcode.3mf"), "slice/Plate 1.gcode.3mf");
+  for (const bad of ["/etc/passwd", "slice/../x", "slice//x", "a\\b", "", 7]) assert.equal(studioPath(bad), null);
 });

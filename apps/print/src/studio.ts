@@ -99,7 +99,7 @@ export class Studio implements ServerExtension {
       },
       snapshot: printer => this.queue?.snapshot(printer),
       jobs: printer => (this.queue?.store.read().printers[printer.serial]?.jobs ?? []).map(job => ({
-        id: job.id, name: job.name, workspace: job.workspace ?? null, path: null, quantity: job.quantity, completed: job.completed,
+        id: job.id, name: job.name, workspace: job.workspace ?? null, path: job.workspace_path ?? null, quantity: job.quantity, completed: job.completed,
         state: job.state, detail: job.detail, minutes: job.setup.estimate.minutes })),
       confirm: (serial, revision) => queue().confirm(serial, { view: { revision } }),
       control: (serial, action, revision) => queue().control(serial, action, { revision }),

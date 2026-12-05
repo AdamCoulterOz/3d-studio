@@ -76,7 +76,7 @@ The shapes are in [`apps/browse/src/web.ts`](../../apps/browse/src/web.ts).
 | Call | What it does |
 |---|---|
 | `GET /api/printers` | Every printer: `id` (serial), `name`, `model`, `state` (`printing`, `paused`, `ready`, `finished`, `error`, `offline`), `job {name, workspace, path, percent, minutes_left, layer, layers}` or null, `nozzle_c`, `bed_c`, `trays [{color, material, name}]`, `camera` (true when a picture can be asked for). |
-| `GET /api/queue[?workspace=<id>]` | Every queued job in order: `id`, `printer_id`, `printer`, `name`, `workspace`, `copy`, `quantity`, `minutes`, `state` (`waiting`, `held`, `needs_setup`, `starting`, `printing`, `failed`), `detail`, `needs` (what to do at the printer first), `percent`, `can` (which of `confirm`, `pause`, `resume` the page may offer) and `revision`. |
+| `GET /api/queue[?workspace=<id>]` | Every queued job in order: `id`, `printer_id`, `printer`, `name`, `workspace`, `path`, `copy`, `quantity`, `minutes`, `state` (`waiting`, `held`, `needs_setup`, `starting`, `printing`, `failed`), `detail`, `needs` (what to do at the printer first), `percent`, `can` (which of `confirm`, `pause`, `resume` the page may offer) and `revision`. |
 | `POST /api/printers/<serial>/queue/confirm` `{revision}` | "The printer is ready": starts the job at the front. |
 | `POST /api/printers/<serial>/queue/pause` or `/resume` `{revision}` | Holds or releases that printer's queue. A print already running carries on. |
 | `GET /api/printers/<serial>/camera.jpg` | The camera's latest picture (only when `PRINT_WEB_CAMERA=1`). |
@@ -85,4 +85,4 @@ The three presses go through the same queue dispatcher as Home Assistant's butto
 `revision` the page was showing. If the queue has changed since, the press is refused with `409` and
 the reason, and the page reloads the queue. The page can never add a job, change a file or skip a
 check: adding to the queue stays with the MCP tools. A job remembers its workspace when `queue_add`
-is given `studio_workspace` (the Workspace app's ID, not Print's own file-store `workspace_id`); that is how the Print screen of a workspace finds its jobs.
+is given `studio_workspace` (the Workspace app's ID, not Print's own file-store `workspace_id`) and `studio_path` (the plate's path in it); that is how the Print screen of a workspace finds its jobs.
