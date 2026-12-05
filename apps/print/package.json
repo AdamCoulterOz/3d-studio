@@ -1,0 +1,23 @@
+{
+  "name": "studio-print",
+  "version": "0.1.0",
+  "private": true,
+  "description": "3D Studio's Print app: the bambu-printer-mcp engine plus the studio's print queue, AMS drying and Home Assistant link.",
+  "license": "GPL-2.0-only",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "bambu-printer-mcp": "https://codeload.github.com/AdamCoulterOz/bambu-printer-mcp/tar.gz/b33d44d3e35c1675d7b7bf584ee02f4610a29473"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "jszip": "^3.10.2",
+    "typescript": "^6.0.3"
+  }
+}
