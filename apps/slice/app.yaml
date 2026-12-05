@@ -9,9 +9,9 @@ display: { name: OrcaSlicer, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashb
 build:
   dockerfile: Dockerfile
   args:
-    REPO: AdamCoulterOz/OrcaSlicer
-    REF: 8010252dee7dd5ed34ca966cefeff01c525a8e60
-    DIR: deploy/orca
+    REPO: AdamCoulterOz/3d-studio
+    REF: 600c0d45666ed4c282e25408774568a1e1ea966c
+    DIR: apps/slice/gateway
 mcp:
   port: 3000
   path: /mcp

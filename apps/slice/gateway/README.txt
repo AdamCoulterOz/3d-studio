@@ -1,14 +1,16 @@
 Note (3D Studio): this folder came from the OrcaSlicer fork's deploy/orca, with its
-history. The from-source build below still fetches the qualified source merge
-b1b1fb328d from the OrcaSlicer fork. Orca's MCP is now in upstream OrcaSlicer main,
-so the next step is to build the base image from an upstream build instead and
-drop the fork dependency. Until then, keep that commit reachable in the fork.
+history. The fork has since been deleted: Orca's MCP is in upstream OrcaSlicer main,
+so the from-source build now pins upstream OrcaSlicer commit
+`e20db290c41acd72df61a58591706f24c2b05640` (main, 2026-12-04). That pin has not been
+built or qualified yet; the live Slice app still runs on the orca-base image built from
+the earlier fork merge `b1b1fb328d`. No workflow in this repository runs build-ci.sh or
+publishes orca-build-* releases yet, so Dockerfile.release has no release to fetch until one does.
 
 Hosted OrcaSlicer MCP runtime
 
 This directory packages the Linux amd64 / Ubuntu 24.04 hosted runtime around
-the exact qualified Orca source merge `b1b1fb328d66a3f7f48110dd7612f8592179a6d0`
-(tree `14e2e8cd7fec8600577ff4374a44a872a3ec0a66`).  It uses Orca's dependency
+the pinned upstream Orca source commit `e20db290c41acd72df61a58591706f24c2b05640`
+(tree `f06667f4a8f7035d7d5098e224ebf5d5f2dc0d57`).  It uses Orca's dependency
 installer and AppImage build with two compiler jobs. Build memory, disk and
 duration have not been remeasured on this fork.
 
@@ -104,7 +106,7 @@ Runtime image from the separately built CI artifact:
    orca_backend.py, export_store.py, verify_bundle.py and the required
    `orca-session` launcher. Extract the verified artifact beneath
    bundle/. Bundle contents must include build/OrcaSlicer_Linux_V*.AppImage,
-   tools/mcp/, LICENSE.txt, ORCA_COMMIT, ORCA_MAIN_COMMIT, ORCA_MCP_COMMIT,
+   tools/mcp/, LICENSE.txt, ORCA_COMMIT,
    ORCA_SOURCE_TREE, BUILD_REPOSITORY_COMMIT and SHA256SUMS.
 3. Build with: docker build --platform linux/amd64 -f Dockerfile.runtime .
    The image verifies the upstream source commit and complete file manifest

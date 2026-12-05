@@ -52,5 +52,5 @@ Each app folder carries its own licence file. Print, Slice and Model include GPL
 are GPL-2.0. Workspace and Browse are MIT. Everything else here is GPL-2.0 ([LICENSE](LICENSE)).
 
 [bambu-printer-mcp]: https://github.com/AdamCoulterOz/bambu-printer-mcp
-[OrcaSlicer]: https://github.com/AdamCoulterOz/OrcaSlicer
+[OrcaSlicer]: https://github.com/OrcaSlicer/OrcaSlicer
 [ha-bambulab]: https://github.com/AdamCoulterOz/ha-bambulab

@@ -8,11 +8,9 @@ if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hoste
 fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly here
-readonly orca_main_commit=6b79a61ff323a03f67c5778a00019f6744986389
-readonly orca_mcp_commit=bff0641b288acc115b5ee8cb36e2f5568b855f28
-readonly orca_commit=b1b1fb328d66a3f7f48110dd7612f8592179a6d0
-readonly orca_source_tree=14e2e8cd7fec8600577ff4374a44a872a3ec0a66
-readonly orca_source_repository=https://github.com/AdamCoulterOz/OrcaSlicer.git
+readonly orca_commit=e20db290c41acd72df61a58591706f24c2b05640
+readonly orca_source_tree=f06667f4a8f7035d7d5098e224ebf5d5f2dc0d57
+readonly orca_source_repository=https://github.com/OrcaSlicer/OrcaSlicer.git
 readonly limit_bytes=$((500 * 1024 * 1024))
 readonly out="$GITHUB_WORKSPACE/orca-artifact"
 temp_dir="$(mktemp -d)"
@@ -28,10 +26,9 @@ printf 'Disk after reclaim:\n'
 df -h / "$GITHUB_WORKSPACE"
 free -h
 
-# Verify the exact reviewed source retained by the OrcaSlicer fork. The source
-# image keeps an actual Git checkout because the upstream dependency CMake logic
-# requires Git and selects dependency patches from repository-aware paths. The
-# fork is named explicitly: this script runs from a 3d-studio checkout.
+# Verify the exact pinned upstream OrcaSlicer source (its MCP is part of main).
+# The source image keeps an actual Git checkout because the upstream dependency
+# CMake logic requires Git and selects dependency patches from repository-aware paths.
 git fetch --no-tags --depth=1 "$orca_source_repository" "$orca_commit"
 test "$(git rev-parse "$orca_commit")" = "$orca_commit"
 test "$(git rev-parse "$orca_commit^{tree}")" = "$orca_source_tree"
@@ -58,8 +55,6 @@ docker run --rm --entrypoint /bin/bash orca-pinned-ci:local -c '
   tar -cf - build/OrcaSlicer_Linux_V*.AppImage tools/mcp LICENSE.txt
 ' | tar -xf - -C "$temp_dir/payload"
 printf '%s\n' "$orca_commit" > "$temp_dir/payload/ORCA_COMMIT"
-printf '%s\n' "$orca_main_commit" > "$temp_dir/payload/ORCA_MAIN_COMMIT"
-printf '%s\n' "$orca_mcp_commit" > "$temp_dir/payload/ORCA_MCP_COMMIT"
 printf '%s\n' "$orca_source_tree" > "$temp_dir/payload/ORCA_SOURCE_TREE"
 printf '%s\n' "${GITHUB_SHA:?}" > "$temp_dir/payload/BUILD_REPOSITORY_COMMIT"
 (
