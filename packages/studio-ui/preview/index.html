@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D Studio · design preview</title>
+<link rel="stylesheet" href="../studio.css">
+<style>
+/* Page layouts for the preview screens. Made-up data: nothing here talks to a server. */
+.grid { display: grid; gap: 16px; }
+.ws-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.ws-card { display: block; text-decoration: none; overflow: hidden; }
+.ws-card:hover { border-color: var(--muted); }
+.ws-card .thumb { aspect-ratio: 16/8; border-radius: 0; }
+.ws-card .body { padding: 14px 16px 16px; }
+.ws-card h3 { font-size: 16px; }
+.mini { display: flex; gap: 6px; margin-top: 12px; }
+.mini span { flex: 1; height: 5px; border-radius: 999px; background: var(--sunken); }
+.mini span.done { background: var(--good); } .mini span.now { background: var(--accent); }
+.new { display: grid; place-items: center; text-align: center; border-style: dashed; box-shadow: none; background: transparent; color: var(--soft); min-height: 220px; text-decoration: none; }
+.new:hover { border-color: var(--accent); color: var(--accent); }
+
+.next { display: flex; align-items: center; gap: 16px; padding: 16px 18px; background: var(--accent-soft); border-color: transparent; box-shadow: none; margin-bottom: 16px; flex-wrap: wrap; }
+.next .grow { flex: 1 1 200px; }
+.next .ico { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; flex: none; }
+.pipe { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.pipe .card { padding: 16px 18px; }
+.pipe .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pipe .hd .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--good-soft); color: var(--good); }
+.pipe .hd .n.now { background: var(--accent); color: var(--on-accent); }
+.pipe .foot { margin-top: 12px; }
+.log .item { padding: 8px 0; align-items: baseline; }
+.log time { width: 92px; flex: none; color: var(--muted); font-size: 13px; }
+
+.finder { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.finder .search { position: relative; flex: 1; min-width: 220px; }
+.finder .search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.finder .field { padding-left: 40px; }
+.results { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.model { overflow: hidden; position: relative; }
+.model .thumb { aspect-ratio: 4/3; border-radius: 0; }
+.model .body { padding: 12px 14px 14px; }
+.model h3 { font-size: 15px; line-height: 1.3; }
+.model .meta { display: flex; gap: 12px; color: var(--muted); font-size: 13px; margin: 6px 0 10px; }
+.model .flag { position: absolute; top: 10px; left: 10px; }
+
+.design { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.stage { position: relative; aspect-ratio: 4/3; border-radius: var(--r); background: var(--stage); border: 1px solid var(--line); overflow: hidden; }
+.stage svg { width: 100%; height: 100%; }
+.stage .tools { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+.stage .dims { position: absolute; left: 12px; bottom: 12px; }
+.pick { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); text-decoration: none; }
+.pick.on { background: var(--accent-soft); }
+.pick .thumb { width: 40px; height: 40px; flex: none; }
+.params { width: 100%; border-collapse: collapse; font-size: 14px; }
+.params td { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.params td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.plates { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.plate { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; padding: 16px; }
+.plate .thumb { aspect-ratio: 1; }
+
+.printers { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); margin-bottom: 16px; }
+.printer { padding: 16px 18px; }
+.cam { aspect-ratio: 16/9; border-radius: var(--r-sm); background: linear-gradient(160deg, #2a2c2b, #121413); position: relative; overflow: hidden; margin: 12px 0; }
+.cam svg { position: absolute; inset: 12% 22% 0; width: 56%; height: 88%; }
+.cam .chip { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.55); color: #fff; }
+.ams { display: flex; gap: 6px; }
+.ams i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.queue .item { padding: 12px 0; flex-wrap: wrap; }
+.queue .pos { width: 26px; height: 26px; border-radius: 50%; background: var(--sunken); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+
+@media (max-width: 1100px) { .pipe { grid-template-columns: repeat(2, minmax(0, 1fr)); } .design { grid-template-columns: minmax(0, 1fr) 280px; } .design .designs { grid-column: 1 / -1; display: flex; gap: 6px; overflow-x: auto; padding: 8px; } .design .designs .label { display: none; } }
+@media (max-width: 640px) {
+  .pipe, .design, .plates, .printers { grid-template-columns: minmax(0, 1fr); }
+  .results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .model .meta span:nth-child(n+2) { display: none; }
+  .plate { grid-template-columns: 96px minmax(0, 1fr); }
+  .log time { width: 64px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-printer" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 16h16M9 8h6v4H9z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l9 5-9 5-9-5 9-5zM3 14l9 5 9-5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+</defs></svg>
+<div id="shell"></div>
+<main id="app"></main>
+<script>
+const ic = (n) => `<svg class="i"><use href="#i-${n}"/></svg>`;
+
+// A simple drawn part, so the preview needs no photos. kind picks the shape, hue the colour.
+function part(kind = "hook", hue = 172) {
+  const top = `hsl(${hue} 42% 62%)`, left = `hsl(${hue} 40% 46%)`, right = `hsl(${hue} 38% 36%)`;
+  const box = (x, y, w, d, h) => { // isometric box: x,y is the top-front corner
+    const a = [x, y], b = [x + w, y - w / 2], c = [x + w - d, y - w / 2 - d / 2], e = [x - d, y - d / 2];
+    const p = (pts) => pts.map((q) => q.join(",")).join(" ");
+    return `<polygon points="${p([a, b, c, e])}" fill="${top}"/><polygon points="${p([e, a, [a[0], a[1] + h], [e[0], e[1] + h]])}" fill="${left}"/><polygon points="${p([a, b, [b[0], b[1] + h], [a[0], a[1] + h]])}" fill="${right}"/>`;
+  };
+  const shapes = {
+    hook: box(118, 96, 26, 60, 78) + box(150, 150, 60, 60, 14) + box(206, 108, 14, 60, 30),
+    stand: box(100, 150, 110, 80, 12) + box(150, 104, 22, 22, 88) + box(128, 64, 70, 30, 14),
+    bin: box(96, 132, 120, 84, 44) + `<polygon points="110,118 196,75 142,48 56,91" fill="hsl(${hue} 30% 28%)"/>`,
+    clip: box(104, 120, 100, 30, 12) + box(104, 150, 100, 30, 12) + box(186, 116, 18, 30, 44),
+    plate: box(90, 150, 130, 90, 8) + box(128, 122, 22, 40, 40) + box(180, 108, 30, 30, 22),
+  };
+  return `<svg viewBox="0 0 300 225" preserveAspectRatio="xMidYMid slice"><ellipse cx="150" cy="186" rx="96" ry="16" fill="rgba(0,0,0,.10)"/>${shapes[kind] || shapes.hook}</svg>`;
+}
+// A build plate seen from above.
+function bed(items) {
+  return `<svg viewBox="0 0 100 100"><rect x="6" y="6" width="88" height="88" rx="6" fill="none" stroke="currentColor" stroke-opacity=".25"/>
+    <g stroke="currentColor" stroke-opacity=".08">${[28, 50, 72].map((v) => `<path d="M${v} 6v88M6 ${v}h88"/>`).join("")}</g>
+    ${items.map(([x, y, w, h, c]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${c}"/>`).join("")}</svg>`;
+}
+
+const WS = { id: "headphone-stand-7k2p", name: "Headphone stand", hue: 172 };
+const STEPS = [
+  { key: "overview", label: "Overview", icon: "home" },
+  { key: "find", label: "Find", icon: "search", count: "3 files", done: true },
+  { key: "design", label: "Design", icon: "pen", count: "2 designs", done: true },
+  { key: "slice", label: "Slice", icon: "layers", count: "2 plates", done: true },
+  { key: "print", label: "Print", icon: "printer", count: "Printing 42%" },
+];
+
+// The shared shell: one top bar everywhere, plus the step bar when a workspace is open.
+function shell(route) {
+  const inWs = route.startsWith("w/");
+  const step = route.slice(2);
+  document.getElementById("shell").innerHTML = `
+  <header class="top"><div class="top-in">
+    <a class="brand" href="#/">${ic("cube")}<span>3D Studio</span></a>
+    ${inWs ? `<span class="sep">/</span><a class="ws-pick" href="#/" title="Switch workspace"><i class="swatch" style="background:hsl(${WS.hue} 42% 50%)"></i><b>${WS.name}</b><span class="muted">${ic("down")}</span></a>` : ""}
+    <nav class="nav">
+      <a href="#/browse" class="${inWs ? "opt" : ""} ${route === "browse" ? "on" : ""}">${ic("search")}<span>Browse</span></a>
+      <a href="#/printers" class="${route === "printers" ? "on" : ""}">${ic("printer")}<span>Printers</span><b class="live">42%</b></a>
+      <a href="#/saved" title="Saved models">${ic("heart")}<span>Saved</span></a>
+      <a class="opt" href="#/settings" title="Settings">${ic("gear")}</a>
+    </nav>
+  </div></header>
+  ${inWs ? `<nav class="steps" aria-label="Steps"><div class="steps-in">${STEPS.map((s, i) => `
+    ${i > 1 ? `<i class="step-gap"></i>` : ""}<a class="step ${s.key === step ? "on" : ""} ${s.done ? "done" : ""}" href="#/w/${s.key}">
+      <span class="n">${s.key === "overview" ? ic("home") : s.done && s.key !== step ? ic("check") : i}</span>${s.label}${s.count ? `<span class="c">${s.count}</span>` : ""}</a>`).join("")}
+  </div></nav>` : ""}`;
+}
+
+const pages = {
+  "": () => {
+    const list = [
+      ["Headphone stand", "stand", 172, [1, 1, 1, 2], "Printing on X2D, 42%", "12 files · 5 min ago"],
+      ["Gridfinity drawer bins", "bin", 28, [1, 0, 1, 1], "Printed yesterday", "8 files · yesterday"],
+      ["Cable clip for desk", "clip", 262, [1, 2, 0, 0], "Design in progress", "4 files · 2 days ago"],
+      ["Shelf bracket repair", "hook", 205, [2, 0, 0, 0], "Looking for a model", "1 file · last week"],
+      ["A1 tool holder", "plate", 340, [1, 1, 2, 0], "Ready to slice", "6 files · last week"],
+    ];
+    return `<div class="head"><div class="grow"><h1>Workspaces</h1><p>One workspace per job. Find a model, design, slice and print, all in one place.</p></div>
+      <a class="btn primary" href="#/w/overview">${ic("plus")}New workspace</a></div>
+    <div class="grid ws-grid">${list.map(([name, kind, hue, st, status, meta]) => `
+      <a class="card ws-card" href="#/w/overview"><div class="thumb">${part(kind, hue)}</div><div class="body">
+        <h3>${name}</h3><div class="small soft">${status}</div>
+        <div class="mini" title="Find, Design, Slice, Print">${st.map((v) => `<span class="${v === 1 ? "done" : v === 2 ? "now" : ""}"></span>`).join("")}</div>
+        <div class="small muted" style="margin-top:8px">${meta}</div></div></a>`).join("")}
+      <a class="card new" href="#/w/overview"><div>${ic("plus")}<div style="margin-top:6px">Start a new job</div></div></a></div>`;
+  },
+
+  "w/overview": () => `
+    <div class="head"><div class="grow"><h1>${WS.name}</h1><p>A stand for the desk headphones, with a hook for the cable.</p></div>
+      <a class="btn" href="#">${ic("up")}Add files</a><a class="btn ghost" href="#">Rename</a></div>
+    <div class="card next"><div class="ico">${ic("printer")}</div><div class="grow"><b>Plate 1 is printing on the X2D</b><div class="small soft">42% done, about 58 minutes left. Plate 2 is next in the queue.</div></div>
+      <a class="btn primary" href="#/w/print">Watch the print ${ic("arrow")}</a></div>
+    <div class="grid pipe">
+      <section class="card"><div class="hd"><span class="n">${ic("check")}</span><h3>Find</h3><span class="grow"></span><span class="muted small">3 files</span></div>
+        <div class="list"><div class="item"><div class="thumb">${part("stand", 172)}</div><div class="grow"><b>Headphone Stand v2.3mf</b><span class="small muted">MakerWorld · print profile</span></div></div>
+        <div class="item"><div class="thumb">${part("stand", 172)}</div><div class="grow"><b>stand-body.step</b><span class="small muted">Printables</span></div></div>
+        <div class="item"><div class="thumb">${part("plate", 40)}</div><div class="grow"><b>desk-photo.jpg</b><span class="small muted">Upload</span></div></div></div>
+        <div class="foot"><a class="link small" href="#/w/find">Find more models</a></div></section>
+      <section class="card"><div class="hd"><span class="n">${ic("check")}</span><h3>Design</h3><span class="grow"></span><span class="muted small">2 designs</span></div>
+        <div class="list"><div class="item"><div class="thumb">${part("hook", 172)}</div><div class="grow"><b>cable-hook</b><span class="small muted">Checks pass · 62 × 24 × 80 mm</span></div></div>
+        <div class="item"><div class="thumb">${part("stand", 172)}</div><div class="grow"><b>stand-taller</b><span class="small muted">Checks pass · from stand-body.step</span></div></div></div>
+        <div class="foot"><a class="link small" href="#/w/design">Open the designs</a></div></section>
+      <section class="card"><div class="hd"><span class="n">${ic("check")}</span><h3>Slice</h3><span class="grow"></span><span class="muted small">2 plates</span></div>
+        <div class="list"><div class="item"><div class="thumb">${bed([[22, 26, 56, 46, "hsl(172 42% 50%)"]])}</div><div class="grow"><b>Plate 1 · Stand</b><span class="small muted">X2D · PETG · 1 h 42 min · 61 g</span></div></div>
+        <div class="item"><div class="thumb">${bed([[30, 34, 18, 34, "hsl(172 42% 50%)"], [56, 34, 18, 34, "hsl(172 42% 50%)"]])}</div><div class="grow"><b>Plate 2 · Hooks</b><span class="small muted">X2D · PETG · 38 min · 14 g</span></div></div></div>
+        <div class="foot"><a class="link small" href="#/w/slice">See the plates</a></div></section>
+      <section class="card"><div class="hd"><span class="n now">4</span><h3>Print</h3><span class="grow"></span><span class="chip accent">Printing</span></div>
+        <div style="margin:10px 0 4px" class="row"><b class="grow">Plate 1 on X2D</b><span class="small muted">42%</span></div><div class="bar"><i style="width:42%"></i></div>
+        <div class="small muted" style="margin-top:8px">Layer 96 of 228 · 58 min left</div>
+        <div class="item" style="margin-top:8px;border-top:1px solid var(--line)"><div class="grow"><b>Plate 2 · Hooks</b><span class="small muted">Waiting · needs a clear bed</span></div></div>
+        <div class="foot"><a class="link small" href="#/w/print">Open the queue</a></div></section>
+    </div>
+    <section class="card pad log" style="margin-top:16px"><h3 style="margin-bottom:6px">What happened</h3><div class="list">
+      ${[["10:42", "Print", "Started Plate 1 on the X2D."], ["10:40", "Print", "You confirmed the bed was clear."], ["10:31", "Slice", "Sliced 2 plates for the X2D in PETG. Both checked."], ["10:12", "Design", "Built cable-hook. All checks pass."], ["09:58", "Find", "Added 2 files from Headphone Stand v2 (MakerWorld, Printables)."]]
+        .map(([t, who, what]) => `<div class="item"><time>${t}</time><span class="chip">${who}</span><span class="grow">${what}</span></div>`).join("")}</div></section>`,
+
+  "w/find": () => {
+    const m = [["Headphone Stand v2", "stand", 172, "Mika Design", "4.8", "12.4k", "Recommended", "good", true], ["Minimal Headphone Hanger", "hook", 205, "printlab", "4.6", "8.1k", "Recommended", "good"],
+      ["Under-desk Headphone Hook", "clip", 262, "Jonas R", "4.5", "5.3k", "Good, with caveats", "warn"], ["Headphone Stand with Tray", "bin", 28, "ToolTray", "4.7", "3.9k", "Recommended", "good"],
+      ["Dual Headset Stand", "plate", 340, "Atelier 3D", "4.2", "2.2k", "Mixed", "warn"], ["Wall Headphone Mount", "hook", 120, "kwall", "4.4", "1.8k", "Good, with caveats", "warn"],
+      ["Gaming Headset Dock", "stand", 12, "RigParts", "3.9", "960", "Not enough info", ""], ["Clamp-on Headphone Arm", "clip", 48, "desk.things", "4.6", "740", "Recommended", "good"]];
+    return `<div class="head"><div class="grow"><h1>Find a model</h1><p>Search Printables, MakerWorld and Thingiverse together. Files you add land in this workspace.</p></div></div>
+    <div class="finder"><div class="search">${ic("search")}<input class="field" value="headphone stand" aria-label="Search models"></div>
+      <a class="btn" href="#">Most relevant ${ic("down")}</a><a class="btn" href="#">Free only</a><a class="btn" href="#">Has print profile</a></div>
+    <div class="grid results">${m.map(([t, kind, hue, by, rate, dl, verdict, tone, added]) => `
+      <article class="card model"><div class="thumb">${part(kind, hue)}</div>${added ? `<span class="chip good flag">${ic("check")}In this workspace</span>` : ""}
+        <div class="body"><h3>${t}</h3><div class="meta"><span>${by}</span><span>★ ${rate}</span><span>${dl} downloads</span></div>
+        <div class="row"><span class="chip ${tone}">${verdict}</span><span class="grow"></span><a class="btn sm" href="#">${added ? "Open" : `${ic("plus")}Add`}</a></div></div></article>`).join("")}</div>`;
+  },
+
+  "w/design": () => `
+    <div class="head"><div class="grow"><h1>Design</h1><p>Parts made or changed for this job. The view updates as the design is built.</p></div>
+      <a class="btn" href="#">Download STEP</a><a class="btn primary" href="#/w/slice">Slice this ${ic("arrow")}</a></div>
+    <div class="design">
+      <aside class="card designs" style="padding:8px"><div class="label" style="padding:8px 10px">Designs</div>
+        <a class="pick on" href="#"><div class="thumb">${part("hook", 172)}</div><div><b>cable-hook</b><div class="small muted">Built 10:12</div></div></a>
+        <a class="pick" href="#"><div class="thumb">${part("stand", 172)}</div><div><b>stand-taller</b><div class="small muted">Built 09:50</div></div></a></aside>
+      <div class="stage">${part("hook", 172)}<div class="tools"><a class="btn sm" href="#">Reset view</a><a class="btn sm" href="#">Edges</a></div>
+        <div class="dims"><span class="chip">62 × 24 × 80 mm</span> <span class="chip">11.2 cm³</span></div></div>
+      <aside class="grid"><section class="card pad"><div class="row" style="margin-bottom:8px"><h3 class="grow">cable-hook</h3><span class="chip good">${ic("check")}Checks pass</span></div>
+          <table class="params">${[["hook_width", "24 mm"], ["hook_depth", "62 mm"], ["height", "80 mm"], ["wall", "3.2 mm"], ["cable_gap", "9 mm"], ["fillet", "2 mm"]].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>
+          <p class="small muted" style="margin-top:10px">Ask Claude to change a size, or edit the script in the workspace.</p></section>
+        <section class="card pad"><h3 style="margin-bottom:6px">Fit checks</h3><div class="list">
+          <div class="item"><span class="chip good">Pass</span><span class="grow small">Slides onto the stand post, 0.2 mm clearance</span></div>
+          <div class="item"><span class="chip good">Pass</span><span class="grow small">Prints without supports</span></div></div></section></aside>
+    </div>`,
+
+  "w/slice": () => {
+    const plate = (name, items, kv, queued) => `<article class="card plate"><div class="thumb">${bed(items)}</div><div>
+      <div class="row" style="margin-bottom:10px"><h3 class="grow">${name}</h3><span class="chip good">${ic("check")}Checked</span></div>
+      <div class="kv">${kv.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>
+      <div class="row" style="margin-top:14px">${queued ? `<span class="chip accent">${queued}</span>` : `<a class="btn primary sm" href="#/w/print">Add to print queue</a>`}<a class="btn sm" href="#">Download</a></div></div></article>`;
+    const c = "hsl(172 42% 50%)";
+    return `<div class="head"><div class="grow"><h1>Slice</h1><p>Plates ready to print. Each one was sliced and checked for the printer and filament shown.</p></div>
+      <a class="btn" href="#">Slice again</a></div>
+    <div class="card pad" style="margin-bottom:16px"><div class="kv"><div><span>Printer</span><b>X2D, 0.4 nozzle</b></div><div><span>Filament</span><b>PETG HF, black</b></div><div><span>Plate</span><b>Textured PEI</b></div><div><span>Profile</span><b>0.20 mm Standard</b></div><div><span>From</span><b>stand-taller, cable-hook</b></div></div></div>
+    <div class="grid plates">
+      ${plate("Plate 1 · Stand", [[22, 26, 56, 46, c]], [["Time", "1 h 42 min"], ["Filament", "61 g"], ["Supports", "None"], ["Layers", "228"]], "Printing now")}
+      ${plate("Plate 2 · Hooks", [[30, 34, 18, 34, c], [56, 34, 18, 34, c]], [["Time", "38 min"], ["Filament", "14 g"], ["Supports", "None"], ["Layers", "120"]], "In the queue")}
+    </div>`;
+  },
+
+  "w/print": () => `
+    <div class="head"><div class="grow"><h1>Print</h1><p>This job's prints. Nothing is sent to a printer until you say the bed is clear.</p></div>
+      <a class="btn" href="#/printers">All printers</a></div>
+    ${printers(true)}
+    <section class="card pad queue"><h3>Queue for this workspace</h3><div class="list">
+      <div class="item"><span class="pos">1</span><div class="grow"><b>Plate 1 · Stand</b><span class="small muted">X2D · PETG HF black · started 10:42</span></div><span class="chip accent">Printing 42%</span><a class="btn sm" href="#">Pause</a></div>
+      <div class="item"><span class="pos">2</span><div class="grow"><b>Plate 2 · Hooks</b><span class="small muted">X2D · PETG HF black · 38 min</span></div><span class="chip warn">Needs a clear bed</span><a class="btn sm" href="#" style="opacity:.55">Bed is clear, send it</a></div>
+    </div></section>`,
+
+  printers: () => `<div class="head"><div class="grow"><h1>Printers</h1><p>Both printers and everything waiting to print, across all workspaces.</p></div></div>${printers(false)}
+    <section class="card pad queue"><h3>Print queue</h3><div class="list">
+      <div class="item"><span class="pos">1</span><div class="grow"><b>Plate 1 · Stand</b><span class="small muted">Headphone stand · X2D</span></div><span class="chip accent">Printing 42%</span></div>
+      <div class="item"><span class="pos">2</span><div class="grow"><b>Plate 2 · Hooks</b><span class="small muted">Headphone stand · X2D</span></div><span class="chip warn">Needs a clear bed</span></div>
+      <div class="item"><span class="pos">3</span><div class="grow"><b>Plate 1 · Tool holder</b><span class="small muted">A1 tool holder · A1</span></div><span class="chip">Waiting for you</span><a class="btn sm" href="#">Bed is clear, send it</a></div>
+    </div></section>`,
+};
+
+function printers(one) {
+  const x2d = `<article class="card printer"><div class="row"><h3 class="grow">X2D</h3><span class="chip accent">Printing</span></div>
+    <div class="cam"><span class="chip">Live</span>${part("stand", 172)}</div>
+    <div class="row"><b class="grow">Plate 1 · Stand</b><span class="small muted">58 min left</span></div><div class="bar" style="margin:8px 0 12px"><i style="width:42%"></i></div>
+    <div class="kv"><div><span>Layer</span><b>96 / 228</b></div><div><span>Nozzle</span><b>255 °C</b></div><div><span>Bed</span><b>70 °C</b></div><div><span>AMS</span><b class="ams"><i style="background:#1b1b1b"></i><i style="background:#e9e6df"></i><i style="background:#0f6e63"></i><i style="background:#d9822b"></i></b></div></div></article>`;
+  const a1 = `<article class="card printer"><div class="row"><h3 class="grow">A1</h3><span class="chip good">Ready</span></div>
+    <div class="cam"><span class="chip">Live</span></div>
+    <div class="row"><b class="grow">Nothing printing</b><span class="small muted">Last print finished yesterday</span></div><div class="bar" style="margin:8px 0 12px"><i style="width:0"></i></div>
+    <div class="kv"><div><span>Plate</span><b>Textured PEI</b></div><div><span>Nozzle</span><b>0.4 mm</b></div><div><span>Bed</span><b>24 °C</b></div><div><span>Filament</span><b class="ams"><i style="background:#e9e6df"></i></b></div></div></article>`;
+  return `<div class="grid printers">${x2d}${one ? "" : a1}</div>`;
+}
+
+function route() {
+  const r = location.hash.replace(/^#\/?/, "");
+  shell(r);
+  document.getElementById("app").innerHTML = (pages[r] || pages[""])();
+  scrollTo(0, 0);
+}
+addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
