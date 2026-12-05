@@ -43,6 +43,8 @@ async function withWorkspace() {
 test("default files are models and profiles, else the pack", () => {
   assert.deepEqual(defaultFiles(FILES).map((f) => f.id), ["f1", "f2"]);
   assert.deepEqual(defaultFiles(FILES.slice(2)).map((f) => f.id), ["f3"]);
+  const locked = [{ ...FILES[0], unavailable: "protected" }, FILES[1]];
+  assert.deepEqual(defaultFiles(locked).map((f) => f.id), ["f2"]);
 });
 
 test("adds files to sources/ with where they came from, and refuses unknown workspaces", async () => {

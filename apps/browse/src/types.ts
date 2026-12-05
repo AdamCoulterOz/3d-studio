@@ -52,6 +52,8 @@ export interface ModelFile {
   note?: string;
   /** True when a sign-in on the site is needed to download this file. */
   needsSignIn?: boolean;
+  /** Set when the file is listed but can't be downloaded, saying why. */
+  unavailable?: string;
   details?: Record<string, unknown>;
 }
 

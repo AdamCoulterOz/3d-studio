@@ -97,9 +97,9 @@ export const SUMMARY_SCHEMA = obj({
 
   files: list(
     { name: str, purpose: str, needed: pick("required", "optional", "alternative", "reference"), notes: nstr },
-    "Every file in the files lists, in order and with the exact same name, with what it is for.",
+    "Every file in the files lists, in order and with the exact same name, with what it is for. A file marked unavailable can't be downloaded: say so in its notes and point to what to download instead.",
   ),
-  file_guide: d(nstr, "One or two sentences on which files to print for a normal build, when there is a choice to make."),
+  file_guide: d(nstr, "One or two sentences on which files to print for a normal build, when there is a choice to make. Only suggest files that can be downloaded."),
 
   community: obj({
     overall: pick("positive", "mostly_positive", "mixed", "mostly_negative", "negative", "not_enough_feedback"),
