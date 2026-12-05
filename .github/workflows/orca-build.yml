@@ -10,6 +10,11 @@ on:
   push:
     tags: ["orca-build-*"]
   workflow_dispatch:
+    inputs:
+      bundle_run:
+        description: Publish the bundle an earlier run built (its run ID) instead of building again
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -20,6 +25,7 @@ concurrency:
 
 jobs:
   bundle:
+    if: ${{ !inputs.bundle_run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -35,14 +41,19 @@ jobs:
 
   release:
     needs: bundle
+    # Runs after a build, or alone when bundle_run names the run that built the bundle.
+    if: ${{ always() && (needs.bundle.result == 'success' || (needs.bundle.result == 'skipped' && inputs.bundle_run)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: orca-dev-linux-amd64
           path: orca-artifact
+          run-id: ${{ inputs.bundle_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish the prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,5 +69,9 @@ jobs:
           Build the runtime image with apps/slice/gateway/Dockerfile.release and build args:
           BUNDLE_TAG=${tag}
           BUNDLE_SHA256=${hash}"
-          gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" --notes "$notes" \
+          # Make the tag first, so a refusal names the step that failed.
+          if [ "${GITHUB_REF_TYPE}" != tag ]; then
+            gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
+          fi
+          gh release create "$tag" --verify-tag --prerelease --title "$tag" --notes "$notes" \
             orca-dev-linux-amd64.tar.gz orca-dev-linux-amd64.tar.gz.sha256
