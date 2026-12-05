@@ -43,7 +43,8 @@ If Thingiverse still answers with a bot check, the service reports Thingiverse a
 | `search_models` | Searches the chosen sites. Returns summaries, a status line for each site, and a `next` cursor. |
 | `get_model` | Gets full details by `site` + `id`, or by any model page `url`. |
 | `list_model_files` | Lists the downloadable files. Each has a `file_id` and `needsSignIn`. |
-| `get_download_link` | Gets a fresh direct HTTPS link to one file. Hand it to another tool, such as a printer service's `workspace_import_file`. |
+| `add_to_workspace` | Saves a model's files straight into a 3D Studio workspace's `sources/` folder, recording the model, link and licence in the workspace log. Only offered when `BROWSE_WORKSPACE_ROOT` is set. The web page has the same as an "Add files to workspace" button. |
+| `get_download_link` | Gets a fresh direct HTTPS link to one file. |
 | `download_file` | Downloads a file through the server and returns it inline (25 MB cap by default), with its SHA-256. |
 | `list_comments` | Lists comments and replies, one page at a time. |
 | `view_images` | Returns pictures as images, using each CDN's resize so they stay small. Also lists the video links. |
@@ -72,6 +73,8 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 | `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by a proxy in front that signs callers in. Not needed with `MODEL_SEARCH_PLATFORM_AUTH`. |
 | `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
 | `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://your-host:8191`. Used for the Thingiverse callback and shown by `site_status`. |
+| `BROWSE_WORKSPACE_ROOT` | The shared 3D Studio workspaces folder (`/shares/workspaces`). When set, `add_to_workspace` and the page's "Add files to workspace" appear. |
+| `BROWSE_MAX_WORKSPACE_FILE_BYTES` | Largest file added to a workspace (default 2 GiB). |
 | `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` work too. |
 | `OPENAI_API_KEY_FILE` / `OPENAI_API_KEY` | Optional. An OpenAI API key used for summaries when nobody has signed in with ChatGPT. |
 | `MODEL_SEARCH_SUMMARY_MODEL` | Optional. The model for summaries. By default the first model your ChatGPT plan lists. |

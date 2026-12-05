@@ -18,7 +18,7 @@ mcp:
   scopes: [models.read]
   guide:
     summary: >-
-      Use to find, compare and download 3D models from Printables, MakerWorld and Thingiverse together, judge them on engineering evidence, and hand files to the printer service.
+      Use to find, compare and download 3D models from Printables, MakerWorld and Thingiverse together, judge them on engineering evidence, and add their files straight into a 3D Studio workspace.
     body: |
       # Finding models
 
@@ -38,11 +38,11 @@ mcp:
       6. `site_status` when a site says it needs a sign-in. It gives the web page address. Ask the person to sign in there. Never ask them to paste a password or token into chat.
       7. `summarize_model` for a structured summary of one model: a clean description, print settings, what each file is for, and what the community says (positives, issues with fixes, tips), drawn from every comment. It is cached until the model's title, description or files change, so it's cheap to call again. It needs the ChatGPT sign-in on the web page (https://models.adamcoulter.au). Still look at the images and the key comments yourself before recommending a model.
 
-      ## Handing a file to the printer service
+      ## Adding a model to a workspace
 
-      1. Call `get_download_link` right before importing, because MakerWorld links expire after about 5 minutes.
-      2. Call the printer service's `workspace_import_file` with `source_url` set to that link and `filename` set to the returned filename, in the workspace you'll slice in.
-      3. Carry on with the printer and slicer services' own workflow: slice in the slicer, adopt the export on the printer, inspect it.
+      1. Get the workspace ID from the Workspace app (`workspace_list`, or `workspace_create` for a new job).
+      2. Call `add_to_workspace` with the model (`site` + `id`, or `url`) and `workspace`. Without `file_ids` it adds every model and print-profile file, or the whole-model pack when there is nothing else; name `file_ids` from `list_model_files` to pick.
+      3. The files land in the workspace's `sources/` folder, with the model, its link and licence recorded. Model, Slice and Print then read them by path. No file passes through you, and no download link is needed.
 
       `download_file` returns the bytes inline (25 MB cap). Use it only when you need to inspect a file yourself.
 
@@ -61,7 +61,7 @@ mcp:
       - **Comments and ratings:** what failed, what fit, what people changed, whether it held up over time, and whether the designer replied or released a fix. Note how many comments there are against the number of makes.
       - **Files:** is there an editable source (STEP, F3D, SCAD or a customiser)? Are there size variants? Is there a profile or G-code for one of our printers and nozzles? Do the file notes match the description?
       - **Remixes:** read the parent model's comments too. A remix usually exists to fix something in the parent. If the parent's complaint is the same one this remix claims to fix, check that this remix's comments confirm the fix.
-      - **Geometry, when it matters:** import the file into a printer workspace (see above) and check its size and features with the printer service's tools, such as `get_stl_info`, or in the slicer, before you call a fit or wall thickness good.
+      - **Geometry, when it matters:** add the file to a workspace (see above) and open it with Model's `model_open` to measure it, or check it in the slicer, before you call a fit or wall thickness good.
 
       ### 3. Tell design defects from printing errors
 
@@ -144,6 +144,8 @@ web:
     mode: builtin
     except_lan: true
 data: true
+shares:
+  - { name: workspaces, mode: rw }
 secrets: [THINGIVERSE_CLIENT_ID, THINGIVERSE_CLIENT_SECRET]
 env:
   MODEL_SEARCH_PLATFORM_AUTH: "1"
@@ -151,5 +153,6 @@ env:
   MCP_HTTP_PATH: /mcp
   MODEL_SEARCH_WEB_URL: https://models.adamcoulter.au
   WEB_SECURE_COOKIE: "1"
+  BROWSE_WORKSPACE_ROOT: /shares/workspaces
 egress: [public]
 health: /healthz

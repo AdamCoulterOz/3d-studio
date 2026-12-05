@@ -22,6 +22,7 @@ import { Printables } from "./sites/printables.js";
 import { Thingiverse } from "./sites/thingiverse.js";
 import { parseKey, readKeyFile, Vault } from "./vault.js";
 import { createWebHandler } from "./web.js";
+import { WorkspaceStore } from "./workspace-store.js";
 
 const env = process.env;
 
@@ -66,7 +67,14 @@ svc.onResults = (items) => void matcher.remember(items).catch((e) => console.err
 const summarizer = new Summarizer(svc, chatgpt, stateDir, env.MODEL_SEARCH_SUMMARY_MODEL);
 
 const webUrl = env.MODEL_SEARCH_WEB_URL ?? env.PUBLIC_URL;
+// 3D Studio's shared workspaces (docs/contracts/workspaces.md), when mounted. Files we
+// write there must stay readable and writable by the other apps in the share's group.
+const workspaces = env.BROWSE_WORKSPACE_ROOT ? new WorkspaceStore(path.resolve(env.BROWSE_WORKSPACE_ROOT), "browse") : undefined;
+if (workspaces) process.umask(0o007);
+const maxWorkspaceFileBytes = Number(env.BROWSE_MAX_WORKSPACE_FILE_BYTES ?? 2 * 1024 ** 3);
 const mcpOptions = {
+  workspaces,
+  maxWorkspaceFileBytes,
   webUrl,
   maxInlineBytes: Number(env.MODEL_SEARCH_MAX_INLINE_BYTES ?? 25 * 1024 * 1024),
   maxImageBytes: Number(env.MODEL_SEARCH_MAX_IMAGE_BYTES ?? 4 * 1024 * 1024),
@@ -150,6 +158,8 @@ if (env.MCP_TRANSPORT === "stdio") {
       ai: { chatgpt, summarizer },
       saved: new SavedStore(stateDir),
       matcher,
+      workspaces,
+      maxWorkspaceFileBytes,
     });
     createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
   }
