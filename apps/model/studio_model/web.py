@@ -1,8 +1,9 @@
-"""The web viewer: Yet Another CAD Viewer's page, one per workspace, showing
-each design's latest build and updating live as the agent rebuilds.
+"""The web viewer: one page per workspace (static/viewer.html, built on <model-viewer>)
+showing one design at a time as last built, and updating live as the agent rebuilds.
 
     /                        workspaces and their designs
-    /w/<workspace>/          the viewer for one workspace
+    /w/<workspace>/          the viewer for one workspace (#<design> picks the design)
+    ...?api_designs          the workspace's designs: name, checks, size, change tags
     ...?api_updates=true     server-sent events: a design appeared, changed or went
     ...?api_object=<name>    a design's GLB
 """
@@ -12,6 +13,7 @@ import asyncio
 import hashlib
 import html
 import json
+import struct
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -22,10 +24,7 @@ from starlette.routing import Route
 from .engine import Engine
 from .workspace import WorkspaceError, Workspaces, valid_id
 
-import importlib.util
-
-# Only the location of yacv's built page: importing yacv_server would start its own server.
-FRONTEND = Path(importlib.util.find_spec("yacv_server").submodule_search_locations[0]).resolve() / "frontend"
+PAGE = (Path(__file__).parent / "static" / "viewer.html").read_text()
 
 
 def _glbs(engine: Engine, ws: str) -> dict[str, tuple[Path, str]]:
@@ -40,6 +39,40 @@ def _glbs(engine: Engine, ws: str) -> dict[str, tuple[Path, str]]:
         tag = hashlib.sha1(f"{st.st_size}:{st.st_mtime_ns}".encode()).hexdigest()[:16]
         out[d["name"]] = (glb, tag)
     return out
+
+
+FACE = {"name": "faces", "pbrMetallicRoughness": {"baseColorFactor": [0.80, 0.80, 0.78, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.6}, "doubleSided": True}
+EDGE = {"name": "edges", "pbrMetallicRoughness": {"baseColorFactor": [0.18, 0.18, 0.18, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}}
+
+
+def tidy_glb(data: bytes) -> bytes:
+    """The viewer's look for a build's GLB: plain grey faces, dark edge lines, no vertex dots.
+    The GLB keeps its geometry; only its JSON chunk (materials and primitives) changes."""
+    if len(data) < 20:
+        return data
+    magic, version, _ = struct.unpack_from("<4sII", data, 0)
+    if magic != b"glTF" or version != 2:
+        return data
+    length, kind = struct.unpack_from("<I4s", data, 12)
+    if kind != b"JSON":
+        return data
+    gltf = json.loads(data[20:20 + length])
+    rest = data[20 + length:]
+    gltf["materials"] = [FACE, EDGE]
+    for mesh in gltf.get("meshes", []):
+        prims = []
+        for prim in mesh.get("primitives", []):
+            mode = prim.get("mode", 4)
+            if mode == 0:  # points: the vertex dots
+                continue
+            prim["material"] = 1 if mode in (1, 2, 3) else 0
+            prim.get("attributes", {}).pop("COLOR_0", None)
+            prims.append(prim)
+        mesh["primitives"] = prims
+    text = json.dumps(gltf, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    out = struct.pack("<I4s", len(text), b"JSON") + text + rest
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(out)) + out
 
 
 def create_web_app(engine: Engine, poll_seconds: float = 1.0) -> Starlette:
@@ -74,13 +107,16 @@ def create_web_app(engine: Engine, poll_seconds: float = 1.0) -> Starlette:
             found = _glbs(engine, ws).get(name)
             if not found:
                 return JSONResponse({"error": "not found"}, status_code=404)
-            return FileResponse(found[0], media_type="model/gltf-binary", headers={"cache-control": "no-store", "etag": f'"{found[1]}"'})
-        if rest == "":
-            rest = "index.html"
-        f = (FRONTEND / rest).resolve()
-        if FRONTEND not in f.parents or not f.is_file():
+            body = await asyncio.to_thread(lambda: tidy_glb(found[0].read_bytes()))
+            return Response(body, media_type="model/gltf-binary", headers={"cache-control": "no-store", "etag": f'"{found[1]}"'})
+        if rest == "" and "api_designs" in q:
+            tags = {k: v[1] for k, v in _glbs(engine, ws).items()}
+            return JSONResponse({"workspace": ws, "workspace_name": engine.ws.get(ws).name,
+                                 "designs": [d for d in engine.designs(ws) if d["name"] in tags], "tags": tags},
+                                headers={"cache-control": "no-store"})
+        if rest != "":
             return Response("Not found", status_code=404)
-        return FileResponse(f)
+        return HTMLResponse(PAGE, headers={"cache-control": "no-store"})
 
     async def updates(request: Request, ws: str):
         # Exactly text/event-stream, no charset: the page checks this header to find its server.

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Model · 3D Studio</title>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js"></script>
+<style>
+  :root { color-scheme: light dark; --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --quiet:#6b6b66; --line:#e3e3de; --accent:#2f6fde; --good:#2e8b57; --bad:#c0392b; --stage:#ecece8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ececea; --quiet:#9a9a94; --line:#33332f; --accent:#6c9cf0; --good:#5cc08a; --bad:#e57266; --stage:#1b1b1a; } }
+  * { box-sizing: border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; padding-top:max(12px, env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--bg); flex-wrap:wrap; }
+  header a.home { color:inherit; text-decoration:none; font-weight:600; font-size:17px; }
+  .quiet { color:var(--quiet); font-size:13px; }
+  .spacer { flex:1; }
+  a.link { color:var(--accent); text-decoration:none; font-size:14px; }
+  nav.designs { display:flex; gap:6px; overflow-x:auto; padding:10px 20px; border-bottom:1px solid var(--line); scrollbar-width:none; }
+  nav.designs::-webkit-scrollbar { display:none; }
+  nav.designs button { flex:none; font:inherit; font-size:14px; padding:6px 12px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:inherit; cursor:pointer; display:flex; align-items:center; gap:6px; }
+  nav.designs button[aria-current="true"] { border-color:var(--accent); background:var(--accent); color:#fff; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--good); }
+  .dot.bad { background:var(--bad); }
+  .dot.none { background:var(--quiet); }
+  main { position:relative; flex:1; min-height:0; background:var(--stage); }
+  model-viewer { width:100%; height:100%; background:transparent; --poster-color:transparent; --progress-bar-color:var(--accent); }
+  .card { position:absolute; left:16px; bottom:16px; bottom:max(16px, env(safe-area-inset-bottom)); max-width:min(420px, calc(100% - 32px)); background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; box-shadow:0 4px 18px rgba(0,0,0,.08); }
+  .card h1 { font-size:16px; margin:0 0 2px; word-break:break-word; }
+  .chip { display:inline-block; font-size:12px; padding:1px 8px; border-radius:999px; border:1px solid currentColor; margin-left:6px; vertical-align:2px; }
+  .chip.good { color:var(--good); } .chip.bad { color:var(--bad); }
+  .card ul.notes { color:var(--quiet); }
+  .card ul { margin:6px 0 0; padding-left:18px; font-size:13px; color:var(--bad); max-height:30vh; overflow:auto; }
+  .tools { position:absolute; right:16px; bottom:16px; bottom:max(16px, env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; }
+  .tools button { font:inherit; font-size:13px; padding:8px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:inherit; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+  .tools button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  .empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--quiet); }
+  @media (max-width: 600px) {
+    header { padding:10px 14px; } nav.designs { padding:8px 14px; }
+    .card { left:10px; right:10px; bottom:10px; max-width:none; padding:10px 12px; }
+    .tools { right:10px; top:10px; bottom:auto; flex-direction:row; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <a class="home" href="../../">Model</a>
+  <span class="quiet" id="ws"></span>
+  <span class="spacer"></span>
+  <a class="link" id="files" href="#">Workspace files</a>
+</header>
+<nav class="designs" id="designs" aria-label="Designs"></nav>
+<main>
+  <model-viewer id="mv" camera-controls touch-action="pan-y" interaction-prompt="none" shadow-intensity="0.8" shadow-softness="0.9"
+    exposure="1.05" environment-image="neutral" camera-orbit="35deg 60deg auto" min-camera-orbit="auto auto 1%" alt="The design in 3D"></model-viewer>
+  <div class="empty" id="empty" hidden></div>
+  <div class="card" id="card" hidden></div>
+  <div class="tools" id="tools" hidden>
+    <button id="reset" title="Back to the starting view">Reset view</button>
+    <button id="edges" aria-pressed="true" title="Show or hide edge lines">Edges</button>
+  </div>
+</main>
+<script type="module">
+const ws = location.pathname.split('/').filter(Boolean).slice(-1)[0];
+const mv = document.getElementById('mv');
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let designs = [], current = null, tags = {}, showEdges = true;
+
+// The Workspace app is the site's root page: this page sits at <site>/model/w/<id>/.
+$('files').href = `../../../#/w/${ws}`;
+
+function pick() {
+  const want = decodeURIComponent(location.hash.slice(1));
+  return designs.find((d) => d.name === want) ? want : (designs[designs.length - 1] || {}).name || null;
+}
+function when(t) { if (!t) return ''; const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); }
+
+function paintNav() {
+  $('designs').hidden = designs.length < 2;
+  $('designs').innerHTML = designs.map((d) => {
+    const dot = d.valid === true ? 'dot' : d.valid === false ? 'dot bad' : 'dot none';
+    return `<button data-name="${esc(d.name)}" aria-current="${d.name === current}"><span class="${dot}"></span>${esc(d.name)}</button>`;
+  }).join('');
+  for (const b of $('designs').querySelectorAll('button')) b.onclick = () => { location.hash = encodeURIComponent(b.dataset.name); };
+}
+function paintCard() {
+  const d = designs.find((x) => x.name === current);
+  if (!d) { $('card').hidden = true; return; }
+  const size = Array.isArray(d.size_mm) ? d.size_mm.map((v) => (+v).toFixed(1)).join(' × ') + ' mm' : '';
+  const probs = Array.isArray(d.problems) ? d.problems : [];
+  const chip = d.valid === true ? '<span class="chip good">Checks pass</span>' : d.valid === false ? `<span class="chip bad">${probs.length || ''} problem${probs.length === 1 ? '' : 's'}</span>` : '';
+  $('card').innerHTML = `<h1>${esc(d.name)}${chip}</h1><div class="quiet">${[size, when(d.completed_at)].filter(Boolean).map(esc).join(' · ')}</div>` +
+    (probs.length ? `<ul class="${d.valid === false ? '' : 'notes'}">${probs.slice(0, 8).map((p) => `<li>${esc(typeof p === 'string' ? p : p.message || JSON.stringify(p))}</li>`).join('')}</ul>` : '');
+  $('card').hidden = false;
+}
+function show() {
+  current = pick();
+  paintNav(); paintCard();
+  document.title = (current ? current + ' · ' : '') + 'Model · 3D Studio';
+  if (!current) { mv.removeAttribute('src'); $('tools').hidden = true; $('empty').hidden = false; $('empty').textContent = 'No designs in this workspace yet. Build or open one with the Model app and it appears here.'; return; }
+  $('empty').hidden = true; $('tools').hidden = false;
+  const src = `?api_object=${encodeURIComponent(current)}&v=${tags[current] || ''}`;
+  if (mv.getAttribute('src') !== src) mv.setAttribute('src', src);
+}
+// The server gives each GLB two materials: faces and edges. Hiding edges makes their material clear.
+function applyEdges() {
+  const m = mv.model?.materials?.find((x) => x.name === 'edges');
+  if (!m) return;
+  m.setAlphaMode(showEdges ? 'OPAQUE' : 'BLEND');
+  m.pbrMetallicRoughness.setBaseColorFactor([0.18, 0.18, 0.18, showEdges ? 1 : 0]);
+}
+mv.addEventListener('load', applyEdges);
+$('reset').onclick = () => { mv.cameraOrbit = '35deg 60deg auto'; mv.cameraTarget = 'auto auto auto'; mv.fieldOfView = 'auto'; mv.jumpCameraToGoal(); };
+$('edges').onclick = () => { showEdges = !showEdges; $('edges').setAttribute('aria-pressed', showEdges); applyEdges(); };
+addEventListener('hashchange', show);
+
+async function load() {
+  const r = await fetch('?api_designs', { cache: 'no-store' });
+  if (!r.ok) { $('empty').hidden = false; $('empty').textContent = 'This workspace could not be found.'; return; }
+  const body = await r.json();
+  $('ws').textContent = body.workspace_name || ws;
+  designs = body.designs; tags = body.tags || {};
+  show();
+  $('ws').textContent = body.workspace_name || ws;
+}
+await load();
+// Live: the server says when a design is built again; reload the list (and the model when it changed).
+const events = new EventSource('?api_updates=true');
+let timer = null;
+events.onmessage = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
+</script>
+</body>
+</html>
