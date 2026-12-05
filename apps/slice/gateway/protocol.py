@@ -2,6 +2,7 @@
 import copy
 import json
 import math
+import os
 import time
 from workspace import NOZZLES, ORCA_MODELS, WorkspaceError, _ExportUnsettled
 
@@ -65,26 +66,42 @@ def native_tool_call(native_tools, name, arguments):
         return replacement,translated
     return name,arguments
 
-INSTRUCTIONS = ('Call workspace_create, or workspace_attach with the common ID from the printer service, then workspace_open. Pass that ID to every Orca tool call. '
-                'Wait for jobs and export before workspace_close. To hand selected printable plates to the printer service, prefer workspace_export_print_plates: it exports each requested source plate separately, waits for Orca to settle, verifies the source plate\'s retained archive G-code and matching filament metadata, and returns one receipt per successful plate with artifact_plate_index for printer inspection. '
-                'Adopt each receipt through workspace_adopt_export on the printer service. workspace_publish_file remains for an already-exported artifact: first use Orca export to write it to /artifacts/<workspace_id>/<filename>, then call workspace_publish_file with only <filename> as relative_path. '
-                'workspace_publish_file cannot read private project files, checkpoints, or an arbitrary server path. Use workspace_open with the same ID after a verified checkpoint; recovery is required after an unclean stop. Unfinished outcomes are unknown.')
+INSTRUCTIONS = ('3D Studio\'s Slice app: a hosted OrcaSlicer. It works on a 3D Studio workspace by its ID (like bracket-7k2p, from the Workspace app). '
+                'slice_open opens the slicer on that workspace for the target printer; pass the same workspace to every Orca tool. '
+                'slice_take_file copies a workspace file (sources/, design/ or slice/) next to the slicer and returns the file path to open with project_open or project_import. '
+                'When the plates are sliced, slice_export_plates saves each chosen plate in the workspace\'s slice/ folder, where the Print app takes it from. '
+                'Save the project and wait for jobs before slice_close. Slice never prints: printing is the Print app\'s job.')
+
+WORKSPACE={'type':'string','maxLength':48,'description':'The 3D Studio workspace ID, from the Workspace app (like bracket-7k2p).'}
+# Orca's own printing commands. Printing belongs to the Print app, so the slicer offers none of them.
+HIDDEN_NATIVE={'print_start','printer_send','printer_test_host','printer_status','print_pause','print_resume','print_stop'}
 CONTROL = [
- {'name':'workspace_create','description':'Create a durable cold workspace and return its ID.', 'inputSchema':{'type':'object','properties':{},'additionalProperties':False}},
- {'name':'workspace_attach','description':'Cold attach an existing common workspace ID, idempotently.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'required':['workspace_id'],'additionalProperties':False}},
- {'name':'workspace_open','description':'Open a workspace from its verified checkpoint; unclean workspaces require recovery. On a new workspace, printer_model and nozzle pick the printer preset it starts on: pass the target printer\'s model from the printer service (list_configured_printers). Without them it starts on the X2D 0.4 nozzle; a workspace opened before keeps its own printer.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'},'printer_model':{'type':'string','enum':sorted(ORCA_MODELS),'description':'The target printer\'s model, as the printer service names it (x2d, a1, ...).'},'nozzle':{'type':'string','enum':list(NOZZLES),'description':'Nozzle diameter in mm. Default 0.4.'}},'required':['workspace_id'],'additionalProperties':False}},
- {'name':'workspace_status','description':'Read worker state; optionally check a workspace ID.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'additionalProperties':False}},
- {'name':'workspace_close','description':'End the owned workspace; unfinished outcomes may be unknown.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'}},'required':['workspace_id'],'additionalProperties':False}},
- {'name':'workspace_export_print_plates','description':'Export selected zero-based source plates one at a time as sliced 3MF, wait for Orca to settle after each, verify each archive has only that retained source plate G-code and matching nonempty filament IDs, and publish verified copies to the shared printer outbox. Each success returns artifact_plate_index for the printer inspection tools. The whole composite request has a bounded 105-second deadline and returns finalized receipts plus explicit not-attempted failures when it expires; it never inspects or dispatches a print.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'},'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':0},'uniqueItems':True,'description':'Zero-based source plate indexes to hand off.'},'timeout_s':{'type':'integer','minimum':1,'maximum':NATIVE_WAIT_MAX_SECONDS,'default':NATIVE_WAIT_MAX_SECONDS,'description':'Maximum bounded time to wait for each Orca export to settle, within the composite request deadline.'}},'required':['workspace_id','plates'],'additionalProperties':False}},
- {'name':'workspace_publish_file','description':'Copy a finished export from /artifacts/<workspace_id>/<relative_path> to the shared outbox. Export there first; relative_path cannot name a private project, checkpoint, or arbitrary server file.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'},'relative_path':{'type':'string','description':'Path relative to /artifacts/<workspace_id>, created by Orca export.'}},'required':['workspace_id','relative_path'],'additionalProperties':False}},
- {'name':'workspace_export_delete','description':'Delete a published outbox copy after verifying its hash.', 'inputSchema':{'type':'object','properties':{'workspace_id':{'type':'string'},'export_id':{'type':'string'},'sha256':{'type':'string'}},'required':['workspace_id','export_id','sha256'],'additionalProperties':False}},
+ {'name':'slice_open','description':'Open the slicer on a 3D Studio workspace, from its last checkpoint if it was sliced before. The slicer holds one workspace at a time and closes it after 15 minutes without a call. On a workspace opened for the first time, printer_model and nozzle pick the printer preset it starts on: pass the target printer\'s model from the Print app (list_configured_printers). Without them it starts on the X2D 0.4 nozzle; a workspace opened before keeps its own printer.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'printer_model':{'type':'string','enum':sorted(ORCA_MODELS),'description':'The target printer\'s model, as the Print app names it (x2d, a1, ...).'},'nozzle':{'type':'string','enum':list(NOZZLES),'description':'Nozzle diameter in mm. Default 0.4.'}},'required':['workspace'],'additionalProperties':False}},
+ {'name':'slice_status','description':'Whether the slicer is busy and, with workspace, whether that workspace is the open one and has a checkpoint.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'additionalProperties':False}},
+ {'name':'slice_take_file','description':'Copy a file of the open workspace (sources/, design/ or slice/; an STL, STEP, 3MF or other model) next to the slicer and return its file path for project_open or project_import. The slicer works on the copy, so the workspace\'s own file never changes.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'path':{'type':'string','maxLength':300,'description':'The file\'s path in the workspace, like design/bracket/bracket.step or sources/stand.3mf.'}},'required':['workspace','path'],'additionalProperties':False}},
+ {'name':'slice_export_plates','description':'Export the chosen zero-based plates one at a time as sliced 3MF, wait for Orca to settle after each, check that each file holds only that plate\'s G-code with its filament IDs, and save it in the workspace\'s slice/ folder as <name>-plate-<N>.gcode.3mf (a plate with the same bytes as one already there is not saved twice). Each saved plate returns its path and SHA-256 for the Print app (queue_add with studio_workspace and studio_path). The whole request has a 105-second deadline; plates it could not reach come back as failures. It never prints.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':0},'uniqueItems':True,'description':'Zero-based plate indexes to export.'},'name':{'type':'string','maxLength':80,'description':'Short file name for the plates, like bracket. Default plate.'},'timeout_s':{'type':'integer','minimum':1,'maximum':NATIVE_WAIT_MAX_SECONDS,'default':NATIVE_WAIT_MAX_SECONDS,'description':'Longest wait for each Orca export to settle, within the request deadline.'}},'required':['workspace','plates'],'additionalProperties':False}},
+ {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
+
 class Router:
-    def __init__(self, workspace, cache, forward, clock=time.monotonic):
+    def __init__(self, workspace, cache, forward, clock=time.monotonic, studio_root=None):
         self.workspace,self.cache,self.forward,self.clock=workspace,cache,forward,clock
+        # Orca never reads or writes the shared workspaces directly, only copies.
+        self.studio_root=os.path.realpath(studio_root) if studio_root else None
         catalog=cache.get(('tools/list',False),{})
         tools=catalog.get('tools') if isinstance(catalog,dict) else None
         self.native_tools={tool.get('name') for tool in tools if isinstance(tool,dict) and isinstance(tool.get('name'),str)} if isinstance(tools,list) else set()
+    def _names_shared_path(self, value):
+        """Whether any string in a native call's arguments names a path inside the shared workspaces,
+        however it is spelled (doubled slashes, dot segments, links, a file: URL)."""
+        if not self.studio_root: return False
+        if isinstance(value,dict): return any(self._names_shared_path(item) for item in value.values())
+        if isinstance(value,list): return any(self._names_shared_path(item) for item in value)
+        if not isinstance(value,str) or '/' not in value: return False
+        text=value[len('file://'):] if value.startswith('file://') else value
+        if not text.startswith('/'): return False
+        resolved=os.path.realpath(text)
+        return resolved==self.studio_root or resolved.startswith(self.studio_root+os.sep)
     @staticmethod
     def result(req,result,modern):
         if modern: result=dict(result,resultType='complete')
@@ -128,7 +145,7 @@ class Router:
             raise _ExportUnsettled('Orca did not confirm the export operation') from exc
         if not isinstance(value,dict): raise _ExportUnsettled('Orca returned an invalid export result')
         return value
-    def _export_print_plates(self, request, headers, workspace_id, plates, timeout_s):
+    def _export_print_plates(self, request, headers, studio_workspace, plates, timeout_s, name=None):
         if timeout_s is None: timeout_s=NATIVE_WAIT_MAX_SECONDS
         # Keep below the private gateway's 120-second HTTP deadline; a timeout
         # must remain an explicit uncertain outcome rather than a lost reply.
@@ -144,7 +161,7 @@ class Router:
             idle=self._native_result(generation,request,headers,'wait',{'for':'idle','timeout_s':min(timeout_s,remaining)},deadline)
             if idle.get('satisfied') is not True:
                 raise _ExportUnsettled('Orca did not settle before the export timeout')
-        return self.workspace.export_print_plates(workspace_id,plates,export,remaining=lambda: deadline-self.clock())
+        return self.workspace.export_print_plates(studio_workspace,plates,export,remaining=lambda: deadline-self.clock(),name=name)
     def handle(self, data, headers):
         try: req=json.loads(data)
         except (ValueError,UnicodeDecodeError): return 400,b''
@@ -164,28 +181,32 @@ class Router:
             if method=='tools/list':
                 for tool in result['tools']:
                     schema=tool.setdefault('inputSchema',{'type':'object'})
-                    if tool.get('name') in {control['name'] for control in CONTROL} or 'workspace_id' in schema.get('properties',{}): return 503,b''
-                    schema.setdefault('properties',{})['workspace_id']={'type':'string','description':'Workspace ID from workspace_create or workspace_open.'}
+                    if tool.get('name') in {control['name'] for control in CONTROL} or 'workspace' in schema.get('properties',{}): return 503,b''
+                    schema.setdefault('properties',{})['workspace']=copy.deepcopy(WORKSPACE)
+                    schema['properties']['workspace']['description']='The 3D Studio workspace open in the slicer (slice_open).'
                     required=schema.setdefault('required',[])
-                    if 'workspace_id' not in required: required.append('workspace_id')
-                result['tools']+=copy.deepcopy(CONTROL)
+                    if 'workspace' not in required: required.append('workspace')
+                result['tools']=[tool for tool in result['tools'] if tool.get('name') not in HIDDEN_NATIVE]+copy.deepcopy(CONTROL)
             return 200,json.dumps(self.result(req,result,modern),separators=(',',':')).encode()
         if method!='tools/call': return 200,json.dumps(self.error(req,'Unsupported method')).encode()
         name=params.get('name'); args=params.get('arguments',{})
         if not isinstance(name,str) or not isinstance(args,dict): return 400,b''
         try:
-            if name=='workspace_create': result=self.workspace.create()
-            elif name=='workspace_attach': result=self.workspace.attach(args.get('workspace_id'))
-            elif name=='workspace_open': result=self.workspace.open(args.get('workspace_id'),args.get('printer_model'),args.get('nozzle'))
-            elif name=='workspace_status': result=self.workspace.status(args.get('workspace_id'))
-            elif name=='workspace_close': result=self.workspace.close(args.get('workspace_id'))
-            elif name=='workspace_export_print_plates': result=self._export_print_plates(req,headers,args.get('workspace_id'),args.get('plates'),args.get('timeout_s'))
-            elif name=='workspace_publish_file': result=self.workspace.publish_file(args.get('workspace_id'),args.get('relative_path'))
-            elif name=='workspace_export_delete': result=self.workspace.export_delete(args.get('workspace_id'),args.get('export_id'),args.get('sha256'))
+            studio=args.get('workspace')
+            if name=='slice_open': result=self.workspace.open_studio(studio,args.get('printer_model'),args.get('nozzle'))
+            elif name=='slice_status':
+                result=self.workspace.status(None if studio is None else self.workspace.slot(studio))
+                if studio is not None: result['workspace']=studio
+            elif name=='slice_take_file': result=self.workspace.take_file(studio,args.get('path'))
+            elif name=='slice_export_plates': result=self._export_print_plates(req,headers,studio,args.get('plates'),args.get('timeout_s'),args.get('name'))
+            elif name=='slice_close': result=self.workspace.close(self.workspace.slot(studio))
             else:
-                workspace_id=args.get('workspace_id'); generation=self.workspace.authorize(workspace_id)
+                hidden=name if name in HIDDEN_NATIVE else args.get('tool') if name in ('tool_call','tool_describe') and args.get('tool') in HIDDEN_NATIVE else None
+                if hidden: raise WorkspaceError(f'{hidden} prints or talks to a printer, which the slicer does not do. Hand the plates to the Print app with slice_export_plates.')
+                if self._names_shared_path(args): raise WorkspaceError('Orca works on copies: use slice_take_file for a workspace file, and slice_export_plates to save plates in the workspace.')
+                generation=self.workspace.authorize(self.workspace.slot(studio))
                 try:
-                    args=dict(args); args.pop('workspace_id',None)
+                    args=dict(args); args.pop('workspace',None)
                     native_name,native_args=native_tool_call(self.native_tools,name,args)
                     req['params']=dict(params,name=native_name,arguments=native_args)
                     native_headers=self._translated_headers(headers,name,native_name)

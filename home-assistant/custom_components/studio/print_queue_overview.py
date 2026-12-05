@@ -1,10 +1,10 @@
 """Every printer's print queue together: one to-do list and one sensor.
 
-These are not tied to a printer. They show whatever the printer service has
+These are not tied to a printer. They show whatever the Print app has
 published, for every printer it knows, and belong to no device. The to-do
 list spells out what the person has to do next on each printer; the sensor
 lists every queued job. AMS drying tasks (replace the desiccant, check a
-unit that stopped) join the same list. Ticking a task asks the printer service
+unit that stopped) join the same list. Ticking a task asks the Print app
 to check that it is really done.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ class _OverviewEntity:
 class PrintQueueTasks(_OverviewEntity, TodoListEntity):
     """What the person has to do for the print queues and AMS drying, across every printer.
 
-    Ticking a task asks the printer service to check it is really done: a filament step is checked
+    Ticking a task asks the Print app to check it is really done: a filament step is checked
     against what is loaded, a maintenance task is marked done, and a drying task starts the check that
     the AMS dries out again. When a check finds it is not done, the task is unticked with the reason.
     Ticking every setup step for a printer counts as its Ready button, with all of that button's checks.
@@ -115,7 +115,7 @@ class PrintQueueTasks(_OverviewEntity, TodoListEntity):
 
     @callback
     def _checked(self, event: Event) -> None:
-        """The printer service's answer to a tick: a task it found not done is unticked, with the reason."""
+        """The Print app's answer to a tick: a task it found not done is unticked, with the reason."""
         check = parse_task_check(event.data)
         if check is None or check["outcome"] != "not_done" or all(task["uid"] != check["uid"] for task in self._tasks):
             return

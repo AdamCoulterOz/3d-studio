@@ -11,17 +11,17 @@ the old MCP addresses stopped answering, with no redirect):
 
 | Folder | lab-app app | Web | MCP | Builds from | Notes |
 |---|---|---|---|---|---|
-| `apps/print` | `print` | API at https://studio.adamcoulter.au/print; file uploads come in through lab-app uploads, callback `/hooks/model` | https://mcp.adamcoulter.au/print | 3d-studio `apps/print` at `REF` (printer engine pinned in its `package-lock.json`) | State in /data: `home/`, `secrets/`. |
-| `apps/slice` | `slice` | none | https://mcp.adamcoulter.au/slice | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | State in /data: `home/`, `artifacts/`. |
+| `apps/print` | `print` | API at https://studio.adamcoulter.au/print | https://mcp.adamcoulter.au/print | 3d-studio `apps/print` at `REF` (printer engine pinned in its `package-lock.json`) | Mounts `workspaces` read-only. State in /data: `home/` (with `studio-files/`, its checked copies of plates), `secrets/`. |
+| `apps/slice` | `slice` | none | https://mcp.adamcoulter.au/slice | `orca-base` image in lab-app's registry, plus the gateway's Python files (`gateway.py`, `supervisor.py`, `workspace.py`, `protocol.py`, `orca_backend.py`, `studio_store.py`) from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | Mounts `workspaces` read-write and writes only `slice/`. State in /data: `home/`, `artifacts/`. |
 | `apps/browse` | `browse` | API at https://studio.adamcoulter.au/browse | https://mcp.adamcoulter.au/browse (scope `browse.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
 | `apps/workspace` | `workspace` | API at https://studio.adamcoulter.au/workspace | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
 | `apps/model` | `model` | API at https://studio.adamcoulter.au/model | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
 | `apps/web` | `studio-web` | https://studio.adamcoulter.au/ | none | 3d-studio `apps/web` at `REF` | Serves the one web page; keeps nothing. |
 
-Print and Slice swap files through two lab-app shared folders. The
-Print offers `print-store` and reads `print-outbox`; Slice offers
-`print-outbox` and reads `print-store`. lab-app gives each share its own setgid
-group, which both services pick up from the folder.
+All apps share files through one lab-app share, `workspaces`, which the Workspace app offers.
+Browse writes `sources/`, Model `design/`, Slice `slice/`; Print only reads, and copies a plate
+into its own storage before using it ([the workspaces contract](../contracts/workspaces.md)).
+lab-app gives the share a setgid group, which every app picks up from the folder.
 
 ## The one web app
 
@@ -55,11 +55,12 @@ Things learned on the way:
    Dockerfile as the bundle. Get Adam's OK before every apply. Tell Adam about anything marked `exposes_more`.
 4. `apply`, then check `status`.
 5. Check the app works:
-   - printer: `get_agent_readiness`, `account_status`, a fresh status of each
-     printer, and an HTTPS upload.
-   - slicer: a slice handed over with `workspace_export_print_plates` and
-     adopted with `workspace_adopt_export` on the printer.
-   - models: `site_status` and a search.
+   - print: `get_agent_readiness`, `account_status`, a fresh status of each
+     printer, and `studio_take_file` on a plate in a workspace's `slice/`.
+   - slice: `slice_open` on a workspace, `slice_take_file` of a model, a slice, and
+     `slice_export_plates` saving a plate in `slice/`.
+   - browse: `site_status` and a search.
+   - workspace and model: `workspace_list`, and a `model_build` of a small design.
    - studio-web: the site opens and each screen loads without a "not connected" message.
 6. Merge the `REF` change here.
 
@@ -67,7 +68,7 @@ Things learned on the way:
 
 Each MCP app's `mcp.guide` (in its `app.yaml`) is what agents read: lab-app
 publishes it as a skill beside the app's connector. `plugin/plugin.yaml` bundles the
-apps into one "3D Printing" plugin (`publish_plugin`). lab-app rebuilds
+apps into one "3D Studio" plugin (`publish_plugin`). lab-app rebuilds
 and re-versions the plugin whenever an app, a guide or the bundle changes, and
 claude.ai picks up the new version by itself. Update a guide whenever the
 app's MCP tools change; a guide-only apply doesn't restart the app.
@@ -86,11 +87,12 @@ Restarting the services is fine during a print.
   lab-app's build engine can build it from source, switch to OrcaSlicer's
   `deploy/orca/Dockerfile.release`.
 - lab-app creates an app's `/data` owned by the user its image runs as
-  (1000:1000 for printer and models, 10001:10001 for slicer).
-- Upload links take at most 128 MiB until lab-app supports `proxy.max_body`.
-- Models has the `THINGIVERSE_CLIENT_ID` and `THINGIVERSE_CLIENT_SECRET`
-  secrets set (from the "Model Searcher" Thingiverse app). Its callback is
-  https://models.adamcoulter.au/auth/thingiverse/callback.
+  (1000:1000 for Print and Browse, 10001:10001 for Slice).
+- Upload links (the Workspace app's `workspace_upload_link`) take up to 2 GiB.
+- Browse has the `THINGIVERSE_CLIENT_ID` and `THINGIVERSE_CLIENT_SECRET`
+  secrets set (from the "Model Searcher" Thingiverse app). Its Thingiverse callback
+  must point at Browse's current address (see apps/browse/README.md), not the retired
+  https://models.adamcoulter.au.
 - We don't change the server by hand. Copying data in or out, removing an app,
   or anything about Caddy, DNS or sign-in is a request to Home Lab. Never
   uninstall an old app copy yourself: on ZimaOS that deletes its folders.

@@ -104,3 +104,12 @@ or slice was made from). The newest line for a path is the one that counts.
 Print never prints a file in place. It copies the file into its own private
 storage, checks the copy's SHA-256 against the newest log line for that path,
 and inspects, queues and prints only that copy.
+
+## Slicing a workspace
+
+Slice keeps one private slicer workspace (Orca profile, checkpoints, exports) per 3D Studio
+workspace, keyed by the Studio ID; clients only ever name the Studio ID. Orca never opens a file
+inside the shared root: Slice copies the file into its own storage first (`slice_take_file`), and
+refuses a native call that names a path under the root. Finished plates are written into `slice/`
+by the rules above (hidden temporary name, then a link into place, never a replacement, deduplicated
+by SHA-256) and logged with their SHA-256, which is what Print checks its copy against.

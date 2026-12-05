@@ -1,4 +1,4 @@
-"""Print queue snapshots published by the printer service, kept per printer.
+"""Print queue snapshots published by the Print app, kept per printer.
 
 3D Studio's Print app owns the queue. It publishes each
 printer's queue as a Home Assistant event and listens for command events; this
@@ -6,10 +6,10 @@ module only remembers the latest snapshot and shapes commands. It has no Home
 Assistant imports so it can be tested alone.
 
 A command asks the queue to carry on. It never starts a print by itself: the
-printer service still runs its own fresh printer checks.
+Print app still runs its own fresh printer checks.
 
 Every snapshot carries a `revision` that names that view of the queue, and
-every command sends back the revision it answers. The printer service refuses
+every command sends back the revision it answers. The Print app refuses
 a command whose revision is missing or is not the current view, so a press on
 something out of date does nothing.
 """
@@ -48,7 +48,7 @@ def _state(value: Any) -> str | None:
 
 
 def _revision(value: Any) -> str | None:
-    """The printer service's name for one view of the queue, or None when absent or malformed."""
+    """The Print app's name for one view of the queue, or None when absent or malformed."""
     return value if isinstance(value, str) and _REVISION.fullmatch(value) else None
 
 
@@ -118,9 +118,9 @@ def command_payload(serial: str, action: str, revision: Any) -> dict[str, str]:
 def command_for(snapshot: dict[str, Any] | None, serial: str, action: str) -> dict[str, str]:
     """The command for the snapshot currently held, or a ValueError saying why none can be sent."""
     if snapshot is None:
-        raise ValueError("The printer service has not published this printer's queue yet")
+        raise ValueError("The Print app has not published this printer's queue yet")
     if snapshot["revision"] is None:
-        raise ValueError("The printer service did not say which view of the queue this is; update it before using the queue buttons")
+        raise ValueError("The Print app did not say which view of the queue this is; update it before using the queue buttons")
     return command_payload(serial, action, snapshot["revision"])
 
 
@@ -170,7 +170,7 @@ TASK_OUTCOMES = ("done", "not_done", "person", "gone")
 
 
 def verify_payload(snapshot: dict[str, Any] | None, task: dict[str, str], all_ticked: bool) -> dict[str, Any]:
-    """The person ticked a queue task: the printer service checks it against the printer.
+    """The person ticked a queue task: the Print app checks it against the printer.
 
     When that tick completes every setup step for the printer, `all_ticked` asks the service to treat it
     as the Ready button, bound to the view of the queue the ticks were made on.
@@ -180,7 +180,7 @@ def verify_payload(snapshot: dict[str, Any] | None, task: dict[str, str], all_ti
 
 
 def parse_task_check(data: Any) -> dict[str, Any] | None:
-    """What the printer service found when it checked a ticked task."""
+    """What the Print app found when it checked a ticked task."""
     if not isinstance(data, dict) or not isinstance(data.get("uid"), str) or data.get("outcome") not in TASK_OUTCOMES:
         return None
     return {"uid": data["uid"], "outcome": data["outcome"], "detail": _text(data.get("detail"))}

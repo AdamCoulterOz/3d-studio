@@ -130,7 +130,7 @@ def test_a_tick_is_sent_to_be_checked_and_a_failed_check_unticks_it_with_the_rea
     # The last setup step ticked asks for the Ready button's checks.
     asyncio.run(tasks.async_update_todo_item(TodoItem(uid=load.uid, summary="x", status=TodoItemStatus.COMPLETED)))
     assert hass.bus.fired[-1][1]["all_ticked"] is True and hass.bus.fired[-1][1]["text"] == "Load White PETG HF."
-    # The printer service finds the filament is not loaded: the task is unticked and says why.
+    # The Print app finds the filament is not loaded: the task is unticked and says why.
     hass.bus.check({"serial": "039TEST", "uid": load.uid, "kind": "setup", "text": "Load White PETG HF.", "outcome": "not_done", "detail": "Loaded now: Black PLA."})
     item = tasks.todo_items[1]
     assert item.status == TodoItemStatus.NEEDS_ACTION and item.description.startswith("Not done yet: Loaded now: Black PLA.")
@@ -176,7 +176,7 @@ def test_drying_tasks_join_the_list_and_a_tick_asks_the_printer_service_to_check
     assert [item.summary for item in tasks.todo_items] == ["A1: Clear the bed.", "A1: Load White PETG HF.", "X2D: replace the desiccant in AMS 1"]
     asyncio.run(tasks.async_update_todo_item(TodoItem(uid=tasks.todo_items[2].uid, summary="x", status=TodoItemStatus.COMPLETED)))
     assert hass.bus.fired == [(DRYING_COMMAND_EVENT, {"serial": "20PTEST", "action": "verify_task", "task_id": "desiccant-0"})]
-    # The printer service starts checking the new desiccant and stops asking.
+    # The Print app starts checking the new desiccant and stops asking.
     hass.bus.dry({"serial": "20PTEST", "printer": "X2D", "units": [], "tasks": []})
     assert len(tasks.todo_items) == 2
 

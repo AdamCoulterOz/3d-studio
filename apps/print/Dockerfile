@@ -10,15 +10,19 @@ ARG REPO=AdamCoulterOz/3d-studio
 ARG REF
 ARG DIR=apps/print
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget && rm -rf /var/lib/apt/lists/*
-RUN test -n "$REF" && mkdir /tmp/x /src && \
+RUN test -n "$REF" && mkdir -p /tmp/x /repo/apps/app && \
     wget -qO- "https://codeload.github.com/${REPO}/tar.gz/${REF}" | tar xz --strip-components=1 -C /tmp/x && \
-    cp -a "/tmp/x/${DIR}/." /src/
+    cp -a "/tmp/x/${DIR}/." /repo/apps/app/ && \
+    if [ -d /tmp/x/packages ]; then cp -a /tmp/x/packages /repo/packages; else mkdir /repo/packages; fi
 
 FROM ${NODE} AS build
-WORKDIR /app
-COPY --from=src /src/package.json /src/package-lock.json /src/tsconfig.json ./
+# Shared packages (packages/*) build first; the app installs them as copies (.npmrc install-links).
+COPY --from=src /repo/packages /repo/packages
+RUN for d in /repo/packages/*/; do if [ -f "$d/package.json" ]; then (cd "$d" && npm ci) || exit 1; fi; done
+WORKDIR /repo/apps/app
+COPY --from=src /repo/apps/app/package.json /repo/apps/app/package-lock.json /repo/apps/app/tsconfig.json /repo/apps/app/.npmrc ./
 RUN npm ci
-COPY --from=src /src/src ./src
+COPY --from=src /repo/apps/app/src ./src
 RUN npx tsc -p . && npm prune --omit=dev
 
 FROM ${NODE}
@@ -28,9 +32,9 @@ FROM ${NODE}
 RUN apt-get update && apt-get install -y --no-install-recommends openssl gcc libc6-dev ca-certificates python3 unzip ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /app/node_modules/ ./node_modules/
-COPY --from=build /app/dist/ ./dist/
-COPY --from=src /src/package.json /src/LICENSE ./
+COPY --from=build /repo/apps/app/node_modules/ ./node_modules/
+COPY --from=build /repo/apps/app/dist/ ./dist/
+COPY --from=src /repo/apps/app/package.json /repo/apps/app/LICENSE ./
 # Signed controls use the Bambu account session kept in /data. The Home
 # Assistant token is /data/secrets/home-assistant-token (lab-app refuses a
 # *_TOKEN_FILE env setting); a BAMBU_QUEUE_HA_TOKEN secret, if set, wins. The

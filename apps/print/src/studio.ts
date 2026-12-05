@@ -27,6 +27,8 @@ import { DryingError, DryingStore } from "./drying/store.js";
 import { DRYING_COMMAND_EVENT, DRYING_EVENT, dryingTools, handleDryingTool, isDryingTool } from "./drying/tools.js";
 import { STUDIO_ANNOTATIONS } from "./annotations.js";
 import { createPrintWeb, readLive, type WebPrinter } from "./web.js";
+import { WorkspaceStore } from "@studio/workspace-store";
+import { StudioFileError, StudioFiles, studioFileTools } from "./studio-files.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -39,6 +41,7 @@ export class Studio implements ServerExtension {
   private queueTools?: QueueTools;
   private libraryCache: { at: number; spools: Array<Record<string, any>> } | undefined;
   private web?: Server;
+  private studioFiles?: StudioFiles;
 
   constructor(private readonly env: Env) {}
 
@@ -49,13 +52,17 @@ export class Studio implements ServerExtension {
   }
 
   tools(): Tool[] {
-    return ([...queueTools, ...dryingTools] as Tool[]).map(tool => ({ ...tool, annotations: { ...STUDIO_ANNOTATIONS[tool.name], ...tool.annotations } }));
+    return ([...queueTools, ...dryingTools, ...(this.studioFiles ? studioFileTools : [])] as Tool[]).map(tool => ({ ...tool, annotations: { ...STUDIO_ANNOTATIONS[tool.name], ...tool.annotations } }));
   }
 
   async handle(name: string, args: Record<string, unknown>, context: { signal: AbortSignal }): Promise<Record<string, unknown>> {
     if (isDryingTool(name)) {
       try { return await handleDryingTool(this.drying, args); }
       catch (error) { throw new Error(error instanceof DryingError ? error.message : `AMS drying could not do that: ${messageOf(error)}`); }
+    }
+    if (name === "studio_take_file" && this.studioFiles) {
+      try { return { ...(await this.studioFiles.take(args.studio_workspace, args.studio_path)) }; }
+      catch (error) { throw new Error(error instanceof StudioFileError ? error.message : `Print could not take that file: ${messageOf(error)}`); }
     }
     if (isQueueTool(name) && this.queueTools) {
       try { return await this.queueTools.handle(name, args, context.signal); }
@@ -189,6 +196,12 @@ export class Studio implements ServerExtension {
 
   private setup(): void {
     const env = this.env;
+    // 3D Studio workspaces (the Workspace app's `workspaces` share), read only: plates are copied into /data first.
+    const studioRoot = (env.STUDIO_WORKSPACE_ROOT ?? "").trim();
+    if (studioRoot) {
+      const copies = (env.STUDIO_COPY_DIR ?? "").trim() || path.join(env.HOME ?? os.tmpdir(), "studio-files");
+      this.studioFiles = new StudioFiles(new WorkspaceStore(path.resolve(studioRoot), "print"), path.resolve(copies));
+    }
     const dir = (env.BAMBU_QUEUE_DIR ?? "").trim();
     const dryingDir = (env.BAMBU_DRYING_DIR ?? "").trim();
     let link: HomeAssistantLink | undefined;
@@ -255,10 +268,8 @@ export class Studio implements ServerExtension {
         const named = filament.tray_info_idx && filament.color ? colourNames().spool(filament.tray_info_idx, filament.color) : undefined;
         return named ? spoolName(product, named) : filament.color ? `${product} #${filament.color}` : product;
       },
-      artifact: async (workspaceId, artifactId) => {
-        const found = await this.server.readTool("workspace_artifact_info", { workspace_id: workspaceId, artifact_id: artifactId });
-        return { file_path: String(found.file_path), sha256: String(found.sha256), filename: String(found.filename) };
-      },
+      ...(this.studioFiles ? { studio: (workspace: string, studioPath: string) => this.studioFiles!.take(workspace, studioPath)
+        .catch(error => { throw new QueueError(error instanceof Error ? error.message : String(error)); }) } : {}),
       presetName: model => BAMBU_MODEL_PRESETS[model],
       live: async printer => ({ ...(await this.live(printer)), trays: await this.trays(printer) }),
       fitted: async printer => {

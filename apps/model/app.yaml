@@ -53,9 +53,10 @@ mcp:
 
       ## Handing on
 
-      A design's files stay in `design/<name>/` of the workspace. Slice doesn't read 3D Studio workspaces
-      yet, so a design has no direct path to slicing: say so to the person. Never move file bytes through
-      the conversation, and never print from Model.
+      A design's files stay in `design/<name>/` of the workspace. To slice one, Slice opens the same
+      workspace and takes the file by path (`slice_take_file` with `design/<name>/<name>.step`, or the STL);
+      give the person or the next step that path. Listing or adding files is the Workspace app's job. Never
+      move file bytes through the conversation, and never print from Model.
 api:
   port: 3001
   site: { name: studio, path: /model }

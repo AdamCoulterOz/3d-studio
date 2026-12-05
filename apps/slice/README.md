@@ -1,14 +1,17 @@
 # Slice
 
-A hosted OrcaSlicer for 3D Studio: agents open a workspace's models, pick printer, filament and
-process presets, slice, and hand verified plates to Print. MCP at `https://mcp.adamcoulter.au/slice`.
+A hosted OrcaSlicer for 3D Studio: agents open a 3D Studio workspace's models, pick printer,
+filament and process presets, slice, and save checked plates in the workspace's `slice/` folder,
+where Print takes them from. MCP at `https://mcp.adamcoulter.au/slice`.
 
 OrcaSlicer's own MCP server does the slicing; it is part of upstream OrcaSlicer. This app adds the
-gateway in front of it: one Orca process per workspace, sign-in behind lab-app, and the export store
-that hands plates to Print.
+gateway in front of it: one Orca process at a time on one workspace (keyed by the Studio workspace
+ID), sign-in behind lab-app, copies of workspace files for Orca to open, and the plate export into
+`slice/` (`studio_store.py`, following `docs/contracts/workspaces.md`). Orca's own printing commands
+are switched off; printing is Print's job.
 
-- `gateway/`: the gateway (`gateway.py`, `supervisor.py`, `export_store.py`, `workspace.py` and
-  friends), its tests, and the image build files. It came from the OrcaSlicer fork's `deploy/orca`
+- `gateway/`: the gateway (`gateway.py`, `supervisor.py`, `workspace.py`, `protocol.py`,
+  `studio_store.py` and friends), its tests, and the image build files. It came from the OrcaSlicer fork's `deploy/orca`
   with its history. Run its tests with `python3 -m unittest` in that folder; `test_linux_process`
   starts and kills real processes and a D-Bus session bus, and checks the whole machine for
   leftover processes, so run it in a container of its own with `dbus-daemon` (CI does).

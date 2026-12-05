@@ -11,7 +11,7 @@
 !workspace.py
 !protocol.py
 !orca_backend.py
-!export_store.py
+!studio_store.py
 !orca-session
 !verify_bundle.py
 !LICENSE.gateway.txt

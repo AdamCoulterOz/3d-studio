@@ -37,7 +37,7 @@ The full rules: [contracts/workspaces.md](contracts/workspaces.md).
 An app lists the apps it calls under `calls:` in its `app.yaml`. lab-app then gives it
 `LABAPP_TOKEN`, and it calls `https://mcp.adamcoulter.au/<app>` as a normal MCP client with
 `Authorization: Bearer $LABAPP_TOKEN`. The called app sees `X-Auth-App: <caller>`; when a person calls,
-that header is absent. For example, Print calls Model for `cad_run` and `cad_check_fit`.
+that header is absent. No app uses `calls:` today: each app does its own job, and apps hand work on through the shared workspace instead.
 
 ## Sign-in
 

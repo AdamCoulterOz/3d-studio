@@ -1,4 +1,4 @@
-"""The print queue feed keeps the printer service's latest snapshot per printer."""
+"""The print queue feed keeps the Print app's latest snapshot per printer."""
 import pytest
 
 from print_queue_feed import COMMANDS, QUEUE_COMMAND_EVENT, QUEUE_EVENT, QueueFeed, combined_queue, command_for, command_payload, parse_snapshot, queue_tasks

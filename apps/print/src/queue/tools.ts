@@ -26,8 +26,8 @@ export interface QueueToolPorts {
   /** The plate's filaments in the order print_3mf's ams_slots takes them. */
   filaments(filePath: string, plateIndex: number): Promise<Array<Omit<QueueFilament, "label">>>;
   filamentLabel(filament: Omit<QueueFilament, "label">): string;
-  /** A verified workspace artifact's server path. */
-  artifact(workspaceId: string, artifactId: string): Promise<{ file_path: string; sha256: string; filename: string }>;
+  /** A plate from a 3D Studio workspace, copied into this server's storage and checked against the workspace log. */
+  studio?(workspace: string, studioPath: string): Promise<{ file_path: string; sha256: string; filename: string }>;
   presetName(model: string): ((nozzle: string) => string) | undefined;
   live(printer: PrinterRef): Promise<{ state: string | null; nozzles: number[] | null; trays: LoadedTray[] }>;
   librarySpools(): Promise<Array<Record<string, any>> | null>;
@@ -116,17 +116,14 @@ export const queueTools: Tool[] = [
       printer: printerArg,
       at_front: { type: "boolean", description: "Put these jobs ahead of the waiting ones (never ahead of one that is printing). Default false: add to the back." },
       jobs: { type: "array", minItems: 1, maxItems: 50, description: "The plates to queue, in the order they should print.", items: { type: "object", additionalProperties: false, properties: {
-        workspace_id: { type: "string", description: "Workspace holding the sliced artifact (with artifact_id)." },
-        artifact_id: { type: "string", description: "The sliced .gcode.3mf artifact, as adopted from the slicer." },
-        file_path: { type: "string", description: "Instead of workspace_id and artifact_id: a sliced 3MF on this server's own disk." },
+        studio_workspace: { type: "string", maxLength: 48, description: "The 3D Studio workspace the plate is in (its ID from the Workspace app, like bracket-7k2p)." },
+        studio_path: { type: "string", maxLength: 300, description: "The sliced plate's path in that workspace, like slice/bracket-plate-1.gcode.3mf. Print copies it and checks the copy against the SHA-256 the workspace log recorded." },
+        file_path: { type: "string", description: "Instead of studio_path: a copy Print already holds, as studio_take_file returned it. Still pass studio_workspace and studio_path so the web app shows the print with its job." },
         plate_index: { type: "integer", minimum: 0, description: "Zero-based plate inside the sliced file (the export receipt's artifact_plate_index). Default 0." },
         quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "How many copies of this plate to print. Default 1." },
         name: { type: "string", maxLength: 120, description: "What the person will see, such as Bracket plate 2." },
         project: { type: "string", maxLength: 120, description: "The project this plate belongs to." },
-        studio_workspace: { type: "string", maxLength: 48, description: "The 3D Studio workspace this plate was made in (its ID from the Workspace app), so the web app shows the print with that job. It is not workspace_id, which names this server's own file store." },
-        studio_path: { type: "string", maxLength: 300, description: "With studio_workspace: the plate's path inside that workspace, such as slice/bracket.gcode.3mf, so the web app marks that plate as queued or printing. A label only; the file printed is the one named by workspace_id and artifact_id, or file_path." },
-        project_workspace_id: { type: "string", description: "Optional: workspace of the unsliced source project, kept so the job can be sliced again for another setup." },
-        project_artifact_id: { type: "string", description: "Optional: the unsliced source project artifact." },
+        project_path: { type: "string", maxLength: 300, description: "Optional: the unsliced project in the same workspace (like slice/bracket.3mf), kept so the job can be sliced again for another setup." },
       } } },
     } },
   },
@@ -146,8 +143,7 @@ export const queueTools: Tool[] = [
       quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "New total number of copies; not below the copies already printed." },
       position: { type: "integer", minimum: 0, description: "New zero-based place in its printer's queue." },
       remove: { type: "boolean", description: "Take the job out of the queue." },
-      workspace_id: { type: "string", description: "With artifact_id: a replacement sliced artifact." },
-      artifact_id: { type: "string", description: "The replacement sliced artifact." },
+      studio_path: { type: "string", maxLength: 300, description: "A replacement sliced plate in the job's own 3D Studio workspace, like slice/bracket-plate-1-petg.gcode.3mf." },
       plate_index: { type: "integer", minimum: 0, description: "Plate inside the replacement file. Default 0." },
     } },
   },
@@ -367,14 +363,13 @@ export class QueueTools {
     };
   }
 
-  private async source(entry: Record<string, any>, workspaceKey = "workspace_id", artifactKey = "artifact_id"): Promise<{ file_path: string; filename: string } | undefined> {
-    const workspace = text(entry[workspaceKey]), artifact = text(entry[artifactKey]);
-    if (workspace || artifact) {
-      if (!workspace || !artifact) throw new QueueError(`${workspaceKey} and ${artifactKey} go together.`);
-      const found = await this.ports.artifact(workspace, artifact);
-      return { file_path: found.file_path, filename: found.filename };
-    }
-    return undefined;
+  /** A plate copied out of a 3D Studio workspace into Print's own storage, checked against the workspace log. */
+  private async fromStudio(workspace: unknown, rel: unknown, label: string): Promise<{ file_path: string; filename: string }> {
+    const id = studioWorkspace(workspace), at = studioPath(rel);
+    if (!id || !at) throw new QueueError(`${label} needs studio_workspace and a path inside it.`);
+    if (!this.ports.studio) throw new QueueError("This Print app has no 3D Studio workspaces set up.");
+    const copy = await this.ports.studio(id, at);
+    return { file_path: copy.file_path, filename: copy.filename };
   }
 
   private async add(args: Record<string, any>) {
@@ -389,12 +384,12 @@ export class QueueTools {
       for (const [index, entry] of args.jobs.entries()) {
         if (!entry || typeof entry !== "object") throw new QueueError("Each job is an object.");
         const label = `jobs[${index}]`;
-        let source = await this.source(entry);
-        if (!source) {
-          const file = text(entry.file_path);
-          if (!file || file.includes("\0") || !fs.existsSync(file)) throw new QueueError(`${label} needs workspace_id and artifact_id, or a file_path that exists on this server.`);
+        let source: { file_path: string; filename: string };
+        const file = text(entry.file_path);
+        if (file) {
+          if (file.includes("\0") || !fs.existsSync(file)) throw new QueueError(`${label}.file_path is not a file Print holds; take it with studio_take_file, or pass studio_path instead.`);
           source = { file_path: file, filename: file.split(/[\\/]/).pop() ?? "plate.gcode.3mf" };
-        }
+        } else source = await this.fromStudio(entry.studio_workspace, entry.studio_path, label);
         const plateIndex = integer(entry.plate_index, 0, 0, 999, `${label}.plate_index`);
         const quantity = integer(entry.quantity, 1, 1, MAX_QUANTITY, `${label}.quantity`);
         let checked;
@@ -402,7 +397,7 @@ export class QueueTools {
         catch (error) { throw new QueueError(`${label} (${source.filename}, plate ${plateIndex}) was refused for ${printer.name}: ${error instanceof Error ? error.message : "inspection failed"}`); }
         const id = newId();
         allocated.push(id); // before any copy, so a failed copy's files are removed with the rest
-        const project = await this.source(entry, "project_workspace_id", "project_artifact_id");
+        const project = text(entry.project_path) ? await this.fromStudio(entry.studio_workspace, entry.project_path, `${label}.project_path`) : undefined;
         const job: QueueJob = {
           id, name: text(entry.name)?.slice(0, 120) ?? source.filename.replace(/(\.gcode)?\.3mf$/i, ""), project: text(entry.project)?.slice(0, 120) ?? null,
           workspace: studioWorkspace(entry.studio_workspace),
@@ -448,7 +443,7 @@ export class QueueTools {
     if (!located) throw new QueueError("No queued job has that job_id. See queue_list.");
     const printer = this.printerFor(located.serial);
     const active = ["starting", "printing"].includes(located.job.state);
-    const replacement = await this.source(args);
+    const replacement = text(args.studio_path) ? await this.fromStudio(located.job.workspace, args.studio_path, "studio_path") : undefined;
     if (active && (args.remove === true || args.position !== undefined || replacement)) throw new QueueError(`${located.job.name} is ${located.job.state}; only its quantity can change now. Cancel the print on the printer first if it must stop.`);
     let checked: Awaited<ReturnType<QueueTools["check"]>> | undefined;
     const plateIndex = integer(args.plate_index, 0, 0, 999, "plate_index");
@@ -472,7 +467,7 @@ export class QueueTools {
         }
       }
       if (kept && checked) {
-        job.file = kept; job.plate_index = plateIndex; job.setup = checked.setup;
+        job.file = kept; job.plate_index = plateIndex; job.setup = checked.setup; job.workspace_path = studioPath(args.studio_path);
         resetJob(job);
       }
       if (args.position !== undefined) {

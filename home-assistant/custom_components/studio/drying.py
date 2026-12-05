@@ -1,10 +1,10 @@
-"""AMS drying entities: the drying itself is run by the printer service.
+"""AMS drying entities: the drying itself is run by the Print app.
 
-For each AMS 2 Pro or AMS HT the printer service reports, there is a mode
+For each AMS 2 Pro or AMS HT the Print app reports, there is a mode
 select, set point and limit numbers, an absolute humidity sensor, a status
 sensor that says what it is doing and why, and a desiccant sensor. Changing a
-setting sends a command event; the printer service checks it and publishes the
-result. Units appear once the printer service has published them, and are
+setting sends a command event; the Print app checks it and publishes the
+result. Units appear once the Print app has published them, and are
 unavailable while it is not publishing.
 """
 from __future__ import annotations

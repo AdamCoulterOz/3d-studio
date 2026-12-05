@@ -34,7 +34,7 @@ class GatewayTests(unittest.TestCase):
     def setUp(self): Upstream.calls.clear()
     def request(self, body=b'{}', **headers):
         conn = UnixConnection(self.path)
-        conn.request('POST', '/3d-printing/slicer', body, headers={'Host':'orca.example', 'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json', **headers})
+        conn.request('POST', '/mcp', body, headers={'Host':'orca.example', 'Authorization':'Bearer '+TOKEN, 'Content-Type':'application/json', **headers})
         r=conn.getresponse(); out=(r.status,r.read()); conn.close(); return out
     def test_forwards_protocol_forms_once(self):
         for body in (b'{"jsonrpc":"2.0","id":1,"method":"initialize"}', b'{"jsonrpc":"2.0","id":2,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}'):
@@ -148,13 +148,17 @@ shutdown_or_exit(w,server,timeout=float(sys.argv[3]))
                     if p.poll() is None: p.kill(); p.wait()
 
 class IntegratedProtocolTests(unittest.TestCase):
-    def test_unix_gateway_never_forwards_without_workspace_id(self):
+    def test_unix_gateway_never_forwards_without_the_open_workspace(self):
         import json
         from protocol import Router
+        from studio_store import StudioStore
+        from test_studio import make_workspace
         from workspace import Workspace
         class Backend:
             def __init__(self): self.ids=set()
             def create(self,i): self.ids.add(i)
+            def attach(self,i):
+                created=i not in self.ids; self.ids.add(i); return created
             def exists(self,i): return i in self.ids
             def can_open(self,i): return i in self.ids
             def describe(self,i): return {'recovery_required':False,'has_checkpoint':False}
@@ -162,20 +166,21 @@ class IntegratedProtocolTests(unittest.TestCase):
             def checkpoint(self,g): return False
             def stop(self,g): return True
         seen=[]
-        workspace=Workspace(Backend())
-        router=Router(workspace,{},lambda g,d,h:(seen.append(json.loads(d)) or (200,b'{}')))
         with tempfile.TemporaryDirectory() as d:
+            make_workspace(d+'/workspaces','bracket-7k2p')
+            workspace=Workspace(Backend(),studio=StudioStore(d+'/workspaces'))
+            router=Router(workspace,{},lambda g,d,h:(seen.append(json.loads(d)) or (200,b'{}')))
             path=d+'/mcp.sock'; server=Server(path,TOKEN,'orca.example');server.router=router
             threading.Thread(target=server.serve_forever,daemon=True).start()
             def send(name,args):
                 c=UnixConnection(path); body=json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':args}})
-                c.request('POST','/3d-printing/slicer',body,headers={'Host':'orca.example','Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'})
+                c.request('POST','/mcp',body,headers={'Host':'orca.example','Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'})
                 r=c.getresponse(); payload=json.loads(r.read());c.close();return payload
             try:
                 self.assertTrue(send('slice',{})['result']['isError']); self.assertEqual(seen,[])
-                made=send('workspace_create',{}); wid=json.loads(made['result']['content'][0]['text'])['workspace_id']
-                send('workspace_open',{'workspace_id':wid}); send('slice',{'workspace_id':wid});self.assertEqual(len(seen),1)
-                self.assertNotIn('workspace_id',seen[0]['params']['arguments'])
+                self.assertFalse(send('slice_open',{'workspace':'bracket-7k2p'})['result'].get('isError'))
+                send('slice',{'workspace':'bracket-7k2p'});self.assertEqual(len(seen),1)
+                self.assertNotIn('workspace',seen[0]['params']['arguments'])
             finally: server.shutdown();server.server_close()
 
 class PlatformServerTests(unittest.TestCase):

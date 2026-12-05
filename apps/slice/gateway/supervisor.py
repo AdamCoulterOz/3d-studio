@@ -10,7 +10,7 @@ from gateway import PlatformServer, Server, token_from_file
 from orca_backend import OrcaBackend
 from protocol import Router
 from workspace import Workspace, shutdown_or_exit
-from export_store import ExportStore, limits
+from studio_store import StudioStore
 
 # ORCA_GATEWAY_PLATFORM_AUTH=1: listen on ORCA_GATEWAY_LISTEN (host:port) for a
 # platform that signs callers in; otherwise the private Unix socket and bearer.
@@ -31,18 +31,11 @@ root=Path(os.environ.get('ORCA_STATE_ROOT','/home/orca'))/'.config'/'orca-shared
 artifacts=os.environ.get('ORCA_ARTIFACT_ROOT','/artifacts')
 if not os.path.isabs(artifacts): raise SystemExit('invalid ORCA_ARTIFACT_ROOT')
 backend=OrcaBackend(root,os.environ.get('ORCA_PROFILE_TEMPLATE'),artifacts)
-export_store=None
-export_dir=os.environ.get('ORCA_EXPORT_DIR')
-if export_dir:
-    gid=os.environ.get('ORCA_ARTIFACT_GROUP_GID','')
-    if not gid:
-        # A shared folder whose platform sets its group with setgid supplies it.
-        st=os.stat(export_dir)
-        if not st.st_mode & 0o2000: raise SystemExit('set ORCA_ARTIFACT_GROUP_GID or use a setgid export folder')
-        gid=str(st.st_gid)
-    if not gid.isascii() or not gid.isdigit() or int(gid)>2147483647: raise SystemExit('invalid artifact group GID')
-    export_store=ExportStore(export_dir,int(gid),artifacts,*limits(os.environ))
-workspace=Workspace(backend,int(os.environ.get('ORCA_IDLE_SECONDS','900')),int(os.environ.get('ORCA_HARD_SECONDS','14400')),export_store=export_store)
+# The shared 3D Studio workspaces (lab-app's `workspaces` share). Slice writes only their slice/ folders.
+studio_root=os.environ.get('ORCA_STUDIO_ROOT')
+if not studio_root or not os.path.isabs(studio_root): raise SystemExit('set ORCA_STUDIO_ROOT to the 3D Studio workspaces folder')
+studio=StudioStore(studio_root,'slice')
+workspace=Workspace(backend,int(os.environ.get('ORCA_IDLE_SECONDS','900')),int(os.environ.get('ORCA_HARD_SECONDS','14400')),studio=studio)
 
 def native(body, token, headers=None, timeout_s=120):
     if not isinstance(timeout_s,int) or isinstance(timeout_s,bool) or not 1<=timeout_s<=120: raise ValueError('invalid native timeout')
@@ -103,7 +96,7 @@ try:
     else: server=Server('/run/orca-gateway/mcp.sock',token,host)
     cache=probe()
     backend.set_native_tools(cache[('tools/list',False)])
-    server.router=Router(workspace,cache,forward)
+    server.router=Router(workspace,cache,forward,studio_root=studio_root)
     server.timeout=1
     running=True
     def stop(*_):

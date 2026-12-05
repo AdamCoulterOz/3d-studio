@@ -1,11 +1,11 @@
-"""AMS drying snapshots published by the printer service, kept per printer.
+"""AMS drying snapshots published by the Print app, kept per printer.
 
 3D Studio's Print app runs automatic drying for each AMS 2 Pro
 and AMS HT. It publishes what each unit is doing as a Home Assistant event and
 listens for command events; this module only remembers the latest snapshot and
 shapes commands. It has no Home Assistant imports so it can be tested alone.
 
-A setting changed here is a request: the printer service checks it against its
+A setting changed here is a request: the Print app checks it against its
 own limits and against the loaded filaments before it heats anything.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ MODES = ("off", "full", "keep_dry")
 PHASES = ("idle", "heating", "cooling", "manual", "suspended")
 DESICCANT_STATES = ("ok", "replace", "verifying")
 
-# The printer service's own limits for each setting.
+# The Print app's own limits for each setting.
 SETTINGS = {
     "setpoint_gm3": (1.0, 15.0),
     "hysteresis_gm3": (0.1, 3.0),
@@ -28,7 +28,7 @@ SETTINGS = {
     "keep_dry_max_hours": (1, 12),
 }
 
-# The printer service publishes at least every five minutes while it runs. A snapshot older than this is
+# The Print app publishes at least every five minutes while it runs. A snapshot older than this is
 # from a service that has stopped, so its units are shown as unavailable rather than as current.
 STALE_AFTER = 15 * 60
 
@@ -134,7 +134,7 @@ def configure_payload(serial: str, ams_id: int, **changes: Any) -> dict[str, Any
 
 
 def verify_payload(serial: str, task_id: str) -> dict[str, str]:
-    """The person ticked a drying task: the printer service checks it is really done."""
+    """The person ticked a drying task: the Print app checks it is really done."""
     return {"serial": serial.upper(), "action": "verify_task", "task_id": task_id}
 
 

@@ -1,64 +1,92 @@
 import json
+import tempfile
 import unittest
-from protocol import Router
+from pathlib import Path
+from protocol import HIDDEN_NATIVE, Router
+from studio_store import StudioStore
+from test_studio import make_workspace
 from workspace import Workspace
+WS='bracket-7k2p'
 class Backend:
-    def __init__(self): self.ids=set()
+    def __init__(self, artifacts=None): self.ids=set(); self.artifacts=artifacts
+    def artifact_dir(self,i): return Path(self.artifacts)/i
     def create(self,i): self.ids.add(i)
     def attach(self,i):
         created=i not in self.ids; self.ids.add(i); return created
     def exists(self,i): return i in self.ids
     def can_open(self,i): return i in self.ids
     def describe(self,i): return {'recovery_required':False,'has_checkpoint':False}
-    def start(self,g,t,i): self.token=t
+    def start(self,g,t,i,printer=None): self.token=t; self.printer=printer
     def checkpoint(self,g): return False
     def commit_checkpoint(self,g): return False
     def stop(self,g): return True
     def publication_idle(self,g,timeout=30): return True
 
 class ExportWorkspace:
-    def export_print_plates(self,workspace_id,plates,export,remaining=None):
-        export(9,plates[0],'/artifacts/'+workspace_id+'/generated.gcode.3mf')
-        return {'workspace_id':workspace_id,'exports':[{'source_plate_index':plates[0],'artifact_plate_index':plates[0],'receipt':{'export_id':'x'}}],'failures':[]}
+    def export_print_plates(self,workspace,plates,export,remaining=None,name=None):
+        export(9,plates[0],'/artifacts/x/generated.gcode.3mf')
+        return {'workspace':workspace,'plates':[{'path':'slice/plate-plate-3.gcode.3mf','source_plate_index':plates[0],'artifact_plate_index':plates[0]}],'failures':[]}
 class Tests(unittest.TestCase):
     def setUp(self):
-        self.w=Workspace(Backend()); self.sent=[]
-        cache={('tools/list',False):{'tools':[{'name':'slice','inputSchema':{'type':'object','properties':{}}}]},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':[{'name':'slice','inputSchema':{'type':'object','properties':{}}}]}}
-        self.r=Router(self.w,cache,lambda g,d,h:(self.sent.append((g,json.loads(d))) or (200,b'{}')))
+        self.temp=tempfile.TemporaryDirectory(); base=Path(self.temp.name)
+        self.studio_root=base/'workspaces'; self.folder=make_workspace(self.studio_root,WS)
+        self.w=Workspace(Backend(base/'art'),studio=StudioStore(self.studio_root)); self.sent=[]
+        native=[{'name':'slice','inputSchema':{'type':'object','properties':{}}},{'name':'print_start','inputSchema':{'type':'object','properties':{}}},{'name':'tool_call','inputSchema':{'type':'object','properties':{}}}]
+        cache={('tools/list',False):{'tools':native},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':native}}
+        self.r=Router(self.w,cache,lambda g,d,h:(self.sent.append((g,json.loads(d))) or (200,b'{}')),studio_root=self.studio_root)
+    def tearDown(self): self.temp.cleanup()
+    def text(self,name,arguments):
+        result=self.call('tools/call',{'name':name,'arguments':arguments})[1]['result']
+        return result,json.loads(result['content'][0]['text']) if not result.get('isError') else result['content'][0]['text']
     def call(self,method,params=None):
         status,body=self.r.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':method,'params':params or {}}).encode(),{})
         return status,json.loads(body)
-    def test_catalog_requires_lease_in_both_protocol_eras(self):
+    def test_catalog_takes_the_studio_workspace_and_offers_no_printing(self):
         for p in ({},{'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}):
-            r=self.call('tools/list',p)[1]['result']; self.assertIn('workspace_id',r['tools'][0]['inputSchema']['required']);self.assertEqual(r['tools'][1]['name'],'workspace_create')
-    def test_native_cannot_run_without_owned_lease(self):
-        self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{}})[1]['result']['isError'])
-        began=self.call('tools/call',{'name':'workspace_create','arguments':{}})[1]
-        lease=json.loads(began['result']['content'][0]['text'])['workspace_id']
-        self.call('tools/call',{'name':'workspace_open','arguments':{'workspace_id':lease}})
-        self.call('tools/call',{'name':'slice','arguments':{'workspace_id':lease,'plate':1}})
+            tools=self.call('tools/list',p)[1]['result']['tools']
+            names=[tool['name'] for tool in tools]
+            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_export_plates','slice_close'])
+            self.assertIn('workspace',tools[0]['inputSchema']['required'])
+            self.assertFalse(any(name.startswith('workspace_') for name in names))
+            composite=next(tool for tool in tools if tool['name']=='slice_export_plates')
+            self.assertEqual(composite['inputSchema']['properties']['timeout_s']['maximum'],50)
+        self.assertTrue({'print_start','printer_send','print_stop'}<=HIDDEN_NATIVE)
+    def test_native_runs_only_on_the_open_studio_workspace(self):
+        self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace':WS}})[1]['result']['isError'])
+        result,opened=self.text('slice_open',{'workspace':WS,'printer_model':'a1'})
+        self.assertEqual(opened['workspace'],WS); self.assertEqual(self.w.backend.printer,('Bambu Lab A1','0.4'))
+        self.call('tools/call',{'name':'slice','arguments':{'workspace':WS,'plate':1}})
         self.assertEqual(self.sent[0][1]['params']['arguments'],{'plate':1})
-        self.call('tools/call',{'name':'workspace_close','arguments':{'workspace_id':lease}})
-        self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace_id':lease}})[1]['result']['isError'])
+        make_workspace(self.studio_root,'other-1234')
+        self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace':'other-1234'}})[1]['result']['isError'])
+        result,status=self.text('slice_status',{'workspace':WS}); self.assertTrue(status['active']); self.assertEqual(status['workspace'],WS)
+        self.text('slice_close',{'workspace':WS})
+        self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace':WS}})[1]['result']['isError'])
+        self.assertEqual(len(self.sent),1)
+    def test_unknown_workspace_is_refused(self):
+        result,message=self.text('slice_open',{'workspace':'nope-1234'})
+        self.assertTrue(result['isError']); self.assertIn('no workspace',message)
+    def test_printing_and_shared_paths_never_reach_orca(self):
+        self.text('slice_open',{'workspace':WS})
+        for name,args in (('print_start',{}),('tool_call',{'tool':'printer_send'})):
+            result,message=self.text(name,dict(args,workspace=WS))
+            self.assertTrue(result['isError']); self.assertIn('Print app',message)
+        root=str(self.studio_root)
+        for path in (root+'/'+WS+'/slice/x.3mf', root.replace('/workspaces','//workspaces')+'/'+WS+'/sources/a.3mf',
+                     root+'/../workspaces/'+WS+'/design/b.step', 'file://'+root+'/'+WS, root):
+            result,message=self.text('slice',{'workspace':WS,'paths':[path],'overwrite':True})
+            self.assertTrue(result['isError'],path); self.assertIn('slice_take_file',message)
+        self.assertEqual(self.sent,[])
+    def test_take_file_returns_a_private_copy(self):
+        (self.folder/'design'/'bracket').mkdir(); (self.folder/'design'/'bracket'/'bracket.step').write_bytes(b'STEP')
+        self.text('slice_open',{'workspace':WS})
+        result,copy=self.text('slice_take_file',{'workspace':WS,'path':'design/bracket/bracket.step'})
+        self.assertFalse(result.get('isError')); self.assertFalse(copy['file'].startswith(str(self.studio_root)))
+        self.assertEqual(Path(copy['file']).read_bytes(),b'STEP')
     def test_instructions_teach_workflow(self):
         instructions=self.call('initialize')[1]['result']['instructions']
-        self.assertTrue(instructions.startswith('Call workspace_create'))
-        self.assertIn('/artifacts/<workspace_id>/<filename>',instructions)
-    def test_shared_id_attach_and_control_catalog_in_both_protocols(self):
-        wid='a'*43
-        for i in range(2):
-            result=self.call('tools/call',{'name':'workspace_attach','arguments':{'workspace_id':wid}})[1]['result']
-            body=json.loads(result['content'][0]['text']); self.assertEqual(body['workspace_id'],wid); self.assertEqual(body['created'],i==0)
-        for params in ({},{'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}):
-            tools=self.call('tools/list',params)[1]['result']['tools']
-            names={tool['name'] for tool in tools}
-            self.assertTrue({'workspace_attach','workspace_export_print_plates','workspace_publish_file','workspace_export_delete'}<=names)
-            composite=next(tool for tool in tools if tool['name']=='workspace_export_print_plates')
-            self.assertEqual(composite['inputSchema']['properties']['timeout_s']['maximum'],50)
-            self.assertEqual(composite['inputSchema']['properties']['timeout_s']['default'],50)
-            publish=next(tool for tool in tools if tool['name']=='workspace_publish_file')
-            self.assertIn('/artifacts/<workspace_id>/<relative_path>',publish['description'])
-            self.assertIn('/artifacts/<workspace_id>',publish['inputSchema']['properties']['relative_path']['description'])
+        self.assertTrue(instructions.startswith("3D Studio's Slice app"))
+        for name in ('slice_open','slice_take_file','slice_export_plates','slice_close'): self.assertIn(name,instructions)
     def test_composite_export_uses_native_export_then_wait_with_native_headers(self):
         sent=[]
         def forward(generation,data,headers):
@@ -67,11 +95,11 @@ class Tests(unittest.TestCase):
             value={'path':request['params']['arguments']['path']} if name=='export' else {'satisfied':True}
             return 200,json.dumps({'jsonrpc':'2.0','id':1,'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
         cache={('tools/list',False):{'tools':[]},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':[]}}
-        router=Router(ExportWorkspace(),cache,forward); wid='a'*43
-        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'workspace_export_print_plates','arguments':{'workspace_id':wid,'plates':[2]}}}).encode(),{'Mcp-Name':'workspace_export_print_plates'})
+        router=Router(ExportWorkspace(),cache,forward)
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_export_plates','arguments':{'workspace':WS,'plates':[2]}}}).encode(),{'Mcp-Name':'slice_export_plates'})
         result=json.loads(body)['result']; self.assertEqual(status,200); self.assertFalse(result.get('isError'))
         self.assertEqual([entry[1]['params']['name'] for entry in sent],['export','wait'])
-        self.assertEqual(sent[0][1]['params']['arguments'],{'path':'/artifacts/'+wid+'/generated.gcode.3mf','format':'sliced_3mf','plates':2,'overwrite':False})
+        self.assertEqual(sent[0][1]['params']['arguments'],{'path':'/artifacts/x/generated.gcode.3mf','format':'sliced_3mf','plates':2,'overwrite':False})
         self.assertEqual(sent[1][1]['params']['arguments'],{'for':'idle','timeout_s':50})
         self.assertEqual([entry[2]['Mcp-Name'] for entry in sent],['export','wait'])
         self.assertEqual([entry[2]['X-Orca-Composite-Timeout-S'] for entry in sent],['105','105'])
@@ -87,7 +115,7 @@ class Tests(unittest.TestCase):
             sent.append((json.loads(data),headers)); return 200,b'{}'
         tools=['app_wait','app_state','project_save','project_open','project_export','plate_slice','plate_slice_stats']
         cache={('tools/list',False):{'tools':[{'name':name,'inputSchema':{'type':'object','properties':{}}} for name in tools]},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':[]}}
-        router=Router(self.w,cache,forward); wid='a'*43; self.w.attach(wid); self.w.open(wid)
+        router=Router(self.w,cache,forward); self.w.open_studio(WS)
         calls=[
             ('wait',{'for':'idle','timeout_s':0},'app_wait',{'for':'idle','timeout_s':0}),
             ('get_app_state',{},'app_state',{}),
@@ -98,18 +126,18 @@ class Tests(unittest.TestCase):
             ('get_slice_stats',{'plate':1},'plate_slice_stats',{'plate':1}),
         ]
         for name,args,expected_name,expected_args in calls:
-            router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':dict(args,workspace_id=wid)}}).encode(),{'Mcp-Method':'tools/call','Mcp-Name':name})
+            router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':dict(args,workspace=WS)}}).encode(),{'Mcp-Method':'tools/call','Mcp-Name':name})
             request,headers=sent.pop(0)
             self.assertEqual(request['params']['name'],expected_name)
             self.assertEqual(request['params']['arguments'],expected_args)
             self.assertEqual(headers['Mcp-Name'],expected_name)
         # A multi-file request had no equivalent in project_open, so it is not
         # silently changed into one-file semantics.
-        router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'open_files','arguments':{'workspace_id':wid,'paths':['/a.3mf','/b.3mf']}}}).encode(),{})
+        router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'open_files','arguments':{'workspace':WS,'paths':['/a.3mf','/b.3mf']}}}).encode(),{})
         self.assertEqual(sent.pop(0)[0]['params']['name'],'open_files')
         # Omitted legacy `as` could have meant an automatic mesh import, so it
         # must not be treated as a project open.
-        router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'open_files','arguments':{'workspace_id':wid,'paths':['/a.3mf']}}}).encode(),{})
+        router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'open_files','arguments':{'workspace':WS,'paths':['/a.3mf']}}}).encode(),{})
         self.assertEqual(sent.pop(0)[0]['params']['name'],'open_files')
     def test_new_engine_composite_uses_renamed_native_tools(self):
         sent=[]
@@ -119,8 +147,8 @@ class Tests(unittest.TestCase):
             return 200,json.dumps({'jsonrpc':'2.0','id':1,'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
         names=['project_export','app_wait']
         cache={('tools/list',False):{'tools':[{'name':name,'inputSchema':{'type':'object','properties':{}}} for name in names]},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':[]}}
-        router=Router(ExportWorkspace(),cache,forward); wid='a'*43
-        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'workspace_export_print_plates','arguments':{'workspace_id':wid,'plates':[2]}}}).encode(),{})
+        router=Router(ExportWorkspace(),cache,forward)
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_export_plates','arguments':{'workspace':WS,'plates':[2]}}}).encode(),{})
         self.assertEqual(status,200); self.assertFalse(json.loads(body)['result'].get('isError'))
         self.assertEqual([item[0]['params']['name'] for item in sent],['project_export','app_wait'])
 if __name__=='__main__': unittest.main()
