@@ -12,7 +12,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/3d-studio
-    REF: 600c0d45666ed4c282e25408774568a1e1ea966c
+    REF: c64b4876dece59bbc88aecfc9d1a3c5f3a08f569
     DIR: apps/slice/gateway
 mcp:
   port: 3000
@@ -53,7 +53,7 @@ mcp:
       ## Traps that decide tasks
 
       - **Unsaved preset edits outlive the project.** `project_new` keeps them unless `preset_changes: "discard"`. `preset_select` with edits opens a prompt unless `preset_changes` says transfer or discard.
-      - **A sliced file is not a project.** A "plate sliced file" or `.gcode.3mf` is `project_export {format: "sliced_3mf"}` after slicing. Saving the project writes no G-code. For the printer, prefer `workspace_export_print_plates`.
+      - **A sliced file is not a project.** A "plate sliced file" or `.gcode.3mf` is `project_export {format: "sliced_3mf"}` after slicing. Saving the project writes no G-code. For the printer, use `slice_export_plates`.
       - **"Slicing is in progress"** right after an edit or plate switch: `app_wait {for: "idle"}`, then repeat.
       - **Slice numbers:** filament grams include flushing; the per-slot split shows model, support, flush and tower. Feature and per-layer times are in `plate_slice_stats`.
       - **Values whose label hides their meaning:**
