@@ -116,7 +116,8 @@ with open(os.environ['ORCA_MCP_SESSION'],'w') as f: json.dump({'pid':app.pid},f)
             try:
                 backend.start(1,'a'*64,wid)
                 deadline=time.monotonic()+3
-                while not marker.exists() and time.monotonic()<deadline: time.sleep(.05)
+                # The child creates the file before it writes its PID, so wait for the PID itself.
+                while not (marker.exists() and marker.read_text().strip()) and time.monotonic()<deadline: time.sleep(.05)
                 detached=int(marker.read_text())
                 self.assertFalse(backend.stop(1)); self.assertTrue(backend.current['unsettled'])
                 self.assertFalse(backend.stop(1)); self.assertFalse(backend.can_open(wid))
