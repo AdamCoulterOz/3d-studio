@@ -26,7 +26,7 @@ jobs:
           all=false
           echo "$changed" | grep -qE '^(packages/|\.github/workflows/apps\.yml)' && all=true
           apps=()
-          for app in browse workspace model slice; do
+          for app in browse workspace model slice print; do
             if $all || echo "$changed" | grep -q "^apps/$app/"; then apps+=("\"$app\""); fi
           done
           echo "apps=[$(IFS=,; echo "${apps[*]}")]" >> "$GITHUB_OUTPUT"
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [browse, workspace]
+        app: [browse, workspace, print]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
