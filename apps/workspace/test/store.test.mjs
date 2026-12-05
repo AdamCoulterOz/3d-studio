@@ -9,7 +9,7 @@ import net from "node:net";
 import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { WorkspaceStore, WorkspaceError, checkPath, newId, validId, safeFileName } from "../dist/store.js";
+import { WorkspaceStore, WorkspaceError } from "@studio/workspace-store";
 import { buildMcpServer } from "../dist/mcp.js";
 import { createWebHandler } from "../dist/web.js";
 import { uploadCallback } from "../dist/uploads.js";
@@ -18,65 +18,6 @@ import { isPublicAddress, pinnedLookup } from "../dist/fetch.js";
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), "ws-"));
 const bytes = (s) => Readable.from([Buffer.from(s)]);
 const sha = (s) => createHash("sha256").update(s).digest("hex");
-
-test("IDs are readable and valid", () => {
-  const id = newId("Headphone Stand (v2)!");
-  assert.match(id, /^headphone-stand-v2-[a-z0-9]{4}$/);
-  assert.ok(validId(id));
-  assert.ok(validId(newId("!!!")));
-  for (const bad of ["", "-a", "a-", "a--b", "A", "a/b", "..", "x".repeat(49)]) assert.equal(validId(bad), false, bad);
-});
-
-test("paths must stay inside a workspace folder", () => {
-  assert.deepEqual(checkPath("sources/a.stl").parts, ["sources", "a.stl"]);
-  assert.equal(checkPath("design/sub/b.py").folder, "design");
-  for (const bad of ["a.stl", "other/a.stl", "sources", "sources/", "sources/../x", "sources/.hidden", "sources/a\\b", "/sources/a", "sources//a"]) {
-    assert.throws(() => checkPath(bad), WorkspaceError, bad);
-  }
-  assert.equal(safeFileName("../../etc/passwd"), "passwd");
-  assert.equal(safeFileName(".hidden.stl"), "hidden.stl");
-});
-
-test("create, add, list, rename, delete", async () => {
-  const root = await tmp();
-  const store = new WorkspaceStore(root, "test");
-  const w = await store.create("Bracket", "for the shelf");
-  assert.equal((await store.get(w.id)).notes, "for the shelf");
-  const a = await store.addFile(w.id, "sources", "part.stl", bytes("solid x"), { maxBytes: 100, source: { url: "https://e.com/p" } });
-  assert.deepEqual(a, { path: "sources/part.stl", size: 7, sha256: sha("solid x") });
-  const b = await store.addFile(w.id, "sources", "part.stl", bytes("solid y"), { maxBytes: 100 });
-  assert.equal(b.path, "sources/part-2.stl", "never replaces an existing file");
-  const files = await store.files(w.id);
-  assert.equal(files.length, 2);
-  const first = files.find((f) => f.path === "sources/part.stl");
-  assert.equal(first.sha256, sha("solid x"));
-  assert.deepEqual(first.source, { url: "https://e.com/p" });
-  assert.equal(first.added_by, "test");
-  assert.equal((await store.sha256(w.id, "sources/part-2.stl")), sha("solid y"));
-  const [listed] = await store.list();
-  assert.equal(listed.files, 2);
-  await store.rename(w.id, "Shelf bracket");
-  assert.equal((await store.get(w.id)).name, "Shelf bracket");
-  await assert.rejects(store.addFile(w.id, "sources", "big.bin", bytes("x".repeat(101)), { maxBytes: 100 }), /larger/);
-  await assert.rejects(store.addFile(w.id, "sources", "c.stl", bytes("abc"), { maxBytes: 100, expectSha256: sha("nope") }), /SHA-256/);
-  assert.equal((await store.files(w.id)).length, 2, "refused files leave nothing behind");
-  assert.deepEqual((await fs.readdir(path.join(root, w.id, "sources"))).filter((n) => n.startsWith(".")), []);
-  await store.delete(w.id);
-  assert.deepEqual(await store.list(), []);
-  await assert.rejects(store.get(w.id), /no workspace/);
-});
-
-test("links and foreign folders are refused", async () => {
-  const root = await tmp();
-  const store = new WorkspaceStore(root, "test");
-  const w = await store.create("Links");
-  const outside = await tmp();
-  await fs.symlink(outside, path.join(root, w.id, "design", "out"));
-  await assert.rejects(store.resolve(w.id, "design/out/x.stl"), /link/);
-  await fs.mkdir(path.join(root, "not-a-workspace"));
-  await assert.rejects(store.get("not-a-workspace"), /no workspace/);
-  assert.equal((await store.list()).length, 1);
-});
 
 test("public address check", () => {
   for (const ip of ["10.0.0.1", "192.168.0.134", "127.0.0.1", "100.101.204.85", "169.254.1.1", "::1", "fd00::1", "::ffff:192.168.0.1"]) assert.equal(isPublicAddress(ip), false, ip);

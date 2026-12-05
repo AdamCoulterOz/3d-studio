@@ -6,7 +6,7 @@ import dns from "node:dns/promises";
 import https from "node:https";
 import net from "node:net";
 import type { IncomingMessage } from "node:http";
-import { WorkspaceError } from "./store.js";
+import { WorkspaceError } from "@studio/workspace-store";
 
 function privateV4(ip: string) {
   const [a, b] = ip.split(".").map(Number);

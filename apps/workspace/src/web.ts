@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { WorkspaceError, safeFileName, type WorkspaceStore } from "./store.js";
+import { WorkspaceError, safeFileName, type WorkspaceStore } from "@studio/workspace-store";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = readFileSync(path.join(here, "..", "public", "index.html"), "utf8");

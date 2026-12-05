@@ -22,7 +22,7 @@ import { Printables } from "./sites/printables.js";
 import { Thingiverse } from "./sites/thingiverse.js";
 import { parseKey, readKeyFile, Vault } from "./vault.js";
 import { createWebHandler } from "./web.js";
-import { WorkspaceStore } from "./workspace-store.js";
+import { WorkspaceStore } from "@studio/workspace-store";
 
 const env = process.env;
 

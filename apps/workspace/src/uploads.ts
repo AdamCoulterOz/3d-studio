@@ -6,7 +6,7 @@ import fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { timingSafeEqual, createHash } from "node:crypto";
-import { WorkspaceError, safeFileName, validId, type WorkspaceStore } from "./store.js";
+import { WorkspaceError, safeFileName, validId, type WorkspaceStore } from "@studio/workspace-store";
 
 export interface LabApp {
   url: string;

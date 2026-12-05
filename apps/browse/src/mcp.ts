@@ -12,7 +12,7 @@ import type { Summarizer } from "./summary.js";
 import { keyOf, type Group, type Matcher } from "./matcher.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
 import { addToWorkspace, MAX_FILES } from "./to-workspace.js";
-import { WorkspaceError, type WorkspaceStore } from "./workspace-store.js";
+import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 
 const VERSION = "0.1.0";
 const site = z.enum(SITES as [SiteId, ...SiteId[]]);

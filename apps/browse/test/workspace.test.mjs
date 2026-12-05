@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { addToWorkspace, defaultFiles } from "../dist/to-workspace.js";
-import { WorkspaceStore } from "../dist/workspace-store.js";
+import { WorkspaceStore } from "@studio/workspace-store";
 import { createWebHandler } from "../dist/web.js";
 
 const FILES = [
@@ -23,11 +23,13 @@ function fakeSearch() {
   };
   return {
     site: () => adapter,
-    openFile: async (_s, _id, fileId) => ({
+    cancelled: [],
+    openFile: async function (_s, _id, fileId) { return {
       link: { name: FILES.find((f) => f.id === fileId).name },
+      cancel: async () => { this.cancelled.push(fileId); },
       size: BYTES[fileId].length,
       bytes: (async function* () { yield Buffer.from(BYTES[fileId]); })(),
-    }),
+    }; },
   };
 }
 
@@ -53,9 +55,11 @@ test("adds files to sources/ with where they came from, and refuses unknown work
   assert.equal(log[0].source.title, "Cable clip");
   assert.equal(log[0].source.license, "CC BY");
   // A second add never overwrites; a too-big file is skipped, not fatal.
-  const again = await addToWorkspace(fakeSearch(), store, { site: "printables", id: "1", workspace: id, fileIds: ["f1", "f4"] }, 5);
+  const svc = fakeSearch();
+  const again = await addToWorkspace(svc, store, { site: "printables", id: "1", workspace: id, fileIds: ["f1", "f4"] }, 5);
   assert.deepEqual(again.added.map((a) => a.path), ["sources/a1.gcode"]);
   assert.equal(again.skipped[0].file_id, "f1");
+  assert.deepEqual(svc.cancelled, ["f1"], "an oversized download is dropped, not read");
   await assert.rejects(addToWorkspace(fakeSearch(), store, { site: "printables", id: "1", workspace: "no-such-ws" }, 1000), /no workspace/);
   await assert.rejects(addToWorkspace(fakeSearch(), store, { site: "printables", id: "1", workspace: id, fileIds: ["zz"] }, 1000), /No file zz/);
 });

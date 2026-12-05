@@ -3,7 +3,7 @@
 
 import type { ModelSearch } from "./service.js";
 import type { ModelFile, SiteId } from "./types.js";
-import { safeFileName, type WorkspaceStore } from "./workspace-store.js";
+import { safeFileName, type WorkspaceStore } from "@studio/workspace-store";
 
 export interface AddRequest {
   site: SiteId;
@@ -49,7 +49,7 @@ export async function addToWorkspace(svc: ModelSearch, store: WorkspaceStore, re
     try {
       const opened = await svc.openFile(req.site, req.id, f.id);
       if (opened.size && opened.size > maxBytes) {
-        await opened.bytes.return?.(undefined);
+        await opened.cancel();
         result.skipped.push({ file_id: f.id, name: f.name, reason: `larger than ${maxBytes} bytes` });
         continue;
       }

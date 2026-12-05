@@ -133,7 +133,13 @@ export class ModelSearch {
         await reader.cancel().catch(() => undefined);
       }
     }
-    return { link, size: Number(res.headers.get("content-length") ?? 0) || undefined, bytes: chunks() };
+    return {
+      link,
+      size: Number(res.headers.get("content-length") ?? 0) || undefined,
+      bytes: chunks(),
+      /** Drops the response without reading it, closing the connection. */
+      cancel: () => body.cancel().catch(() => undefined),
+    };
   }
 
   /** Fetch a file's bytes (bounded), for inline return or local saving. */

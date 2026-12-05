@@ -1,0 +1,21 @@
+{
+  "name": "@studio/workspace-store",
+  "version": "0.1.0",
+  "description": "The 3D Studio shared workspace folder (docs/contracts/workspaces.md): safe paths, listing, adding files, the shared log",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc",
+    "test": "tsc && node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^6.0.3"
+  },
+  "engines": { "node": ">=22" }
+}

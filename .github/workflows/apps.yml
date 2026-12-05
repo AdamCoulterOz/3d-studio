@@ -46,7 +46,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/${{ matrix.app }}/package-lock.json
+          cache-dependency-path: |
+            apps/${{ matrix.app }}/package-lock.json
+            packages/*/package-lock.json
+      - name: Shared packages
+        if: contains(fromJSON(needs.changes.outputs.apps), matrix.app)
+        # Apps install packages/* as copies; each package builds itself with its own dev tools.
+        run: for d in packages/*/; do (cd "$d" && npm ci && npm test); done
       - name: Test
         if: contains(fromJSON(needs.changes.outputs.apps), matrix.app)
         working-directory: apps/${{ matrix.app }}

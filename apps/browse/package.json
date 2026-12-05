@@ -16,6 +16,7 @@
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@studio/workspace-store": "file:../../packages/workspace-store",
     "sharp": "^0.34.5",
     "zod": "^4.6.7"
   },

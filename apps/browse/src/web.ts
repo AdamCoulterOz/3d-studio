@@ -8,7 +8,7 @@
 // same browser can't drive it.
 
 import { addToWorkspace } from "./to-workspace.js";
-import { WorkspaceError, type WorkspaceStore } from "./workspace-store.js";
+import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
