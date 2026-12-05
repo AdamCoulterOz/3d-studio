@@ -1,7 +1,6 @@
 # Model search on the Home Lab lab-app platform (applied 2026-12-03).
 # Bundle: send apps/browse/Dockerfile as the build bundle. It builds REPO at
-# the commit in REF, from the folder DIR. Still model-search-mcp until the
-# app moves to the 3d-studio build (docs/runbooks/deploy.md).
+# the commit in REF, from the folder DIR.
 apiVersion: homelab/v1
 owner: 3d-printing
 name: models
@@ -9,9 +8,9 @@ display: { name: Model search, icon: https://cdn.jsdelivr.net/gh/homarr-labs/das
 build:
   dockerfile: Dockerfile
   args:
-    REPO: AdamCoulterOz/model-search-mcp
-    REF: a7996dce431db2934ef46558dfc44e21c473248c
-    DIR: .
+    REPO: AdamCoulterOz/3d-studio
+    REF: "9308927dcce3176a9185fb8a34742036c5172867"
+    DIR: apps/browse
 mcp:
   port: 3000
   path: /mcp
