@@ -798,7 +798,9 @@ function paintFiles(state) {
 // Files go straight from the model site into the workspace's sources/ folder on the server.
 const workspaces = { list: null, loading: null };
 async function paintWsBar(state) {
-  workspaces.loading ??= api("api/workspaces").then((r) => { workspaces.list = r.available ? r.workspaces : null; }, () => { workspaces.list = null; });
+  // Fetched again each time a model opens, so new workspaces show up and a failed fetch is retried.
+  workspaces.loading ??= api("api/workspaces").then((r) => { workspaces.list = r.available ? r.workspaces : null; }, () => { workspaces.list = null; })
+    .finally(() => { workspaces.loading = null; });
   await workspaces.loading;
   const el = $("#wsBar"); if (!el || state.token !== modelToken || !workspaces.list) return;
   if (!workspaces.list.length) { el.innerHTML = `<p class="muted small" style="margin-bottom:10px">No workspaces yet. <a class="link" href="../">Make one</a> to add these files to it.</p>`; return; }
