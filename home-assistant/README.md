@@ -7,9 +7,9 @@ these in step when you change either side.
 
 | File here | Live location | What it is |
 |---|---|---|
-| `packages/ams2pro_adaptive_drying.yaml` | retired: `config/packages-disabled/` (not loaded) since 2026-12-02 | Old automatic AMS 2 Pro filament drying, replaced by drying in the printer service: watches humidity, picks a plan from the loaded materials, starts and stops drying, and pauses itself for review if anything looks wrong. |
+| `packages/ams2pro_adaptive_drying.yaml` | retired: `config/packages-disabled/` (not loaded) since 2026-12-02 | Old automatic AMS 2 Pro filament drying, replaced by drying in the Print app: watches humidity, picks a plan from the loaded materials, starts and stops drying, and pauses itself for review if anything looks wrong. |
 | `dashboards/filament-drying.json` | `.storage/lovelace.filament_drying` (dashboard `/filament-drying`, hidden from the sidebar) | The old Filament Drying dashboard, for the retired package. |
-| `dashboards/ams-drying.json` | `.storage/lovelace.ams_drying` (dashboard `/ams-drying`) | Drying run by the printer service: per-AMS mode, absolute humidity set point, what it is doing and why, desiccant health, and the tasks list. Replaced the package and the Filament Drying dashboard on 2026-12-02. |
+| `dashboards/ams-drying.json` | `.storage/lovelace.ams_drying` (dashboard `/ams-drying`) | Drying run by the Print app: per-AMS mode, absolute humidity set point, what it is doing and why, desiccant health, and the tasks list. Replaced the package and the Filament Drying dashboard on 2026-12-02. |
 | `dashboards/3d-printers.json` | `.storage/lovelace.3d_printers` (dashboard `/3d-printers`) | The 3D Printers dashboard, including the print queue and to-do list. |
 | `automations/alert_printer.yaml` | one entry in `config/automations.yaml` (`id: alert_printer`) | Phone alert when a print finishes, fails, pauses or errors, with the camera picture. |
 

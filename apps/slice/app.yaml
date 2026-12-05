@@ -1,7 +1,9 @@
 # Orca slicer (hosted OrcaSlicer MCP) on the Home Lab lab-app platform.
 # Bundle: send apps/slice/Dockerfile. It builds on 3D Printing's orca-base
 # image in lab-app's registry and adds the gateway at REF.
-# State in /data: home/ (Orca profiles, workspaces) and artifacts/ (exports).
+# State in /data: home/ (Orca profiles, one slicer workspace per 3D Studio
+# workspace) and artifacts/ (exports and copies of workspace files Orca opens).
+# Mounts the `workspaces` share the Workspace app offers; writes only slice/.
 apiVersion: homelab/v1
 owner: 3d-printing
 name: slice
@@ -17,25 +19,25 @@ mcp:
   path: /mcp
   guide:
     summary: >-
-      Use to slice models for the home Bambu Lab printers in a hosted OrcaSlicer: presets, settings, plates, supports and multicolour, then hand verified sliced plates to the Print app.
+      Use to slice a 3D Studio workspace's models for the home Bambu Lab printers in a hosted OrcaSlicer: presets, settings, plates, supports and multicolour, saving checked sliced plates in the workspace's slice/ folder for the Print app.
     body: |
-      # Slicer service (OrcaSlicer)
+      # Slice (OrcaSlicer)
 
-      A hosted OrcaSlicer, driven through its GUI by tools. It slices for the person's Bambu Lab printers (X2D and A1) and hands sliced plates to the Print app (`print`). It never prints by itself. Discover tool schemas with tools/list; the server's own instructions describe how its tools are named and found.
+      Slice is 3D Studio's slicer: a hosted OrcaSlicer, driven through its GUI by tools. It works on a 3D Studio workspace by its ID (like `bracket-7k2p`, from the Workspace app), slices for the person's Bambu Lab printers (X2D and A1) and saves sliced plates in the workspace's `slice/` folder, where the Print app (`print`) takes them from. It never prints, and it does not make workspaces or bring files in: that is the Workspace app. See the `studio` skill for how a job moves between the apps. Discover tool schemas with tools/list; the server's own instructions describe how its tools are named and found.
 
       ## House rules
 
-      - **Preparing is not printing.** Slicing, exporting and handing a plate to the printer end with a report of what is ready. Printing is a separate, explicit request, made through the Print app (which checks the bed is clear first).
+      - **Preparing is not printing.** Slicing and exporting end with a report of what is ready. Printing is a separate, explicit request, made through the Print app (which checks the bed is clear first). Orca's own printing commands are switched off here.
       - Keep the person's work: don't discard their unsaved project or preset changes, and don't overwrite a file without `overwrite: true` and a reason.
 
-      ## Hosted workspace
+      ## Slicing a workspace
 
-      1. Every call takes a `workspace_id`. Start with `workspace_create`, or `workspace_attach` with the ID the Print app already uses, so both services share one workspace. Then `workspace_open`. On a new workspace pass `printer_model` and `nozzle` for the target printer (from the Print app's `list_configured_printers`); without them it starts on the X2D 0.4.
-      2. Files come in through the printer workspace: the Print app imports or uploads them (`workspace_import_file`, `workspace_upload_begin_https`), and the slicer reads the published files. Never invent a server path.
-      3. Select the printer's machine preset, then process and filament presets (`preset_select`; `preset_list` with `include_uninstalled` finds hidden ones). Use filaments the person owns: the Print app's `get_print_capabilities` lists them.
+      1. `slice_open {workspace}`. The first time a workspace is sliced, pass `printer_model` and `nozzle` for the target printer (from the Print app's `list_configured_printers`); without them it starts on the X2D 0.4. Every Orca tool then takes the same `workspace`. The slicer holds one workspace at a time and closes it after 15 minutes without a call; `slice_status` says what is open.
+      2. Bring in a model with `slice_take_file {workspace, path}`: a file from `sources/` (found by Browse), `design/` (made by Model, for example `design/bracket/bracket.step`) or `slice/`. It copies the file next to the slicer and returns `file`: pass that to `project_open` (a `.3mf` project) or `project_import` (STL, STEP, OBJ). Orca works on the copy; never pass a path inside the shared workspaces, and never invent a server path.
+      3. Select the printer's machine preset, then process and filament presets (`preset_select`; `preset_list` with `include_uninstalled` finds hidden ones). Use hardware and filaments the person owns: the Print app's `get_print_capabilities` lists them.
       4. Slice (`plate_slice`) and check the reply, warnings and `plate_slice_stats`. Any edit invalidates the slice: slice again before reading numbers or exporting.
-      5. Hand plates over with `workspace_export_print_plates {workspace_id, plates:[...]}` (zero-based source plates). It exports each plate, verifies it and publishes it to the shared outbox, returning one receipt per plate. Then call `workspace_adopt_export` on the Print app with each receipt, and inspect each adopted file there using the receipt's `artifact_plate_index`. `workspace_publish_file` is only for a file you already exported to `/artifacts/<workspace_id>/<filename>`.
-      6. Wait for jobs and exports to finish before `workspace_close`. Closing keeps finished files. After an unclean stop, `workspace_open` needs recovery; report unknown outcomes and don't replay them.
+      5. Save the plates: `slice_export_plates {workspace, plates:[...], name}` (zero-based plates; `name` like `bracket`). Each plate is exported, checked to hold only its own G-code and filament IDs, and saved as `slice/<name>-plate-<N>.gcode.3mf` with its SHA-256 in the workspace log. Report the paths: the Print app queues them with `queue_add {studio_workspace, studio_path}`, or checks one first with `studio_take_file` and `inspect_print_file`.
+      6. Save the project (`project_save`) if the person may come back to it, wait for jobs, then `slice_close`. Closing checkpoints the slicer workspace; `slice_open` on the same workspace later picks up from there. After an unclean stop, report unknown outcomes and don't replay them.
 
       ## Working well
 
@@ -75,8 +77,8 @@ mcp:
       ## More detail
 
       Upstream recipes for scene work, supports, modifiers, multicolour, gizmos, calibration, the Design (CAD) tab, Python scripts, replays and plugins are at https://raw.githubusercontent.com/OrcaSlicer/orcaslicer-mcp-skills/cf21df6733e767fd3a6863c4e19ce7a7c9400b2f/skills/orcaslicer-mcp-skills/references/ as `scene.md`, `supports.md`, `modifiers.md`, `multicolor.md`, `gizmos.md`, `calibration.md`, `cad.md`, `python.md`, `replays.md`, `plugins.md`, `settings.md`, `output.md` and `actions.md`. They use older tool names (for example `get_app_state` is now `app_state`, `list_objects` is `object_list`, `export` is `project_export`): map them with `tool_list` before calling.
-offers: [{ name: print-outbox }]           # exports the slicer hands to the printer
-shares: [{ name: print-store, mode: ro }]  # files the printer hands to the slicer
+shares:
+  - { name: workspaces, mode: rw }   # 3D Studio workspaces; Slice writes only their slice/ folders
 data: true
 egress: []              # needs no network; recorded, not enforced yet
 resources: { memory: 4GiB, cpus: 2 }
@@ -85,7 +87,7 @@ env:
   ORCA_GATEWAY_LISTEN: 0.0.0.0:3000
   ORCA_GATEWAY_PATH: /mcp
   ORCA_GATEWAY_PLATFORM_USERS: adam
-  ORCA_EXPORT_DIR: /shares/print-outbox
+  ORCA_STUDIO_ROOT: /shares/workspaces
   HOME: /data/home
   ORCA_STATE_ROOT: /data/home
   ORCA_ARTIFACT_ROOT: /data/artifacts

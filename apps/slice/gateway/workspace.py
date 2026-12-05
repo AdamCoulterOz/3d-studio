@@ -1,4 +1,13 @@
-"""Durable opaque workspace resources sharing one bounded Orca worker."""
+"""Slicer workspaces, one per 3D Studio workspace, sharing one bounded Orca worker.
+
+Each 3D Studio workspace (a readable ID like bracket-7k2p) gets its own private slicer
+workspace: an Orca profile, checkpoints and exports under an opaque ID derived from it.
+Clients only ever see the Studio ID. Orca opens copies of workspace files and never
+writes into the shared workspace; finished plates go into its slice/ folder through
+StudioStore.
+"""
+import base64
+import hashlib
 import secrets
 import os
 import threading
@@ -6,8 +15,9 @@ import time
 import json
 import zipfile
 from pathlib import Path
+from studio_store import StudioError, safe_name
 
-# The printer service's model ids (list_configured_printers) and the Orca BBL models they slice for.
+# The Print app's model ids (list_configured_printers) and the Orca BBL models they slice for.
 ORCA_MODELS={'a1':'Bambu Lab A1','a1mini':'Bambu Lab A1 mini','h2c':'Bambu Lab H2C','h2d':'Bambu Lab H2D','h2dpro':'Bambu Lab H2D Pro',
              'h2s':'Bambu Lab H2S','p1p':'Bambu Lab P1P','p1s':'Bambu Lab P1S','p2s':'Bambu Lab P2S','x1c':'Bambu Lab X1 Carbon',
              'x1e':'Bambu Lab X1E','x2d':'Bambu Lab X2D'}
@@ -26,10 +36,10 @@ class _ExportUnsettled(WorkspaceError):
     """The GUI may still own an export, so no later plate may be started."""
 
 class Workspace:
-    def __init__(self, backend, idle_seconds=900, hard_seconds=14400, clock=time.monotonic, export_store=None):
+    def __init__(self, backend, idle_seconds=900, hard_seconds=14400, clock=time.monotonic, studio=None):
         if not 1 <= idle_seconds <= hard_seconds <= 86400: raise ValueError('invalid workspace deadlines')
         self.backend, self.idle_seconds, self.hard_seconds, self.clock = backend, idle_seconds, hard_seconds, clock
-        self.export_store=export_store
+        self.studio=studio
         self.lock=threading.RLock(); self.state='idle'; self.generation=0; self.workspace_id=None; self.active=0; self.shutting_down=False; self.storage_active=0
     def create(self):
         with self.lock:
@@ -43,26 +53,30 @@ class Workspace:
             try: created=self.backend.attach(workspace_id)
             except ValueError as e: raise WorkspaceError(str(e)) from e
             return {'workspace_id':workspace_id,'created':created,'worker_busy':self.state!='idle'}
-    def publish_file(self, workspace_id, relative_path):
-        with self.lock:
-            if self.shutting_down or self.state!='active' or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace unavailable or expired')
-            if not isinstance(workspace_id,str) or not secrets.compare_digest(workspace_id,self.workspace_id): raise WorkspaceError('invalid workspace ID')
-            if self.active: raise WorkspaceError('workspace has in-flight calls')
-            if self.export_store is None: raise WorkspaceError('export sharing is not configured')
-            gen=self.generation; self.state='publishing'
+    @staticmethod
+    def slot(studio_workspace):
+        """The private slicer workspace ID for a 3D Studio workspace ID: 43 URL-safe characters."""
+        if not isinstance(studio_workspace,str) or not studio_workspace: raise WorkspaceError('workspace must be a 3D Studio workspace ID, like bracket-7k2p')
+        return base64.urlsafe_b64encode(hashlib.sha256(b'3d-studio:'+studio_workspace.encode()).digest()).decode().rstrip('=')
+    def _studio(self):
+        if self.studio is None: raise WorkspaceError('3D Studio workspaces are not set up on this server')
+        return self.studio
+    def open_studio(self, studio_workspace, printer_model=None, nozzle=None):
+        """Opens the slicer on a 3D Studio workspace, making its private slicer workspace the first time."""
+        try: self._studio().check(studio_workspace)
+        except StudioError as exc: raise WorkspaceError(str(exc)) from exc
+        workspace_id=self.slot(studio_workspace)
+        self.attach(workspace_id)
+        result=self.open(workspace_id,printer_model,nozzle)
+        return {'workspace':studio_workspace,'idle_expires_in':result['idle_expires_in'],'hard_expires_in':result['hard_expires_in']}
+    def take_file(self, studio_workspace, path):
+        """Copies a workspace file next to the open slicer workspace for Orca to open or import."""
+        workspace_id=self.slot(studio_workspace)
+        generation=self.authorize(workspace_id)
         try:
-            if not self.backend.publication_idle(gen): raise WorkspaceError('workspace has jobs or dialogs')
-            def commit(action):
-                with self.lock:
-                    if self.shutting_down or self.state!='publishing' or self.generation!=gen or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace expired or revoked during publication')
-                    action()
-            try:
-                return self.export_store.publish(workspace_id,relative_path,commit)
-            except FileNotFoundError as exc:
-                raise WorkspaceError('Export artifact was not found. Export it first to /artifacts/<workspace_id>/<filename>, then pass only <filename> as relative_path.') from exc
-        finally:
-            with self.lock:
-                if self.generation==gen and self.state=='publishing': self.state='active'
+            try: return self._studio().copy_out(studio_workspace,path,self.backend.artifact_dir(workspace_id)/'inputs')
+            except StudioError as exc: raise WorkspaceError(str(exc)) from exc
+        finally: self.finish(generation)
     @staticmethod
     def _single_print_plate(path, source_plate_index):
         """Validate the selected source plate without renumbering Orca output."""
@@ -84,25 +98,31 @@ class Workspace:
         if not isinstance(ids,list) or not ids or any(not isinstance(value,int) or isinstance(value,bool) or value<0 for value in ids):
             raise WorkspaceError('Orca export does not declare usable filament IDs for its plate')
         return ids
-    def export_print_plates(self, workspace_id, plates, export, remaining=None):
-        """Export selected source plates separately, validate, then publish each.
+    def export_print_plates(self, studio_workspace, plates, export, remaining=None, name=None):
+        """Export selected source plates separately, validate, then save each in the 3D Studio
+        workspace's slice/ folder, where Print takes it from.
 
         ``export`` owns the native export-and-wait interaction.  It receives the
         generation so it cannot accidentally talk to a later GUI worker.
         """
         if not isinstance(plates,list) or not plates or len(plates)>32 or any(not isinstance(plate,int) or isinstance(plate,bool) or plate<0 for plate in plates) or len(set(plates))!=len(plates):
             raise WorkspaceError('plates must be a nonempty list of at most 32 unique zero-based plate indexes')
+        studio=self._studio()
+        if name is not None and (not isinstance(name,str) or not name.strip()): raise WorkspaceError('name must be a short plate name, like bracket')
+        stem=safe_name(name.strip() if name else 'plate')
+        try: studio.resolve(studio_workspace,'slice/'+stem+'-plate-1.gcode.3mf')
+        except StudioError as exc: raise WorkspaceError(str(exc)) from exc
+        workspace_id=self.slot(studio_workspace)
         with self.lock:
             if self.shutting_down or self.state!='active' or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace unavailable or expired')
-            if not isinstance(workspace_id,str) or not secrets.compare_digest(workspace_id,self.workspace_id): raise WorkspaceError('invalid workspace ID')
+            if not secrets.compare_digest(workspace_id,self.workspace_id): raise WorkspaceError('that workspace is not open in the slicer; call slice_open first')
             if self.active: raise WorkspaceError('workspace has in-flight calls')
-            if self.export_store is None: raise WorkspaceError('export sharing is not configured')
             gen=self.generation; self.state='exporting'
         published=[]; failures=[]
         try:
             for offset,plate in enumerate(plates):
                 filename=f'print-plate-{plate + 1}-{secrets.token_hex(8)}.gcode.3mf'
-                artifact=self.export_store.artifacts/workspace_id/filename
+                artifact=self.backend.artifact_dir(workspace_id)/filename
                 def settled(what):
                     # A probe that fails leaves Orca's state unknown, the same as one
                     # that sees work still running: stop, keeping earlier receipts.
@@ -121,11 +141,17 @@ class Workspace:
                         with self.lock:
                             if self.shutting_down or self.state!='exporting' or self.generation!=gen or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace expired or revoked during export')
                             action()
-                    receipt=self.export_store.publish(workspace_id,filename,commit)
                     # Orca keeps the original Metadata/plate_N numbering even
                     # when exporting one plate. This is the zero-based value
-                    # accepted by the printer service's inspect_print_file.
-                    published.append({'source_plate_index':plate,'artifact_plate_index':plate,'receipt':receipt})
+                    # accepted by the Print app's inspect_print_file.
+                    saved={}
+                    def save(): saved.update(studio.add_slice(studio_workspace,f'{stem}-plate-{plate + 1}.gcode.3mf',str(artifact),{'app':'slice','plate':plate+1}))
+                    try: commit(save)
+                    except StudioError as exc: raise WorkspaceError(str(exc)) from exc
+                    finally:
+                        try: os.unlink(artifact)
+                        except FileNotFoundError: pass
+                    published.append(dict(saved,source_plate_index=plate,artifact_plate_index=plate))
                 except _ExportUnsettled as exc:
                     failures.append({'source_plate_index':plate,'error':str(exc)})
                     for skipped in plates[offset+1:]:
@@ -133,25 +159,16 @@ class Workspace:
                     break
                 except (OSError, ValueError, WorkspaceError) as exc:
                     failures.append({'source_plate_index':plate,'error':str(exc)})
-            return {'workspace_id':workspace_id,'exports':published,'failures':failures}
+            return {'workspace':studio_workspace,'plates':published,'failures':failures}
         finally:
             with self.lock:
                 if self.generation==gen and self.state=='exporting': self.state='active'
-    def export_delete(self, workspace_id, export_id, sha256):
-        with self.lock:
-            if self.shutting_down: raise WorkspaceError('server shutting down')
-            if not isinstance(workspace_id,str) or not self.backend.exists(workspace_id): raise WorkspaceError('unknown workspace; use workspace_attach for a common ID')
-            if self.export_store is None: raise WorkspaceError('export sharing is not configured')
-            self.storage_active+=1
-        try: return self.export_store.delete(workspace_id,export_id,sha256)
-        finally:
-            with self.lock: self.storage_active-=1
     def open(self, workspace_id, printer_model=None, nozzle=None):
         printer=orca_printer(printer_model,nozzle)
         with self.lock:
             if self.shutting_down: raise WorkspaceError('server shutting down')
             if self.state!='idle': raise WorkspaceError('worker busy')
-            if not isinstance(workspace_id,str) or not self.backend.exists(workspace_id): raise WorkspaceError('unknown workspace; use workspace_attach for a common ID')
+            if not isinstance(workspace_id,str) or not self.backend.exists(workspace_id): raise WorkspaceError('the slicer has not opened that workspace yet; call slice_open')
             if not self.backend.can_open(workspace_id): raise WorkspaceError('workspace requires recovery; verified checkpoint unavailable')
             self.state='starting'; self.generation+=1; gen=self.generation; self.workspace_id=workspace_id
         try: self.backend.start(gen,secrets.token_hex(32),workspace_id,**({'printer':printer} if printer else {}))
@@ -167,7 +184,7 @@ class Workspace:
             return {'workspace_id':workspace_id,'idle_expires_in':self.idle_seconds,'hard_expires_in':self.hard_seconds}
     def status(self, workspace_id=None):
         with self.lock:
-            if workspace_id is not None and (not isinstance(workspace_id,str) or not self.backend.exists(workspace_id)): raise WorkspaceError('unknown workspace; use workspace_attach for a common ID')
+            if workspace_id is not None and (not isinstance(workspace_id,str) or not self.backend.exists(workspace_id)): raise WorkspaceError('the slicer has not opened that workspace yet; call slice_open')
             if self.state=='active':
                 result={'busy':True,'expires_in':max(0,min(self.idle,self.hard)-self.clock())}
                 if workspace_id is not None:

@@ -4,21 +4,21 @@ owner: 3d-printing
 name: admin-bambu-printers
 title: "Bambu Printers"
 group: admin
-summary: Reach Adam's Bambu printers (X2D, A1) and the hosted printer service, with the Bambu signing files for tests and diagnostics.
+summary: Reach Adam's Bambu printers (X2D, A1) and the hosted Print app, with the Bambu signing files for tests and diagnostics.
 needs: [access-home-network]
 skill: |
   Adam has two Bambu Lab printers on the home LAN. This capability lets a cloud session reach
   them over the tailnet and gives it the Bambu signing files (the slicer certificate, its key,
   the CRL and the printer CA bundle).
 
-  ## The one rule: the hosted printer service does the printing
+  ## The one rule: the hosted Print app does the printing
 
-  Control the printers through the hosted printer service, never directly from this session.
+  Control the printers through the hosted Print app, never directly from this session.
   The service runs on ZimaOS (lab-app app `print`, 3D Studio's Print app) and is the only thing that sends signed
   commands to the real printers.
 
   - MCP: https://mcp.adamcoulter.au/print. In Claude Code it is the `print` connector from the
-    `3d-studio` plugin (tools `mcp__print__*`), signed in through claude.ai. Use it for
+    `3d-studio` plugin (its tools carry `Print` in their names), signed in through claude.ai. Use it for
     status, files, camera, queue, and starting, pausing or stopping prints.
   - Signed printer commands carry a sequence counter, and that counter is kept per host. The
     ZimaOS service keeps its own. If this session also signs commands with the same certificate,
@@ -28,7 +28,7 @@ skill: |
   - Use the signing files here only for things that stay inside this session: unit and
     integration tests, signing test fixtures, checking a signature, checking the certificate and
     CRL. Point test code at `BAMBU_SIGNING_STATE_DIR` so its counter never touches the service's.
-  - The only exception: Adam asks for it in the thread, and the ZimaOS printer service is stopped
+  - The only exception: Adam asks for it in the thread, and the Print app on ZimaOS is stopped
     first (ask Home Lab via Adam, or Adam stops it). Start it again when you are done.
 
   ## Printer rules (from Adam)
@@ -37,8 +37,8 @@ skill: |
     mode. Never switch it to LAN-only or developer mode.
   - A1: serial 03900D5B2918987, LAN 192.168.0.171.
   - Prepare a print and send it as two separate steps, and check the bed is clear (camera) before
-    sending. Restarting the printer service mid-print is fine.
-  - The addresses above are a snapshot. The printer service (`list_configured_printers`) has the
+    sending. Restarting the Print app mid-print is fine.
+  - The addresses above are a snapshot. The Print app (`list_configured_printers`) has the
     current ones; printers come from Adam's Bambu account.
 
   ## Reaching the printers over the tailnet
@@ -63,7 +63,7 @@ skill: |
     Check with `openssl crl -in ~/.bambu-signing/slicer_crl.pem -noout -nextupdate` and
     `openssl x509 -in ~/.bambu-signing/slicer_cert.pem -noout -enddate`.
   - To update one (from a session in the `3d-printing` project, with the Lab Apps MCP):
-    get the new file from Adam or from the printer service's signing directory on ZimaOS (that
+    get the new file from Adam or from the Print app's signing directory on ZimaOS (that
     service runs with automatic renewal on, so its copy may already be newer), compare it with
     the current copy by fingerprint (`sha256sum`, `openssl ... -fingerprint`), and never print
     it. Then call `set_capability_secret` with capability `admin-bambu-printers`, owner

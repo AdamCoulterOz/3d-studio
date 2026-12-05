@@ -21,7 +21,8 @@ INSTRUCTIONS = (
     "Every call takes the workspace ID from the Workspace app. A design is a script with a literal P = {...} of named "
     "dimensions and build() returning a shape; model_build saves it in design/<name>/ with STL, STEP, renders and checks. "
     "Look at the perspective render (model_view) after every build. Give the person viewer_url to watch it in their browser. "
-    "Slice and Print read the exported files from the same workspace by path; never move file bytes through the conversation."
+    "Slice opens the exported STEP or STL from the same workspace by path (slice_take_file); never move file bytes through "
+    "the conversation. Listing or adding workspace files is the Workspace app's job."
 )
 
 WS = Annotated[str, Field(description="Workspace ID from the Workspace app, like headphone-stand-7k2p.")]
@@ -50,12 +51,6 @@ def build_mcp(engine: Engine) -> MCPServer:
     @mcp.tool(title="Design guide", description="The same guidance as the model_design prompt, for clients without prompts: how to write a design, check it and judge it, plus the cookbook by purpose.")
     def model_guide() -> str:
         return design_guide()
-
-    @mcp.tool(title="List workspace files", description="Files in a workspace by path, with size and SHA-256 when known. sources/ holds downloads and uploads, design/ Model's designs, slice/ sliced plates.")
-    @_tool_errors
-    def workspace_files(workspace: WS, folder: Annotated[Literal["sources", "design", "slice"] | None, Field(description="Only this folder.")] = None) -> dict:
-        w = engine.ws.get(workspace)
-        return {"workspace": w.id, "name": w.name, "files": engine.ws.files(workspace, folder), "designs": engine.designs(workspace)}
 
     @mcp.tool(title="Build a design", description=(
         "Build (or rebuild) a design: runs the script, exports STL, STEP and the viewer's GLB into design/<name>/, and returns "

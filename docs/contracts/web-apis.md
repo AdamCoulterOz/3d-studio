@@ -85,4 +85,4 @@ The three presses go through the same queue dispatcher as Home Assistant's butto
 `revision` the page was showing. If the queue has changed since, the press is refused with `409` and
 the reason, and the page reloads the queue. The page can never add a job, change a file or skip a
 check: adding to the queue stays with the MCP tools. A job remembers its workspace when `queue_add`
-is given `studio_workspace` (the Workspace app's ID, not Print's own file-store `workspace_id`) and `studio_path` (the plate's path in it); that is how the Print screen of a workspace finds its jobs.
+is given `studio_workspace` (the Workspace app's ID) and `studio_path` (the plate's path in it), which is also where Print copies the plate from; that is how the Print screen of a workspace finds its jobs.

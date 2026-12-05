@@ -107,9 +107,11 @@ class OrcaBackend:
         datadir=job/'profile'
         if self.template: shutil.copytree(self.template,datadir,symlinks=False)
         else: datadir.mkdir(mode=0o700)
-        artifact_dir=(self.artifact_root/workspace_id) if self.artifact_root else (job/'artifacts')
-        artifact_dir.mkdir(parents=True,mode=0o700)
+        self.artifact_dir(workspace_id).mkdir(parents=True,mode=0o700)
         self.write_manifest(job, {'state':'new','recovery_required':False,'last_checkpoint':None})
+    def artifact_dir(self, workspace_id):
+        """Where Orca exports for a workspace, and where copies of workspace files are opened from."""
+        return (self.artifact_root/workspace_id) if self.artifact_root else (self.root/'workspaces'/workspace_id/'artifacts')
     @staticmethod
     def write_manifest(job, data):
         path=job/'manifest.json'; temporary=job/('manifest.'+secrets.token_hex(8)+'.tmp')

@@ -30,7 +30,7 @@ class Server(Slots, socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 32
     platform_users = None
-    def __init__(self, address, token, host, upstream=('127.0.0.1', 13619), path='/3d-printing/slicer'):
+    def __init__(self, address, token, host, upstream=('127.0.0.1', 13619), path='/mcp'):
         self.token, self.allowed_host, self.upstream, self.path = token, host, upstream, path
         self.slots = threading.BoundedSemaphore(32)
         mode = os.environ.get('ORCA_SOCKET_MODE', '600')

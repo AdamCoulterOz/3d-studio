@@ -38,7 +38,6 @@ downloads are unavailable with this isolation. No TCP socket is published.
 Workspace IDs coordinate projects for trusted agents of one authenticated operator;
 they are not a hostile-tenant security boundary. Gateway OAuth/bearer authentication
 identifies the operator, and network isolation prevents direct printer egress.
-Without ORCA_ARTIFACT_GROUP_GID, the export folder must be setgid and its group is used.
 ORCA_STATE_ROOT (default /home/orca) and ORCA_ARTIFACT_ROOT (default
 /artifacts) move the private state and artifact roots, for a platform that keeps
 all state in one data folder. /artifacts can then be a symlink to the new
@@ -46,7 +45,7 @@ artifact root, so the paths agents export to stay the same.
 The full upstream scripting, file, CAD and GUI tools remain available.
 
 The proxy must authenticate clients, forward the exact configured Host and
-path /3d-printing/slicer, and replace Authorization with Orca's separate private
+path /mcp, and replace Authorization with Orca's separate private
 64-character lowercase hex bearer token. The same token is read from a 0600
 file owned by UID 10001, mounted read-only into the container. The gateway
 rejects Origin headers and does not emit CORS headers. It makes a single upstream
@@ -59,19 +58,21 @@ only to that trusted group. File ownership is a host deployment responsibility.
 The gateway holds an exclusive lock in the socket directory before probing Orca;
 another instance sharing that directory fails startup without replacing its socket.
 Keep the private lock file in place across restarts so stale sockets can be recovered.
-The separate /artifacts mount stores workspace outputs under /artifacts/<workspace_id>; share only necessary artifact files with the printer service, never the private state directory. The state directory is private and owned by UID 10001. Its contents include
+The separate /artifacts mount stores each slicer workspace's exports and the copies of workspace files Orca opens, under /artifacts/<private id>; never share it or the private state directory. The state directory is private and owned by UID 10001. Its contents include
 upstream credentials and discovery metadata: do not expose it to the proxy.
 
 A startup probe starts and stops Orca to cache metadata. During a job, call
-workspace_create, then workspace_open with its workspace_id, and pass that ID to every native tool, then wait for jobs,
-export artifacts and call workspace_close. On a new workspace, workspace_open's optional printer_model
-(the printer service's model id, such as x2d or a1) and nozzle (default 0.4) pick the printer preset the
-profile starts on, so a job for any printer on the account starts on that printer; without them it starts on
-the X2D 0.4 nozzle, and a workspace opened before keeps its own printer. A normal close attempts a versioned checkpoint and reopening uses the last verified checkpoint. An unclean stop or failed checkpoint marks the workspace as requiring recovery; retained files are not an automatic project restore. An isolated actual-image trial verified checkpoint and same-ID restore; the managed service is deployed. The default idle expiry is 900 seconds
+slice_open with the 3D Studio workspace ID (ORCA_STUDIO_ROOT holds the shared workspaces), pass the
+same workspace to every native tool, bring files in with slice_take_file (a private copy Orca opens),
+save plates with slice_export_plates and call slice_close. Each Studio workspace has its own private
+slicer workspace, whose ID is derived from the Studio ID and never shown. On a workspace opened for
+the first time, slice_open's optional printer_model (the Print app's model id, such as x2d or a1) and
+nozzle (default 0.4) pick the printer preset the profile starts on; without them it starts on the X2D
+0.4 nozzle, and a workspace opened before keeps its own printer. A normal close attempts a versioned checkpoint and reopening uses the last verified checkpoint. An unclean stop or failed checkpoint marks the workspace as requiring recovery; retained files are not an automatic project restore. An isolated actual-image trial verified checkpoint and same-ID restore; the managed service is deployed. The default idle expiry is 900 seconds
 and hard lifetime is 14400 seconds; ORCA_IDLE_SECONDS and ORCA_HARD_SECONDS
 configure them (hard maximum 86400 seconds). On end or expiry the server revokes
 active worker access and stops the child before another workspace can start. Unfinished
-operations have unknown outcomes and are never replayed. Output files, checkpoints and each workspace profile remain on disk until the operator removes them; no automatic retention cleanup is implemented. A lost workspace_create reply can leave an unclaimed cold directory, but cannot start or monopolize the worker. A read-only profile template may be
+operations have unknown outcomes and are never replayed. Output files, checkpoints and each workspace profile remain on disk until the operator removes them; no automatic retention cleanup is implemented. A read-only profile template may be
 mounted separately and supplied via ORCA_PROFILE_TEMPLATE; it is copied per job.
 
 Current upstream MCP names `app_wait`, `app_state`, `project_save`,
@@ -104,7 +105,7 @@ Runtime image from the separately built CI artifact:
    extraction. The archive must come from the accepted source/build revision.
 2. In an otherwise empty runtime build context, copy this directory's Dockerfile.runtime,
    .dockerignore, gateway.py, supervisor.py, workspace.py, protocol.py,
-   orca_backend.py, export_store.py, verify_bundle.py and the required
+   orca_backend.py, studio_store.py, verify_bundle.py and the required
    `orca-session` launcher. Extract the verified artifact beneath
    bundle/. Bundle contents must include build/OrcaSlicer_Linux_V*.AppImage,
    tools/mcp/, LICENSE.txt, ORCA_COMMIT,
@@ -126,43 +127,25 @@ image completed two clean closes and a same-ID restore with the test cube and
 presets. An earlier false close remains unexplained because its errno was not
 captured. These results do not establish deployed OAuth or user-client access.
 
-Shared workspace file exchange candidate
-----------------------------------------
-The operator may configure a data-only Node store and Orca export outbox. Create
-one workspace ID on either MCP and cold-attach the same ID on the other; their
-ledgers remain independent. Closing Orca releases the GUI without deleting the
-project or staged files. These IDs coordinate one trusted operator and are not
-hostile-tenant boundaries. The Node publisher owns incoming and published files;
-mount only its published subtree read-only into Orca at the same absolute path.
-Mount the separate outbox read-write for Orca and read-only for Node, also at
-matching absolute paths. Configure a dedicated supplementary artifact group on
-both containers; the proposed GID 10002 must be checked by infrastructure.
-Data directories use 2750 and files 0440. Never share either service's private
-home, secrets, printer signing counter or Orca IPC group. Orca retains network
-isolation and does not receive printer credentials.
+3D Studio workspaces
+--------------------
+The gateway mounts the shared 3D Studio workspaces read-write at ORCA_STUDIO_ROOT and follows
+docs/contracts/workspaces.md: it copies files out of a workspace for Orca, and writes only new files
+in a workspace's slice/ folder (hidden temporary name, then a link into place, never a replacement,
+deduplicated by SHA-256), logging each one to log.jsonl. Orca itself never gets a path inside the
+shared root: a native call that names one is refused.
 
-Native Orca calls use the opened workspace ID. For a selected set of printable
-plates, use workspace_export_print_plates: it invokes Orca export separately
-for each zero-based source plate, waits for idle after every export, verifies
-the archive has exactly that source plate's G-code and matching nonempty
-filament IDs, and publishes each successful archive. It returns source plate
-index, the same zero-based artifact plate index for printer inspection, and one
-immutable receipt per success; malformed plates are explicit failures.
-The pinned native Orca service caps each wait at 50 seconds; the control exposes
-that same maximum rather than issuing an invalid native wait request.
-If Orca cannot prove an export settled, or the bounded 105-second composite
-request deadline is reached, it does not start later requested plates. The
-control does not inspect, upload or dispatch a print. The lower
-level path remains available: export to `/artifacts/<workspace_id>/<filename>`
-then publish it using workspace_publish_file with only `<filename>` as
-`relative_path`; the publish operation cannot read a private project,
-checkpoint or arbitrary server path. Adopt a receipt with
-workspace_adopt_export on Node; use the returned file_path for existing
-inspection and dispatch gates.
-Outbox deletion requires an explicit matching-hash request and leaves the
-original workspace file intact. No completed workspace or artifact is deleted
-automatically. The managed deployment uses these data-only mounts; an actual user-client
-attachment handoff remains to be verified.
+For a selected set of printable plates, slice_export_plates invokes Orca export separately for each
+zero-based source plate into the slicer's private artifacts, waits for idle after every export,
+verifies the archive has exactly that source plate's G-code and matching nonempty filament IDs, and
+saves it as slice/<name>-plate-<N>.gcode.3mf. It returns each plate's path, SHA-256 and the same
+zero-based artifact plate index for Print's inspection; malformed plates are explicit failures.
+The pinned native Orca service caps each wait at 50 seconds; the control exposes that same maximum
+rather than issuing an invalid native wait request. If Orca cannot prove an export settled, or the
+bounded 105-second request deadline is reached, it does not start later requested plates. Print
+copies a plate and checks it against the logged SHA-256 before using it. Orca's printing commands
+(print_start, printer_send, printer_status, print_pause, print_resume, print_stop,
+printer_test_host) are left out of the catalog and refused.
 
 Platform sign-in
 ----------------

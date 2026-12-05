@@ -13,7 +13,7 @@ Inputs are intentionally generic and private:
     HOST_NAME=the-configured-gateway-host
     RECEIPTS=/srv/orca-qualification/receipts
 
-The gateway endpoint is `POST /3d-printing/slicer` over the Unix socket. The
+The gateway endpoint is `POST /mcp` over the Unix socket. The
 token file must contain the gateway's separate 64-character lowercase hex
 bearer token and be readable only by the authorized deployment account. Set
 `umask 077`, create the receipt directory with mode 0700, and use a new

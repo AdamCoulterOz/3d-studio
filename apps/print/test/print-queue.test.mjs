@@ -723,9 +723,9 @@ test("a job whose source project cannot be copied leaves no files behind", async
   const tools = new QueueTools(dispatcher, {
     inspect: async () => ({ sha256: createHash("sha256").update("sliced").digest("hex"), nozzle_diameters: [0.4], materials: ["PLA"], bed_type: "Textured PEI Plate", minutes: 10, grams: 5, filament_nozzles: null, nozzle_types: null, nozzle_flows: null, used_nozzles: null }),
     filaments: async () => [{ position: 0, tray_info_idx: "GFA00", type: "PLA", color: "FFFFFF" }], filamentLabel: () => "PLA",
-    artifact: async (workspace, artifact) => ({ file_path: path.join(dir, "gone.3mf"), sha256: "", filename: "gone.3mf" }),
+    studio: async () => ({ file_path: path.join(dir, "gone.3mf"), filename: "gone.3mf" }),
   }, () => [{ name: "A1", serial: "039TEST", model: "a1" }]);
-  await assert.rejects(tools.handle("queue_add", { jobs: [{ file_path: file, project_workspace_id: "w-1234", project_artifact_id: "a1" }] }));
+  await assert.rejects(tools.handle("queue_add", { jobs: [{ file_path: file, studio_workspace: "shelf-1234", studio_path: "slice/part.gcode.3mf", project_path: "slice/part.3mf" }] }));
   assert.deepEqual(fs.readdirSync(store.filesDir).filter(name => !name.startsWith(".")), []);
 });
 

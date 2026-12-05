@@ -28,7 +28,8 @@ def test_tools_listed(engine):
     async def go():
         async with Client(build_mcp(engine)) as c:
             names = {t.name for t in (await c.list_tools()).tools}
-            assert {"model_build", "model_open", "model_view", "model_check_fit", "viewer_url", "workspace_files"} <= names
+            assert {"model_build", "model_open", "model_view", "model_check_fit", "viewer_url"} <= names
+            assert not any(name.startswith("workspace_") for name in names)
             prompt = await c.get_prompt("model_design", {})
             text = prompt.messages[0].content.text
             assert "{{EXAMPLES}}" not in text and "cable_clip" in text

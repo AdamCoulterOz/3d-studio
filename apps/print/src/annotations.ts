@@ -16,4 +16,6 @@ export const STUDIO_ANNOTATIONS: Record<string, ToolAnnotations> = {
   queue_control: hints(false, false, false, false),
   // AMS drying: settings and checks; heating itself is decided by the service under its own checks.
   ams_drying: hints(false, false, false, true),
+  // 3D Studio workspaces: reads a workspace file and keeps a private copy.
+  studio_take_file: hints(false, false, true, false),
 };

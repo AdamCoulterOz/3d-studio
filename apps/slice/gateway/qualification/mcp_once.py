@@ -3,9 +3,9 @@
 import argparse, http.client, json, os, socket, sys, uuid
 from pathlib import Path
 
-ALLOWED = {'workspace_create','workspace_attach','workspace_open','workspace_status','workspace_close',
+ALLOWED = {'slice_open','slice_status','slice_take_file','slice_export_plates','slice_close',
            'get_app_state','list_presets','select_preset','select_objects','run_action',
-           'list_objects','list_plates','slice','wait','get_slice_stats','export','open_files','workspace_publish_file'}
+           'list_objects','list_plates','slice','wait','get_slice_stats','export','open_files'}
 class UnixHTTP(http.client.HTTPConnection):
     def __init__(self, path, timeout):
         super().__init__('localhost', timeout=timeout); self.path=path
@@ -46,7 +46,7 @@ def main():
             headers.update({'MCP-Protocol-Version':'2026-07-28','Mcp-Method':a.method})
             if a.method=='tools/call': headers['Mcp-Name']=a.tool
         try:
-            conn.request('POST','/3d-printing/slicer',json.dumps(req,separators=(',',':')),headers)
+            conn.request('POST','/mcp',json.dumps(req,separators=(',',':')),headers)
             res=conn.getresponse(); raw=res.read(32*1024*1024+1)
             if len(raw)>32*1024*1024: raise RuntimeError('response exceeded limit')
             parsed=json.loads(raw)

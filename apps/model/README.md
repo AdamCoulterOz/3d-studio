@@ -7,7 +7,8 @@ live in 3D.
 
 - **MCP** (port 3000, `/mcp`): `model_build`, `model_open`, `model_view`, `model_inspect`,
   `model_designs`, `model_check_fit`, `model_examples`, `model_api`, `model_guide`,
-  `workspace_files`, `viewer_url`, and the `model_design` prompt.
+  `viewer_url`, and the `model_design` prompt. Listing and managing a workspace's files is the
+  Workspace app's job (`workspace_files`).
 - **Web API** (port 3001): a workspace's designs, each design's GLB, and an event stream that says
   when one is rebuilt. See [the web APIs contract](../../docs/contracts/web-apis.md).
 

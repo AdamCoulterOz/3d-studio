@@ -10,13 +10,18 @@ Print has two parts:
   This app installs it as an npm dependency pinned to one commit (`package.json` and
   `package-lock.json`).
 - **This folder** adds what only this studio needs, as one engine extension (`src/studio.ts`): the
-  print queue, automatic AMS drying, and their Home Assistant link. The extension reaches the printers
+  print queue, automatic AMS drying, their Home Assistant link, and taking plates from 3D Studio
+  workspaces (`src/studio-files.ts`, read-only, checked against the workspace log). It also keeps the
+  engine's own file workspaces, CAD, mesh editing and slicing tools off Print's endpoint
+  (`src/scope.ts`), since those jobs belong to the Workspace, Model and Slice apps. The extension reaches the printers
   only through the engine's public methods (`callTool`, `readTool`, `printers`, `sendPrintCommand`),
   so a queued print passes the same checks as one a person asks for.
 
 | Path | What it is |
 | --- | --- |
 | `src/index.ts` | Starts the engine with the studio extension. |
+| `src/scope.ts` | The engine tools, prompts and guides Print does not offer, and Print's instructions to agents. |
+| `src/studio-files.ts` | `studio_take_file`: copies a plate out of a 3D Studio workspace and checks its SHA-256. |
 | `src/studio.ts`, `src/annotations.ts` | The extension: its tools, background work and tool hints. |
 | `src/queue/`, `src/drying/` | The print queue and AMS drying. |
 | `src/web.ts` | The web API for 3D Studio's Print and Printers screens, on `WEB_PORT`: what each printer is doing, the queue, and the ready, pause and resume presses (which go through the queue's own checks). See [the web APIs contract](../../docs/contracts/web-apis.md). `PRINT_WEB_CAMERA=1` adds camera pictures. |
@@ -32,7 +37,7 @@ Each configured printer has its own print queue. Agents slice and queue plates a
 
 It is off until `BAMBU_QUEUE_DIR` names a private directory. One process owns the queue file, so run one copy of this app.
 
-**What a job is.** One plate of one sliced 3MF, printed `quantity` times, for one printer. `queue_add` takes several jobs at once, from one project or many. The queue keeps its own copy of each sliced file, so deleting a workspace artifact later changes nothing.
+**What a job is.** One plate of one sliced 3MF, printed `quantity` times, for one printer. `queue_add` takes several jobs at once, from one project or many. Each job names its plate by 3D Studio workspace and path (`studio_workspace`, `studio_path`); the queue keeps its own checked copy, so changing or deleting the workspace file later changes nothing.
 
 **Planning a slice.** `get_print_capabilities` gives an agent one answer per printer: build volume, nozzle count and sizes, temperature limits, the slicer's printer preset names, the hotends, plates and accessories recorded as owned, what is loaded now, due maintenance, and every reel in the Bambu account filament library whether it is loaded or not. An agent can then slice for any setup the printer could be given, not only the one it is in today. `printer_equipment` records the owned hardware a printer cannot report (spare hotends, extra plates, glue, add-ons).
 
@@ -63,7 +68,7 @@ The server uses Home Assistant's own API: it calls the notify services, fires a 
 
 ### Limits
 
-The queue does not slice. A job that needs a different material or nozzle than it was sliced for must be sliced again by an agent and replaced with `queue_edit`; the optional source project kept with a job (`project_artifact_id`) is there for that. Bed clearance is never sensed: it is the person's confirmation. Printer state between checks is the printer's display report, and the queue's own tests use a simulated printer, so no physical queued print has been verified.
+The queue does not slice. A job that needs a different material or nozzle than it was sliced for must be sliced again by an agent and replaced with `queue_edit`; the optional source project kept with a job (`project_path`) is there for that. Bed clearance is never sensed: it is the person's confirmation. Printer state between checks is the printer's display report, and the queue's own tests use a simulated printer, so no physical queued print has been verified.
 
 ## Automatic AMS drying
 

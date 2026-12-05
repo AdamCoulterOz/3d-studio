@@ -1,4 +1,4 @@
-"""Print queue entities: fed by the printer service's events, answered with command events."""
+"""Print queue entities: fed by the Print app's events, answered with command events."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import MagicMock

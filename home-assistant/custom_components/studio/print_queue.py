@@ -1,9 +1,9 @@
-"""Print queue entities: the queue itself lives in the printer service.
+"""Print queue entities: the queue itself lives in the Print app.
 
 A sensor shows where each printer's queue is and what it is asking the person
 to do; buttons send the person's answer back as a command event that names the
 queue snapshot it answers. Until the
-printer service has published a snapshot the entities are unavailable.
+Print app has published a snapshot the entities are unavailable.
 """
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ class PrintQueueButton(_QueueEntity, ButtonEntity):
         return self._when is None or snapshot["status"] in self._when
 
     async def async_press(self) -> None:
-        # Bound to the snapshot held at this moment. If the queue has moved on since, the printer service
+        # Bound to the snapshot held at this moment. If the queue has moved on since, the Print app
         # refuses the command and says why; a press with nothing to bind to is refused here.
         try:
             payload = command_for(self.snapshot, self._serial, self._action)
