@@ -26,9 +26,10 @@ jobs:
           all=false
           echo "$changed" | grep -qE '^(packages/|\.github/workflows/apps\.yml)' && all=true
           apps=()
-          for app in browse workspace model slice; do
+          for app in browse workspace model slice print; do
             if $all || echo "$changed" | grep -q "^apps/$app/"; then apps+=("\"$app\""); fi
           done
+          if $all || echo "$changed" | grep -q "^home-assistant/"; then apps+=('"home-assistant"'); fi
           echo "apps=[$(IFS=,; echo "${apps[*]}")]" >> "$GITHUB_OUTPUT"
 
   node:
@@ -36,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [browse, workspace]
+        app: [browse, workspace, print]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,5 +85,32 @@ jobs:
           python-version: "3.12"
       - name: Test the gateway
         working-directory: apps/slice/gateway
-        # test_linux_process starts and kills real processes and a session bus.
-        run: sudo apt-get install -y --no-install-recommends dbus && python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace test_linux_process
+        run: python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace
+      - name: Test process shutdown in its own container
+        # test_linux_process starts and kills real processes and a session bus, and the backend
+        # checks that nothing new appeared on the whole machine. That holds in a container of its
+        # own, as in production, not on a shared runner where other processes come and go. Its
+        # fixtures run /usr/bin/python3, as the runtime image has it.
+        run: >-
+          docker run --rm --init -v "$PWD/apps/slice/gateway:/src:ro" -w /src debian:bookworm-slim
+          sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 dbus >/dev/null && python3 -m unittest test_linux_process'
+
+
+  home-assistant:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.apps), 'home-assistant')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.13", home-assistant: "2025.1.1" }
+          - { python: "3.14", home-assistant: "2026.10.1" }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test the studio integration
+        working-directory: home-assistant
+        run: pip install "homeassistant==${{ matrix.home-assistant }}" pytest && python -m pytest tests

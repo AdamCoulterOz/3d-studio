@@ -1,6 +1,7 @@
-# Printer service (bambu-printer-mcp) on the Home Lab lab-app platform.
-# Bundle: send apps/print/Dockerfile as the build bundle. It builds the
-# public AdamCoulterOz/bambu-printer-mcp repo at the commit in REF.
+# Print (3D Studio's printer app) on the Home Lab lab-app platform.
+# Bundle: send apps/print/Dockerfile as the build bundle. It builds DIR of
+# the public REPO at the commit in REF; the printer engine is pinned in
+# apps/print/package-lock.json.
 # State in /data: home/ (account session, signing state, records, queue,
 # drying) and secrets/ (printer and device CA files, signing certificate).
 # Shared folders carry files to and from the slicer; lab-app sets their group.
@@ -11,7 +12,9 @@ display: { name: Bambu printers, icon: https://cdn.jsdelivr.net/gh/homarr-labs/d
 build:
   dockerfile: Dockerfile
   args:
-    REF: c28aad0086a24cfd8ff20fb5b63cf8d7511ff735
+    REPO: AdamCoulterOz/3d-studio
+    REF: 9ab5ccb87fe953f4ec94b92377c85a10fde1c9dc
+    DIR: apps/print
 mcp:
   port: 3000
   path: /mcp
