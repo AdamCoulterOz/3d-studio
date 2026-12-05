@@ -89,10 +89,11 @@ jobs:
       - name: Test process shutdown in its own container
         # test_linux_process starts and kills real processes and a session bus, and the backend
         # checks that nothing new appeared on the whole machine. That holds in a container of its
-        # own, as in production, not on a shared runner where other processes come and go.
+        # own, as in production, not on a shared runner where other processes come and go. Its
+        # fixtures run /usr/bin/python3, as the runtime image has it.
         run: >-
-          docker run --rm --init -v "$PWD/apps/slice/gateway:/src:ro" -w /src python:3.12-slim
-          sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends dbus >/dev/null && python -m unittest test_linux_process'
+          docker run --rm --init -v "$PWD/apps/slice/gateway:/src:ro" -w /src debian:bookworm-slim
+          sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 dbus >/dev/null && python3 -m unittest test_linux_process'
 
 
   home-assistant:
