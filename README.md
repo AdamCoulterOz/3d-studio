@@ -1,40 +1,56 @@
-# 3D printing setup
+# 3D Studio
 
-Adam's own 3D printing deployment. The products live in their own forks; this repo
-holds only the parts that are specific to this house: hostnames, paths, entity
-names, dashboards, automations and agent config.
+Adam's home 3D printing studio: five small apps that take a job from an idea or a
+found model to a finished print, plus the setup they run on. Everything specific to
+this studio lives here. The forks it builds on ([bambu-printer-mcp], [OrcaSlicer],
+[ha-bambulab]) hold only work that could go upstream.
 
-| Product (fork) | What it does | Deployed as |
+| App | What it does | Code |
 |---|---|---|
-| [bambu-printer-mcp](https://github.com/AdamCoulterOz/bambu-printer-mcp) | Printer control, print queue, shared files (MCP server) | lab-app app `printer` |
-| [OrcaSlicer](https://github.com/AdamCoulterOz/OrcaSlicer) (`deploy/orca` on `codex/hosted-orca-mcp`) | Hosted slicer (MCP server) | lab-app app `slicer` |
-| [model-search-mcp](https://github.com/AdamCoulterOz/model-search-mcp) | Model search across Printables, MakerWorld and Thingiverse (MCP server and web page) | lab-app app `models` |
-| [ha-bambulab](https://github.com/AdamCoulterOz/ha-bambulab) | Home Assistant integration | custom component in the `homeassistant` container |
+| **Workspace** | Creates and manages workspaces: one shared folder per job. Brings files in by link or upload. | [`apps/workspace`](apps/workspace) |
+| **Browse** | Searches Printables, MakerWorld and Thingiverse together and pulls files into a workspace. | [`apps/browse`](apps/browse) |
+| **Model** | Designs and edits parts as build123d code-CAD, with a live 3D viewer. | [`apps/model`](apps/model) |
+| **Slice** | A hosted OrcaSlicer that slices a workspace's models into print plates. | [`apps/slice`](apps/slice) |
+| **Print** | Runs the Bambu printers: status, camera, AMS and drying, the print queue, printing. | [`apps/print`](apps/print) |
+
+Each app is an MCP server for agents, and most have a web page too. They all run on
+Home Lab's lab-app platform and share one `workspaces` folder. How they fit together:
+[docs/architecture.md](docs/architecture.md).
 
 ## What's here
 
-- [`home-assistant/`](home-assistant/) — filament drying package, the 3D Printers and Filament Drying dashboards, and the printer alert automation.
-- [`lab-app/`](lab-app/) — the app records (`app.yaml` and Dockerfile) for the printer, slicer and models apps on Home Lab's lab-app platform, and how to update them. Each app's `mcp.guide` is its agent guide: lab-app publishes the three together as the "3D Printing" Claude / Codex plugin (`plugin.yaml`) and updates it on every apply.
-- [`cloud-env/`](cloud-env/) — setup, startup and cleanup scripts for the Claude cloud environments (Default and BambuLab).
-- [`entra/`](entra/) — a record of the retired "Bambu MCP Gateway" Entra app, which this project still owns.
-- [`tools/`](tools/) — small helpers: read or save an HA dashboard over the websocket API, through Tailscale.
+| Folder | What it holds |
+|---|---|
+| [`apps/`](apps) | One folder per app: its code, tests, README, `app.yaml` (the lab-app record) and `Dockerfile`. |
+| [`plugin/`](plugin) | The plugin bundle lab-app publishes to Claude: every app's MCP connector and guide, plus the shared skill. |
+| [`docs/`](docs) | [Architecture](docs/architecture.md), [contracts between apps](docs/contracts), [runbooks](docs/runbooks) and [history](docs/history). |
+| [`home-assistant/`](home-assistant) | Printer dashboards, the printer alert automation and the retired drying package. |
+| [`cloud-env/`](cloud-env) | Setup, startup and cleanup scripts for Claude cloud sessions. |
+| [`capabilities/`](capabilities) | lab-app capabilities this project publishes for cloud sessions. |
+| [`tools/`](tools) | Small helpers, such as reading and saving HA dashboards. |
 
 ## Where things run
 
-- **lab-app** (Home Lab's app platform on ZimaOS): runs all three services and signs callers in.
-  Home Lab owns lab-app, Caddy, sign-in, DNS and the router; we only send app records.
-  - Printer: MCP at `https://mcp.adamcoulter.au/printer`. File uploads go through lab-app's
-    uploads (`https://lab-app.adamcoulter.au/uploads/...`), which call the printer back.
-  - Slicer: MCP at `https://mcp.adamcoulter.au/slicer`. No web page.
-  - Models: MCP at `https://mcp.adamcoulter.au/models`, web page at `https://models.adamcoulter.au`.
-  - The old containers, the OAuth gateway and the `/3d-printing` routes were removed on 2026-12-03/04.
-- **Home Assistant**: also on ZimaOS (its own container, not on lab-app), `http://192.168.0.134:8123` on the LAN.
-- **Printers**: X2D (default) at `192.168.0.126`, A1 at `192.168.0.171`.
+- **lab-app** on ZimaOS runs every app and signs callers in. Home Lab owns lab-app, Caddy, sign-in,
+  DNS and the router; we only send app records. MCPs are at `https://mcp.adamcoulter.au/<app>`.
+- **Home Assistant** runs in its own container on ZimaOS, not on lab-app.
+- **Printers**: an X2D (the default) and an A1, both on the Bambu account and in cloud mode.
 
 ## Rules
 
-- **No secrets in Git.** Tokens, access codes, signing material, account state and `.env` files stay on
-  the host, in lab-app secrets (`set_secret`) or in the cloud environment's variables.
-- The app records in `lab-app/` are what we apply with the Lab Apps MCP. Check `status` there before
-  changing an app, in case the live one has moved on. We never change the server by hand; anything
-  outside our apps is a request to Home Lab.
+- **No secrets in Git.** This repo is public. Tokens, access codes, signing material, account state and
+  `.env` files stay in lab-app secrets, on the host, or in the cloud environment's variables.
+- Each app's `app.yaml` is what we apply with the Lab Apps MCP. Check `status` before changing an app,
+  in case the live one has moved on. We never change the server by hand: anything outside our apps is a
+  request to Home Lab. See [docs/runbooks/deploy.md](docs/runbooks/deploy.md).
+- Code that would make sense to anyone with the same printer or slicer belongs in the forks, as an
+  upstream contribution. Code that only makes sense for this studio belongs here.
+
+## Licence
+
+Each app folder carries its own licence file. Print, Slice and Model include GPL-2.0 code, so they
+are GPL-2.0. Workspace and Browse are MIT. Everything else here is GPL-2.0 ([LICENSE](LICENSE)).
+
+[bambu-printer-mcp]: https://github.com/AdamCoulterOz/bambu-printer-mcp
+[OrcaSlicer]: https://github.com/AdamCoulterOz/OrcaSlicer
+[ha-bambulab]: https://github.com/AdamCoulterOz/ha-bambulab

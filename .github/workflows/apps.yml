@@ -1,0 +1,68 @@
+name: apps
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.pick.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        name: Pick the apps this change touches
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || ! git cat-file -e "$base" 2>/dev/null; then base=$(git rev-list --max-parents=0 HEAD | tail -1); fi
+          changed=$(git diff --name-only "$base" HEAD)
+          all=false
+          echo "$changed" | grep -qE '^(packages/|\.github/workflows/apps\.yml)' && all=true
+          apps=()
+          for app in browse workspace model; do
+            if $all || echo "$changed" | grep -q "^apps/$app/"; then apps+=("\"$app\""); fi
+          done
+          echo "apps=[$(IFS=,; echo "${apps[*]}")]" >> "$GITHUB_OUTPUT"
+
+  node:
+    needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [browse, workspace]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        if: contains(fromJSON(needs.changes.outputs.apps), matrix.app)
+      - uses: actions/setup-node@v4
+        if: contains(fromJSON(needs.changes.outputs.apps), matrix.app)
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/${{ matrix.app }}/package-lock.json
+      - name: Test
+        if: contains(fromJSON(needs.changes.outputs.apps), matrix.app)
+        working-directory: apps/${{ matrix.app }}
+        run: npm ci && npm test
+
+  model:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.apps), 'model')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Libraries build123d's kernel loads
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libegl1 libglib2.0-0 libxrender1 libxext6 libxi6 libsm6 libfontconfig1 libgomp1
+      - name: Test
+        working-directory: apps/model
+        run: pip install -e '.[test]' && pytest
