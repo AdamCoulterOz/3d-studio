@@ -87,6 +87,10 @@ class Object:
         return f'Object(id={self.id}, name={self.name!r}, plate={self.plate}, parts={self.parts!r})'
 
 
+class NestedComponents(ValueError):
+    """The 3MF's components point at other components, not meshes."""
+
+
 def _read(path):
     """The input 3MF's objects with their parts as trimesh meshes in each object's frame."""
     import numpy as np
@@ -159,7 +163,7 @@ def _read(path):
                     raise ValueError(f'Component {part_id} of object {object_id} is missing from {path}.')
                 mesh, painted = mesh_of(target)
                 if mesh is None:
-                    raise ValueError('CAD inspection of nested or empty 3MF components is not supported; '
+                    raise NestedComponents('CAD inspection of nested or empty 3MF components is not supported; '
                                      'use a project whose object components directly contain meshes.')
                 local = _matrix(component.get('transform'))
                 mesh.apply_transform(local)
@@ -209,6 +213,22 @@ def _name(value, label):
     if not isinstance(value, str) or not value.strip() or '\0' in value or len(value) > 200:
         raise ValueError(label + ' must be a non-empty name of at most 200 characters.')
     return value.strip()
+
+
+def load_3mf(path):
+    """A 3MF (a Bambu Studio, OrcaSlicer or MakerWorld project, or a plain one) as one trimesh mesh on its plate(s):
+    every printable part of every placed object, each component matched by its own file and object id."""
+    import trimesh
+    try:
+        objects, _ = _read(path)
+    except NestedComponents:
+        # A plain 3MF assembly (components of components): trimesh's scene loader flattens those.
+        # It mis-reads Bambu's multi-object part files, but those never nest.
+        return trimesh.load(path, force='mesh')
+    meshes = [part.mesh.copy().apply_transform(placement) for obj in objects for placement in obj.placements for part in obj.parts]
+    if not meshes:
+        raise ValueError('The 3MF has no printable part.')
+    return trimesh.util.concatenate(meshes)
 
 
 class Project3mf:
