@@ -191,18 +191,23 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         },
       });
     }
-    for (const m of design.designExtension?.model_files ?? []) {
+    const raw: any[] = design.designExtension?.model_files ?? [];
+    for (const m of raw) {
+      // A protected file is one the designer only shares inside print profiles: MakerWorld
+      // leaves it out of the download (an empty zip when every file is protected).
       files.push({
         id: `raw:${encodeURIComponent(m.modelName ?? "")}`,
         name: m.modelName,
-        kind: "model",
+        kind: m.protected ? "other" : "model",
         format: m.modelType || /\.([a-z0-9]+)$/i.exec(m.modelName ?? "")?.[1],
         size: m.modelSize || undefined,
-        note: "Raw model file (comes out of MakerWorld's zip of all the model files).",
+        note: m.protected
+          ? "Protected by the designer: MakerWorld doesn't hand out this file on its own. Use a print profile (3MF), which contains the model."
+          : "Raw model file (comes out of MakerWorld's zip of all the model files).",
         needsSignIn: true,
       });
     }
-    if ((design.designExtension?.model_files ?? []).length) {
+    if (raw.some((m) => !m.protected)) {
       files.push({
         id: "raw:all",
         name: `${design.slug || design.id}-models.zip`,
@@ -231,14 +236,24 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
       // MakerWorld gives the raw model files only as one zip of them all, and only to a
       // signed-in request that comes from the model's own page (Referer), as its download button does.
       if (!/^\d+$/.test(modelId)) throw new SiteError("makerworld", "That is not a MakerWorld model id.", "bad_request");
+      const wanted = fileId === "raw:all" ? undefined : decodeURIComponent(fileId.slice(4));
+      const design = await this.get(`/v1/design-service/design/${modelId}`);
+      const raw: any[] = design.designExtension?.model_files ?? [];
+      const listed = wanted === undefined ? undefined : raw.find((m) => m.modelName === wanted);
+      if (wanted !== undefined && !listed) throw new SiteError("makerworld", `No raw file ${wanted} on this model; call list_model_files again.`, "bad_request");
+      if (listed?.protected || (wanted === undefined && !raw.some((m) => !m.protected))) {
+        throw new SiteError(
+          "makerworld",
+          "The designer doesn't let MakerWorld hand out this model's raw files. Use a print profile (3MF), which contains the model.",
+          "blocked",
+        );
+      }
       const page = `${SITE}/en/models/${modelId}`;
       const r = await this.get(`/v1/design-service/design/${modelId}/model?modelType=all&type=download`, true, page);
       if (!r.url) throw new SiteError("makerworld", "MakerWorld returned no download URL for the model files.", "upstream");
       const zip = { url: String(r.url), name: String(r.name || `${modelId}-models.zip`), expiresIn: 300, headers: { referer: page } };
       if (fileId === "raw:all") return /\.zip$/i.test(zip.name) ? zip : { ...zip, name: `${zip.name}.zip` };
-      const entry = decodeURIComponent(fileId.slice(4));
-      if (!entry) throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
-      return { ...zip, name: entry.split("/").pop()!, zipEntry: entry };
+      return { ...zip, name: wanted!.split("/").pop()!, zipEntry: wanted! };
     }
     throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
   }

@@ -46,3 +46,19 @@ test("refuses a file that unpacks past the limit, even when the zip under-states
   lying.writeUInt32LE(10, dir + 24);
   assert.throws(() => zipExtract(lying, "big.stl", 1000), /wrong size/);
 });
+
+test("finds a file the site renamed when zipping it", () => {
+  const zip = makeZip([["Grifintiy_Finnish_kit_Tray.3mf", "tray", false], ["notes.txt", "n", false]]);
+  assert.equal(zipExtract(zip, "Grifintiy Finnish kit Tray.3mf").toString(), "tray");
+  // A different file of the same type never stands in for a missing one (it may be protected).
+  const other = makeZip([["bracket.stl", "bracket", false]]);
+  assert.throws(() => zipExtract(other, "base.stl"), /not in the downloaded zip \(it holds bracket\.stl\)/);
+  const two = makeZip([["a.3mf", "a", false], ["b.3mf", "b", false]]);
+  assert.throws(() => zipExtract(two, "c.3mf"), /it holds a\.3mf, b\.3mf/);
+  assert.throws(() => zipExtract(makeZip([]), "c.3mf"), /zip is empty/);
+  // Non-Latin names keep their letters, and an ambiguous loose match is refused.
+  const cjk = makeZip([["支架_.3mf", "bracket", false], ["底座_.3mf", "base", false]]);
+  assert.equal(zipExtract(cjk, "底座 .3mf").toString(), "base");
+  const twins = makeZip([["a/Part 1.stl", "one", false], ["b/part_1.stl", "two", false], ["c.stl", "c", false]]);
+  assert.throws(() => zipExtract(twins, "PART-1.stl"), /not in the downloaded zip/);
+});
