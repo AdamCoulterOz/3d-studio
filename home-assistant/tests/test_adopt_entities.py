@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("homeassistant")
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from custom_components.studio import async_adopt_entities
 
@@ -15,6 +15,8 @@ from custom_components.studio import async_adopt_entities
 def test_old_entities_move_with_their_ids_and_others_stay(tmp_path):
     async def run():
         hass = HomeAssistant(str(tmp_path))
+        # Newer Home Assistant versions need the device registry before the entity registry.
+        await dr.async_load(hass)
         await er.async_load(hass)
         registry = er.async_get(hass)
         queue = registry.async_get_or_create("sensor", "bambu_lab", "20P8TEST_print_queue_status", suggested_object_id="office_x2d_printer_print_queue")
