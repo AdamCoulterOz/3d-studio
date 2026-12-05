@@ -1,0 +1,75 @@
+# Model: 3D Studio's code-CAD app (build123d, MCP tools, live web viewer).
+# Mounts the `workspaces` share the Workspace app offers; writes only design/.
+# Needs lab-app 0.8.0 (HomeLab-Apps PR 47) for web.site and proxy.stream.
+# Bundle: send deploy/Dockerfile. It builds the public repo at REF.
+apiVersion: homelab/v1
+owner: 3d-printing
+name: model
+display: { name: Model, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/freecad.svg }
+build:
+  dockerfile: Dockerfile
+  args:
+    REPO: AdamCoulterOz/studio-model
+    REF: "caa45b2f75e47fa87474eec0aee753157cbd7abb"
+    DIR: .
+mcp:
+  port: 3000
+  path: /mcp
+  guide:
+    summary: >-
+      Use to design printable parts as parametric build123d code-CAD in a 3D Studio workspace, open STEP/STL files as designs, measure and render them, check fits, and give the person a live 3D viewer link.
+    body: |
+      # Designing with Model
+
+      Model builds parametric build123d designs inside a 3D Studio workspace (ID from the Workspace app)
+      and shows them live in a web viewer.
+
+      ## Before a new design
+
+      Read the `model_design` prompt (or call `model_guide`). It says how to start from a product people
+      buy, pick a cookbook example by purpose (`model_examples`), and only then choose the mechanism.
+      Check build123d arguments with `model_api` when unsure.
+
+      ## Building
+
+      1. A design is a script with one literal `P = {...}` of named dimensions and `build()` returning a
+         shape. `model_build` with `workspace`, a plain `name` and `script` saves it in `design/<name>/`
+         with STL, STEP, the viewer's GLB, renders and `result.json`.
+      2. After every build, look at the perspective render with `model_view` before changing anything.
+         Fix every entry in `problems`. `valid` only means the geometry is sound, never that it fits or prints.
+      3. To change a dimension, call `model_build` with the same name and only `parameters`; the saved
+         script is reused and a replaced script is kept in `versions/`.
+      4. `model_open` turns a STEP, STL, OBJ or 3MF in the workspace (for example one Browse downloaded into
+         `sources/`) into a design. `model_designs` and `model_inspect` read what is there without rebuilding.
+      5. `model_check_fit` measures interference and gap between two STLs with an explicit rigid
+         transform. It never rescales anything.
+
+      ## The viewer
+
+      Call `viewer_url` and give the person the link. It shows the workspace's designs in 3D and updates
+      by itself after each build.
+
+      ## Handing on
+
+      Slice reads `design/<name>/<name>.stl` or `.step` from the same workspace by path. Never move file
+      bytes through the conversation, and never print from Model.
+web:
+  port: 3001
+  site: { name: studio, path: /model }
+  auth:
+    mode: builtin
+  proxy:
+    stream: true
+shares:
+  - { name: workspaces, mode: rw }
+data: true
+env:
+  MODEL_PLATFORM_AUTH: "1"
+  MODEL_WORKSPACE_ROOT: /shares/workspaces
+  MODEL_SCRATCH: /data/jobs
+  MCP_HTTP_PATH: /mcp
+resources:
+  memory: 6GiB
+  cpus: 4
+egress: [public]
+health: /healthz
