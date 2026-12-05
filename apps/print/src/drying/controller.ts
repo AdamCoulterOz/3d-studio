@@ -52,6 +52,8 @@ const FULL_REST = 24 * HOUR;
 const VERIFY_FOR = 2 * HOUR;
 const VERIFY_PEAK_WINDOW = 20 * MINUTE;
 const REPUBLISH = 5 * MINUTE;
+/** A reading older than this is not shown as current: its measurements are published as unknown. */
+const READING_STALE = 15 * MINUTE;
 
 const clock = (at: number) => new Date(at).toISOString().slice(11, 16) + " UTC";
 const median = (values: number[]) => { const sorted = [...values].sort((a, b) => a - b); const middle = Math.floor(sorted.length / 2); return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2; };
@@ -87,7 +89,7 @@ export function desiccantVerdict(cycles: DryingCycle[], setpoint: number): strin
 
 export class DryingController {
   private readonly locks = new Map<string, Promise<unknown>>();
-  private readonly latest = new Map<string, PrinterReading>();
+  private readonly latest = new Map<string, { reading: PrinterReading; at: number }>();
   private readonly published = new Map<string, { body: string; at: number }>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private ticking: Promise<void> | undefined;
@@ -139,7 +141,7 @@ export class DryingController {
       });
       return this.publish(printer);
     }
-    this.latest.set(printer.serial, reading);
+    this.latest.set(printer.serial, { reading, at: this.now() });
     for (const unit of reading.units) await this.tickUnit(printer, reading, unit);
     return this.publish(printer);
   }
@@ -409,7 +411,10 @@ export class DryingController {
 
   /** What tools and Home Assistant show for one printer. */
   snapshot(printer: DryingPrinter, state: DryingState = this.store.read()): Record<string, unknown> {
-    const reading = this.latest.get(printer.serial);
+    const latest = this.latest.get(printer.serial);
+    const reading = latest?.reading;
+    // While the printer cannot be read the last reading still names its units, but not as current measurements.
+    const fresh = latest !== undefined && this.now() - latest.at <= READING_STALE;
     const units = (reading?.units ?? []).map(ams => {
       const unit = state.units[`${printer.serial}/${ams.ams_id}`] ?? { config: { mode: "off" }, runtime: undefined } as unknown as AmsUnitState;
       const runtime = unit.runtime;
@@ -417,8 +422,10 @@ export class DryingController {
       const held = (runtime?.cycles ?? []).filter(cycle => cycle.held_hours !== null).map(cycle => cycle.held_hours!);
       return {
         ams_id: ams.ams_id, name: unitName(ams.ams_id), model: ams.model,
-        humidity: ams.humidity, temperature: ams.temperature, absolute_humidity: round1(absoluteHumidity(ams.temperature, ams.humidity)),
-        remaining_minutes: ams.remaining_minutes,
+        humidity: fresh ? ams.humidity : null, temperature: fresh ? ams.temperature : null,
+        absolute_humidity: fresh ? round1(absoluteHumidity(ams.temperature, ams.humidity)) : null,
+        remaining_minutes: fresh ? ams.remaining_minutes : null,
+        read_at: new Date(latest!.at).toISOString(),
         config: unit.config,
         phase: runtime?.phase ?? "idle", reason: runtime?.reason ?? "Automatic drying is off.",
         heating: runtime?.run ? { kind: runtime.run.kind, temp: runtime.run.temp, hours: runtime.run.hours, started_at: new Date(runtime.run.started_at).toISOString() } : null,

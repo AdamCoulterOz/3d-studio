@@ -65,6 +65,25 @@ test("the drying plan refuses unknown spools and keeps within the filaments' lim
   const abs = readPrinter(raw({ trays: [pla(0, { tray_info_idx: "GFB00", tray_type: "ABS" }), { id: "1" }, { id: "2" }, { id: "3" }] })).units[0];
   assert.match(dryingPlan(abs).full.refused, /does not list full drying/, "ABS full drying is not listed for the AMS 2 Pro");
   assert.equal(dryingPlan(abs).keep_dry_max_temp, 65, "keep-dry may still run below the ABS recipe temperature");
+  // A slot the report leaves out is unknown, not empty: whatever is there could need a cooler temperature.
+  const partial = readPrinter(raw({ trays: [pla(0, { tray_info_idx: "GFG02", tray_type: "PETG" })] })).units[0];
+  assert.equal(partial.trays[1].empty, false);
+  assert.match(dryingPlan(partial).reason, /did not report slot 2, slot 3, slot 4/);
+});
+
+test("measurements stop being published as current once the printer cannot be read", async t => {
+  const { world, controller } = harness(t);
+  await controller.tick();
+  assert.equal(world.published.at(-1).units[0].humidity, 40);
+  world.offline = true;
+  world.now += 10 * MIN;
+  await controller.tick();
+  assert.equal(world.published.at(-1).units[0].humidity, 40, "a short gap keeps the last reading");
+  world.now += 10 * MIN;
+  await controller.tick();
+  const unit = world.published.at(-1).units[0];
+  assert.deepEqual([unit.humidity, unit.temperature, unit.absolute_humidity, unit.remaining_minutes], [null, null, null, null]);
+  assert.match(unit.reason, /could not be read/);
 });
 
 test("keep-dry heats once humid for ten minutes, then stops when dry again", async t => {

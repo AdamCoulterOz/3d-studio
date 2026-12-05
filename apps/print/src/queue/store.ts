@@ -176,7 +176,8 @@ export class QueueStore {
    * copy is refused instead of queued. Without it (a source project, never printed) the copy's own hash is kept.
    */
   keepFile(jobId: string, source: string, filename: string, sha256: string | null): QueueFile {
-    const dir = path.join(this.filesDir, jobId);
+    // Plates and source projects are kept in separate folders, so a project can never replace a checked plate.
+    const dir = path.join(this.filesDir, jobId, sha256 === null ? "project" : "plate");
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const safe = path.basename(filename).replace(/[^A-Za-z0-9._ -]/g, "_") || "file";
     const target = path.join(dir, safe);

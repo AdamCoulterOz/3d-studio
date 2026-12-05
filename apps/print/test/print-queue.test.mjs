@@ -706,3 +706,16 @@ test("the Home Assistant link also carries other services' events", async t => {
   message({ type: "event", event: { event_type: "bambu_lab_ams_drying_command", data: { serial: "S", action: "resume", ams_id: 0 } } });
   assert.deepEqual(drying, [{ serial: "S", action: "resume", ams_id: 0 }]);
 });
+
+test("a job's source project is kept apart from its checked plate, whatever the two are called", t => {
+  const store = new QueueStore(tempDir(t));
+  const dir = tempDir(t);
+  const plate = path.join(dir, "a", "bracket.3mf"), project = path.join(dir, "b", "bracket.3mf");
+  fs.mkdirSync(path.dirname(plate)); fs.mkdirSync(path.dirname(project));
+  fs.writeFileSync(plate, "plate"); fs.writeFileSync(project, "project");
+  const keptPlate = store.keepFile("job1", plate, "bracket.3mf", createHash("sha256").update("plate").digest("hex"));
+  const keptProject = store.keepFile("job1", project, "bracket.3mf", null);
+  assert.notEqual(keptPlate.path, keptProject.path);
+  assert.equal(fs.readFileSync(keptPlate.path, "utf8"), "plate");
+  assert.equal(keptProject.sha256, createHash("sha256").update("project").digest("hex"));
+});

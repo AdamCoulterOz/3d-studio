@@ -8,6 +8,8 @@ export type AmsModel = "ams2pro" | "ht";
 
 export interface AmsTray {
   slot: number;
+  /** The AMS reported this slot. A slot it left out is unknown, never taken as empty. */
+  reported: boolean;
   empty: boolean;
   filament_id: string | null;
   type: string | null;
@@ -77,7 +79,7 @@ export function readPrinter(raw: Record<string, any> | null | undefined): Printe
       const type = typeof tray?.tray_type === "string" && tray.tray_type ? tray.tray_type : null;
       const filamentId = typeof tray?.tray_info_idx === "string" && /^[A-Z0-9]{3,12}$/.test(tray.tray_info_idx) ? tray.tray_info_idx : null;
       const tag = typeof tray?.tag_uid === "string" ? tray.tag_uid : "";
-      trays.push({ slot, empty: !type && !filamentId, filament_id: filamentId, type,
+      trays.push({ slot, reported: Boolean(tray), empty: Boolean(tray) && !type && !filamentId, filament_id: filamentId, type,
         name: typeof tray?.tray_sub_brands === "string" && tray.tray_sub_brands ? tray.tray_sub_brands : null,
         bambu: /^[0-9A-F]{8,32}$/i.test(tag) && !/^0+$/.test(tag) });
     }
@@ -100,12 +102,14 @@ export type DryingPlan =
   | { ready: false; reason: string };
 
 /**
- * Which temperatures are safe for what is loaded. Every loaded spool must be a Bambu RFID spool with a
+ * Which temperatures are safe for what is loaded. Every slot must be reported, and every loaded spool must be a Bambu RFID spool with a
  * known recipe; anything else is never heated automatically. A full dry uses the lowest recipe temperature
  * among the loaded filaments, and is refused when Bambu does not list full drying of one of them in this
  * kind of AMS. Keep-dry runs cooler, so it only needs every recipe to be known.
  */
 export function dryingPlan(unit: AmsReading): DryingPlan {
+  const missing = unit.trays.filter(tray => !tray.reported);
+  if (missing.length) return { ready: false, reason: `The AMS did not report ${missing.map(tray => `slot ${tray.slot + 1}`).join(", ")}, so what is loaded there is unknown.` };
   const loaded = unit.trays.filter(tray => !tray.empty);
   if (!loaded.length) return { ready: false, reason: "Nothing is loaded." };
   const recipes = [];
