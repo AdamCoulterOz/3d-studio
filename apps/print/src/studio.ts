@@ -161,7 +161,10 @@ export class Studio implements ServerExtension {
           if (status.connected === false || !status.raw || typeof status.raw !== "object") throw new Error("The printer could not be read.");
           return readPrinter(status.raw);
         },
-        send: (printer, command) => this.server.sendPrintCommand(printer.serial, command),
+        // The engine offers only drying commands, within the AMS limits, and builds them itself.
+        send: (printer, command) => this.server.sendAmsDrying(printer.serial, command.mode === 1
+          ? { ams_id: Number(command.ams_id), action: "start", temp_c: Number(command.temp), hours: Number(command.duration) }
+          : { ams_id: Number(command.ams_id), action: "stop" }),
         ...(link ? { notify: notification => link!.notify(notification), publish: snapshot => link!.fire(DRYING_EVENT, snapshot, "AMS drying") } : {}),
       });
       link?.on(DRYING_COMMAND_EVENT, data => { void this.drying?.command(data); });
