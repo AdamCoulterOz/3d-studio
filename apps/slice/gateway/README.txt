@@ -3,8 +3,9 @@ history. The fork has since been deleted: Orca's MCP is in upstream OrcaSlicer m
 so the from-source build now pins upstream OrcaSlicer commit
 `e20db290c41acd72df61a58591706f24c2b05640` (main, 2026-12-04). That pin has not been
 built or qualified yet; the live Slice app still runs on the orca-base image built from
-the earlier fork merge `b1b1fb328d`. No workflow in this repository runs build-ci.sh or
-publishes orca-build-* releases yet, so Dockerfile.release has no release to fetch until one does.
+the earlier fork merge `b1b1fb328d`. The orca-build workflow
+(.github/workflows/orca-build.yml) runs build-ci.sh and publishes the bundle as an
+orca-build-* prerelease that Dockerfile.release fetches.
 
 Hosted OrcaSlicer MCP runtime
 
@@ -20,9 +21,9 @@ and the separately licensed gateway files. The upstream Orca license remains
 with the source tree and generated bundle; `LICENSE.gateway.txt` carries the
 GPL-2.0-only license for the Python gateway/runtime helpers.
 
-To run the build on `codex/hosted-orca-mcp`, deliberately push an
-`orca-build-*` tag at the reviewed packaging commit. GitHub's manual workflow
-control is available if the workflow is present on the default branch.
+To run the build, push an `orca-build-*` tag at the reviewed packaging commit,
+or start the orca-build workflow by hand on main (its release is then tagged
+`orca-build-<short commit>`).
 Verify the bundle's external SHA-256 before building or deploying its runtime
 image.
 
