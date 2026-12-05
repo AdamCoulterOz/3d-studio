@@ -85,7 +85,7 @@ jobs:
           python-version: "3.12"
       - name: Test the gateway
         working-directory: apps/slice/gateway
-        run: python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace
+        run: python -m unittest test_bundle test_gateway test_protocol test_storage test_studio test_workspace
       - name: Test process shutdown in its own container
         # test_linux_process starts and kills real processes and a session bus, and the backend
         # checks that nothing new appeared on the whole machine. That holds in a container of its
