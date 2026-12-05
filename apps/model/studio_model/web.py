@@ -1,31 +1,26 @@
-"""The web viewer: one page per workspace (static/viewer.html, built on <model-viewer>)
-showing one design at a time as last built, and updating live as the agent rebuilds.
+"""The web API behind 3D Studio's Design screen (apps/web draws the page): a
+workspace's designs as last built, each one's model for the 3D view, and a
+stream that says when a design is built again.
 
-    /                        workspaces and their designs
-    /w/<workspace>/          the viewer for one workspace (#<design> picks the design)
-    ...?api_designs          the workspace's designs: name, checks, size, change tags
-    ...?api_updates=true     server-sent events: a design appeared, changed or went
-    ...?api_object=<name>    a design's GLB
+    /api/w/<workspace>/designs        the built designs: name, checks, size, change tags
+    /api/w/<workspace>/object?name=   a design's GLB, restyled for the 3D view
+    /api/w/<workspace>/updates        server-sent events: a design appeared, changed or went
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import html
 import json
 import struct
 from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from .engine import Engine
 from .workspace import WorkspaceError, Workspaces, valid_id
-
-PAGE = (Path(__file__).parent / "static" / "viewer.html").read_text()
-
 
 def _glbs(engine: Engine, ws: str) -> dict[str, tuple[Path, str]]:
     """name -> (glb path, a change tag) for every built design."""
@@ -82,50 +77,43 @@ def tidy_glb(data: bytes) -> bytes:
 
 
 def create_web_app(engine: Engine, poll_seconds: float = 1.0) -> Starlette:
-    async def home(request: Request):
-        rows = []
-        for w in engine.ws.list():
-            designs = engine.designs(w.id)
-            items = "".join(f"<li><a href='w/{w.id}/#{html.escape(d['name'])}'>{html.escape(d['name'])}</a></li>" for d in designs) or "<li class=q>No designs yet</li>"
-            rows.append(f"<section><h2><a href='w/{w.id}/'>{html.escape(w.name)}</a> <code>{w.id}</code></h2><ul>{items}</ul></section>")
-        body = "".join(rows) or "<p class=q>No workspaces yet.</p>"
-        return HTMLResponse(
-            "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<title>Model · 3D Studio</title><style>body{font:15px/1.45 system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px;color-scheme:light dark}"
-            "a{color:inherit}.q{color:#888}code{font-size:12px;color:#888}h2{font-size:17px;margin:20px 0 4px}</style>"
-            f"<h1>Model</h1><p class=q>Each workspace's designs, as last built. Open one to see it in 3D.</p>{body}",
-            headers={"cache-control": "no-store"})
-
-    async def viewer(request: Request):
+    def known(request: Request) -> str | JSONResponse:
         ws = request.path_params["ws"]
-        rest = request.path_params.get("rest", "")
         try:
             if not valid_id(ws):
                 raise WorkspaceError("INVALID_WORKSPACE", "Not a workspace.")
             engine.ws.get(ws)
         except WorkspaceError as e:
             return JSONResponse({"error": e.code, "message": str(e)}, status_code=404)
-        q = request.query_params
-        if rest == "" and "api_updates" in q:
-            return await updates(request, ws)
-        if rest == "" and "api_object" in q:
-            name = q["api_object"]
-            found = _glbs(engine, ws).get(name)
-            if not found:
-                return JSONResponse({"error": "not found"}, status_code=404)
-            body = await asyncio.to_thread(lambda: tidy_glb(found[0].read_bytes()))
-            return Response(body, media_type="model/gltf-binary", headers={"cache-control": "no-store", "etag": f'"{found[1]}"'})
-        if rest == "" and "api_designs" in q:
-            tags = {k: v[1] for k, v in _glbs(engine, ws).items()}
-            return JSONResponse({"workspace": ws, "workspace_name": engine.ws.get(ws).name,
-                                 "designs": [d for d in engine.designs(ws) if d["name"] in tags], "tags": tags},
-                                headers={"cache-control": "no-store"})
-        if rest != "":
-            return Response("Not found", status_code=404)
-        return HTMLResponse(PAGE, headers={"cache-control": "no-store"})
+        return ws
+
+    async def designs(request: Request):
+        ws = known(request)
+        if not isinstance(ws, str):
+            return ws
+        tags = {k: v[1] for k, v in _glbs(engine, ws).items()}
+        return JSONResponse({"workspace": ws, "workspace_name": engine.ws.get(ws).name,
+                             "designs": [d for d in engine.designs(ws) if d["name"] in tags], "tags": tags},
+                            headers={"cache-control": "no-store"})
+
+    async def model(request: Request):
+        ws = known(request)
+        if not isinstance(ws, str):
+            return ws
+        found = _glbs(engine, ws).get(request.query_params.get("name", ""))
+        if not found:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        body = await asyncio.to_thread(lambda: tidy_glb(found[0].read_bytes()))
+        return Response(body, media_type="model/gltf-binary", headers={"cache-control": "no-store", "etag": f'"{found[1]}"'})
+
+    async def stream_updates(request: Request):
+        ws = known(request)
+        if not isinstance(ws, str):
+            return ws
+        return await updates(request, ws)
 
     async def updates(request: Request, ws: str):
-        # Exactly text/event-stream, no charset: the page checks this header to find its server.
+        # Exactly text/event-stream, no charset.
         headers = {"content-type": "text/event-stream", "cache-control": "no-cache", "x-accel-buffering": "no"}
         if request.method == "HEAD":
             return Response(headers=headers)
@@ -158,8 +146,8 @@ def create_web_app(engine: Engine, poll_seconds: float = 1.0) -> Starlette:
         return Response("ok")
 
     return Starlette(routes=[
-        Route("/", home),
         Route("/healthz", healthz),
-        Route("/w/{ws}/", viewer, methods=["GET", "HEAD"]),
-        Route("/w/{ws}/{rest:path}", viewer, methods=["GET", "HEAD"]),
+        Route("/api/w/{ws}/designs", designs),
+        Route("/api/w/{ws}/object", model),
+        Route("/api/w/{ws}/updates", stream_updates, methods=["GET", "HEAD"]),
     ])

@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from .workspace import WorkspaceError, Workspaces, check_path, design_name
 
@@ -67,7 +68,8 @@ class Engine:
     def viewer_link(self, ws: str, name: str | None = None) -> str | None:
         if not self.viewer_url:
             return None
-        return f"{self.viewer_url}/w/{ws}/" + (f"#{name}" if name else "")
+        # 3D Studio's web app: the workspace's Design screen, opened on this design.
+        return f"{self.viewer_url}/#/w/{ws}/design" + (f"/{quote(name, safe='')}" if name else "")
 
     # ---- reading designs ----
     def designs(self, ws: str) -> list[dict]:

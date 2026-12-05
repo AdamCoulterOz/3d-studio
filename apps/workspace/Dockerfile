@@ -30,7 +30,6 @@ WORKDIR /app
 COPY --from=build /repo/apps/app/node_modules ./node_modules
 COPY --from=build /repo/apps/app/dist ./dist
 COPY --from=src /repo/apps/app/package.json ./
-COPY --from=src /repo/apps/app/public ./public
 USER 1000:1000
 EXPOSE 3000 3001
 CMD ["node", "dist/index.js"]

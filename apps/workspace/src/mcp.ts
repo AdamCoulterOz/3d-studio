@@ -45,6 +45,7 @@ export function buildMcpServer(o: McpOptions) {
     },
   );
   const wsId = z.string().describe("The workspace ID, like headphone-stand-7k2p.");
+  // The workspace's page in 3D Studio's web app (apps/web).
   const link = (id: string) => (o.webUrl ? `${o.webUrl.replace(/\/+$/, "")}/#/w/${id}` : undefined);
 
   server.registerTool("workspace_create", {

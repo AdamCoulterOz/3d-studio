@@ -1,278 +1,22 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Models</title>
-<style>
-:root {
-  --bg: #f7f6f3; --surface: #ffffff; --sunken: #efeeea; --text: #1b1b19; --soft: #55554f; --muted: #8a8a83; --line: #e4e2dc;
-  --accent: #0f6e63; --accent-soft: #e2f1ee; --on-accent: #fff;
-  --good: #1e7b45; --good-soft: #e3f3e9; --warn: #9a6400; --warn-soft: #fbf0d6; --bad: #b3261e; --bad-soft: #fbe6e4;
-  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.05);
-  --r: 14px; --r-sm: 9px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #131312; --surface: #1c1c1a; --sunken: #262624; --text: #ecebe6; --soft: #b9b8b1; --muted: #86857e; --line: #30302d;
-    --accent: #5cc4b5; --accent-soft: #17332f; --on-accent: #0c1f1c;
-    --good: #7fd19b; --good-soft: #17301f; --warn: #e8b85a; --warn-soft: #33290f; --bad: #ff9088; --bad-soft: #3a1917;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
-  }
-}
-* { box-sizing: border-box; }
-html { scroll-padding-top: 76px; }
-body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
-a { color: inherit; }
-a.link, .prose a { color: var(--accent); text-decoration: none; }
-a.link:hover, .prose a:hover { text-decoration: underline; }
-h1, h2, h3, h4, p { margin: 0; }
-button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
-svg.i { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.18em; }
-.hidden { display: none !important; }
-.muted { color: var(--muted); }
-.small { font-size: 13px; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+// Find and Browse: one search across Printables, MakerWorld and Thingiverse, each
+// model's page with its AI summary, the Saved list and the sign-ins. Inside a
+// workspace this is the Find step and files go into that workspace; outside one
+// it is Browse. The screen keeps its results while you look at other screens.
 
-/* top bar */
-.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--line); }
-.top-in { max-width: 1360px; margin: 0 auto; padding: 10px 20px; display: flex; align-items: center; gap: 14px; }
-.brand { font-weight: 700; font-size: 17px; letter-spacing: -.01em; text-decoration: none; display: flex; align-items: center; gap: 8px; }
-.brand svg { color: var(--accent); }
-.search { flex: 1; max-width: 640px; margin: 0 auto; position: relative; }
-.search input { width: 100%; padding: 10px 14px 10px 40px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); outline: none; }
-.search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
-.nav { display: flex; gap: 4px; }
-.nav a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; text-decoration: none; color: var(--soft); }
-.nav a:hover, .nav a.on { background: var(--sunken); color: var(--text); }
-.count { font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 0 7px; }
+import { $, $$, esc, icon, num, day, size, api, toast, store } from "../lib.js";
+import * as state from "../state.js";
+import { openViewer, viewerOpen } from "./photos.js";
 
-main { max-width: 1360px; margin: 0 auto; padding: 20px 20px 80px; }
+let B = "#/browse";   // where this screen's links start: "#/browse" or "#/w/<id>/find"
+let WS = null;        // the open workspace, when this is its Find step
+const route = { view: "", q: "", from: "", keepFrom: false };
 
-/* buttons, chips */
-.btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); text-decoration: none; white-space: nowrap; }
-.btn:hover { border-color: var(--muted); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-.btn.ghost { border-color: transparent; background: transparent; color: var(--soft); }
-.btn.ghost:hover { background: var(--sunken); }
-.btn.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.btn:disabled { opacity: .55; cursor: default; }
-.btn.sm { padding: 5px 11px; font-size: 13px; }
-.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--sunken); color: var(--soft); }
-.chip.good { background: var(--good-soft); color: var(--good); } .chip.warn { background: var(--warn-soft); color: var(--warn); } .chip.bad { background: var(--bad-soft); color: var(--bad); }
-.tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; background: var(--sunken); color: var(--soft); margin: 0 4px 6px 0; }
-
-/* search view */
-.hero { text-align: center; padding: 9vh 0 28px; }
-.hero h1 { font-size: clamp(28px, 4.2vw, 44px); letter-spacing: -.025em; line-height: 1.1; }
-.hero p { color: var(--soft); margin-top: 10px; }
-.recent { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 22px; }
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 13.5px; color: var(--soft); }
-.filters .sp { flex: 1; }
-.toggle { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 4px 11px; color: var(--muted); }
-.toggle.on { background: var(--surface); color: var(--text); border-color: var(--muted); }
-.filters select { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 9px; }
-.site-note { color: var(--bad); font-size: 13px; margin: -6px 0 14px; }
-.sec-title { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 34px 0 12px; }
-
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
-.card { position: relative; display: flex; flex-direction: column; text-decoration: none; border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); overflow: hidden; transition: transform .12s ease, box-shadow .12s ease; }
-.card:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(0,0,0,.06), 0 12px 30px rgba(0,0,0,.1); }
-.card .pic { aspect-ratio: 4/3; background: var(--sunken); overflow: hidden; }
-.card .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.card .body { padding: 11px 13px 12px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
-.card .title { font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.card .by { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .foot span { white-space: nowrap; flex: none; }
-.card .foot { display: flex; gap: 10px; align-items: center; margin-top: auto; padding-top: 7px; font-size: 12.5px; color: var(--muted); }
-.card .foot .src { flex: 0 1 auto; min-width: 0; margin-left: auto; font-size: 11.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card .paid { position: absolute; left: 10px; top: 10px; }
-.heart { position: absolute; right: 9px; top: 9px; width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(255,255,255,.92); color: #333; box-shadow: 0 1px 4px rgba(0,0,0,.25); opacity: 0; transition: opacity .12s; }
-.card:hover .heart, .heart:focus-visible, .heart.on { opacity: 1; }
-@media (hover: none) { .heart { opacity: 1; } }
-.heart.on, .btn.saved { color: #d6336c; }
-.heart.on svg, .btn.saved svg { fill: currentColor; }
-.card.hidden-copy { display: none; }
-.card.joined { animation: joined .7s ease; }
-@keyframes joined { from { box-shadow: 0 0 0 3px var(--accent); } }
-.tick { position: absolute; left: 9px; top: 9px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.35); box-shadow: 0 1px 4px rgba(0,0,0,.3); display: none; place-items: center; color: #fff; }
-.picking .tick { display: grid; } .picking .heart, .picking .paid { display: none; }
-.card.picked { outline: 3px solid var(--accent); } .card.picked .tick { background: var(--accent); border-color: var(--accent); }
-.tick svg { opacity: 0; } .card.picked .tick svg { opacity: 1; }
-.mergebar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 30; display: flex; gap: 8px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 8px 8px 18px; box-shadow: 0 6px 24px rgba(0,0,0,.2); white-space: nowrap; max-width: calc(100vw - 20px); }
-.copies { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 14px; font-size: 13px; color: var(--muted); }
-.more { text-align: center; margin: 26px 0; min-height: 40px; }
-.empty { text-align: center; color: var(--muted); padding: 60px 0; }
-
-/* model view */
-.back { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); text-decoration: none; margin-bottom: 14px; padding: 4px 10px 4px 4px; border-radius: 999px; border: 0; background: none; }
-.back:hover { background: var(--sunken); }
-.model { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 36px; align-items: start; }
-.gal { position: sticky; top: 76px; }
-.stage { position: relative; aspect-ratio: 4/3; background: var(--sunken); border-radius: var(--r); overflow: hidden; }
-.stage img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
-.stage .arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.9); color: #222; display: grid; place-items: center; box-shadow: 0 1px 5px rgba(0,0,0,.25); opacity: 0; transition: opacity .12s; }
-.stage:hover .arrow { opacity: 1; }
-@media (hover: none) { .stage .arrow { opacity: 1; } }
-.stage .prev { left: 10px; } .stage .next { right: 10px; }
-.stage .pos { position: absolute; right: 10px; bottom: 10px; font-size: 12px; background: rgba(0,0,0,.6); color: #fff; border-radius: 999px; padding: 2px 9px; }
-.stage .big { position: absolute; left: 10px; bottom: 10px; font-size: 12px; background: rgba(0,0,0,.6); color: #fff; border: 0; border-radius: 999px; padding: 3px 10px; display: inline-flex; gap: 5px; align-items: center; }
-.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; margin-top: 10px; }
-.thumbs button { padding: 0; border: 2px solid transparent; border-radius: var(--r-sm); overflow: hidden; background: var(--sunken); aspect-ratio: 1; }
-.thumbs button.on { border-color: var(--accent); }
-.thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-.m-head h1 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; letter-spacing: -.02em; }
-.m-head .tagline { font-size: 17px; color: var(--soft); margin-top: 8px; }
-.byline { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 13.5px; color: var(--muted); align-items: center; }
-.byline a { color: var(--soft); text-decoration: none; } .byline a:hover { text-decoration: underline; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
-
-.block { margin-top: 30px; }
-.block > h2 { font-size: 19px; letter-spacing: -.01em; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.block h3 { font-size: 13px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
-.prose p + p { margin-top: 10px; }
-.prose { overflow-wrap: anywhere; }
-.pre { white-space: pre-wrap; }
-ul.clean { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-ul.clean li { position: relative; padding-left: 20px; }
-ul.clean li::before { content: ""; position: absolute; left: 4px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-ul.clean.good li::before { background: var(--good); } ul.clean.bad li::before { background: var(--bad); } ul.clean.tip li::before { background: var(--accent); }
-.n { font-size: 12px; color: var(--muted); margin-left: 6px; white-space: nowrap; }
-
-.verdict { border-radius: var(--r); padding: 18px 20px; background: var(--surface); box-shadow: var(--shadow); border-left: 5px solid var(--muted); margin-top: 20px; }
-.verdict.good { border-left-color: var(--good); } .verdict.warn { border-left-color: var(--warn); } .verdict.bad { border-left-color: var(--bad); }
-.verdict .line { font-size: 18px; font-weight: 600; line-height: 1.35; margin: 8px 0 10px; letter-spacing: -.01em; }
-.verdict .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.ai { font-size: 11.5px; color: var(--muted); margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
-
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px; min-width: 0; }
-.tile .k { font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.tile .v { font-weight: 600; margin-top: 2px; line-height: 1.3; overflow-wrap: anywhere; }
-.tile .v.good { color: var(--good); } .tile .v.warn { color: var(--warn); } .tile .v.bad { color: var(--bad); }
-
-.callout { border-radius: var(--r-sm); padding: 14px 16px; background: var(--warn-soft); }
-.callout h3 { margin-top: 0; color: var(--warn); }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 14px 16px; }
-.panel h3 { margin-top: 0; }
-.fix { font-size: 13.5px; color: var(--soft); margin-top: 3px; }
-.sev { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
-.sev.major { color: var(--bad); } .sev.moderate { color: var(--warn); } .sev.minor { color: var(--muted); }
-dl.rows { margin: 0; display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 8px 18px; }
-dl.rows dt { color: var(--muted); } dl.rows dd { margin: 0; overflow-wrap: anywhere; }
-ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
-.qa { display: grid; gap: 12px; }
-.qa .q { font-weight: 600; } .qa .a { color: var(--soft); }
-
-.files { display: grid; gap: 8px; }
-.file { display: flex; gap: 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 11px 14px; }
-.row-btns { display: flex; gap: 6px; flex-shrink: 0; }
-.wsbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-.wsbar select { font: inherit; padding: 5px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: inherit; }
-.file .info { flex: 1; min-width: 0; }
-.file .name { font-weight: 600; overflow-wrap: anywhere; }
-.file .ext { flex: none; width: 44px; height: 44px; border-radius: 9px; background: var(--sunken); display: grid; place-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--soft); }
-.file .meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-
-.comment { padding: 14px 0; border-top: 1px solid var(--line); }
-.comment .who { font-size: 13px; color: var(--muted); margin-bottom: 3px; } .comment .who b { color: var(--text); font-weight: 600; }
-.comment .reply { margin: 10px 0 0 6px; padding-left: 14px; border-left: 2px solid var(--line); }
-.comment .reply .comment { border-top: 0; padding: 6px 0; }
-.cpics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.cpics img { height: 84px; border-radius: 7px; cursor: zoom-in; display: block; }
-.videos iframe, .videos video { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: var(--r-sm); background: #000; }
-.foot-note { margin-top: 26px; font-size: 12.5px; color: var(--muted); }
-pre.raw { white-space: pre-wrap; font-size: 12px; background: var(--sunken); padding: 12px; border-radius: var(--r-sm); overflow-wrap: anywhere; }
-
-/* loading */
-.sk { border-radius: 8px; background: linear-gradient(90deg, var(--sunken) 25%, var(--line) 50%, var(--sunken) 75%); background-size: 200% 100%; animation: sk 1.3s linear infinite; }
-@keyframes sk { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .sk { animation: none; } .card { transition: none; } }
-.working { display: flex; gap: 10px; align-items: center; color: var(--soft); margin-bottom: 14px; }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1.1s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .25; transform: scale(.7); } }
-
-/* big photo viewer */
-.lb { position: fixed; inset: 0; z-index: 50; background: rgba(8,8,8,.985); color: #fff; display: flex; flex-direction: column; }
-.lb-track { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
-.lb-track::-webkit-scrollbar { display: none; }
-.lb-slide { flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; display: grid; place-items: center; padding: 56px 12px 8px; }
-.lb-slide img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; min-height: 0; }
-.lb-bar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 14px; }
-.lb-bar .cap { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #bbb; }
-.lb button, .lb a.lbb { background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 50%; width: 40px; height: 40px; display: grid; place-items: center; text-decoration: none; }
-.lb button:hover, .lb a.lbb:hover { background: rgba(255,255,255,.25); }
-.lb .side { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; }
-.lb .side.prev { left: 14px; } .lb .side.next { right: 14px; }
-.lb-thumbs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 14px 14px; justify-content: safe center; scrollbar-width: thin; }
-.lb-thumbs button { flex: none; width: 58px; height: 58px; border-radius: 8px; padding: 0; overflow: hidden; opacity: .45; border: 2px solid transparent; background: #222; }
-.lb-thumbs button.on { opacity: 1; border-color: #fff; }
-.lb-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
-@media (max-width: 700px) { .lb .side { display: none; } }
-
-/* settings */
-.settings { max-width: 760px; margin: 0 auto; }
-.settings h1 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 6px; }
-.settings section { background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow); padding: 18px 20px; margin-top: 16px; }
-.settings h2 { font-size: 16px; margin-bottom: 6px; display: flex; gap: 10px; align-items: center; }
-.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
-.settings input, .settings select { padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); min-width: 0; }
-.okc { color: var(--good); } .error { color: var(--bad); }
-code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
-
-@media (max-width: 900px) {
-  .model { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .gal { position: static; }
-  .cols { grid-template-columns: 1fr; }
-  .thumbs { display: flex; overflow-x: auto; } .thumbs button { flex: none; width: 64px; }
-}
-@media (max-width: 640px) {
-  .top-in { padding: 8px 12px; gap: 8px; } main { padding: 14px 12px 70px; }
-  .brand span, .nav a span.lbl { display: none; }
-  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .card .body { padding: 9px 10px 10px; }
-}
-</style>
-</head>
-<body>
-<svg style="display:none" aria-hidden="true">
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
-  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.600-7.5 10.200-7.500 10.200z"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.700 1.700 0 0 0 .3 1.800l.1.1a2 2 0 1 1-2.800 2.800l-.1-.1a1.700 1.700 0 0 0-2.800 1.200V21a2 2 0 1 1-4 0v-.1a1.700 1.700 0 0 0-2.900-1.200 2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0-1.200-2.800H3a2 2 0 1 1 0-4h.1a1.700 1.700 0 0 0 1.200-2.900 2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 2.800-1.200V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 2.900 1.200 2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0 1.200 2.800h.2a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/></symbol>
-  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
-  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
-  <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-5"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.500-4.500M12 15l4.500-4.500M5 20h14"/></symbol>
-  <symbol id="i-grow" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
-  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z"/><path d="M19 16l.7 1.800 1.800.7-1.800.7L19 21l-.7-1.800-1.800-.7 1.800-.7z"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
-  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3 4 7.500v9L12 21l8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></symbol>
-</svg>
-
-<header class="top">
-  <div class="top-in">
-    <a class="brand" href="#/"><svg class="i" style="width:22px;height:22px"><use href="#i-cube"/></svg><span>Models</span></a>
-    <form class="search" id="searchForm" role="search">
-      <svg class="i"><use href="#i-search"/></svg>
-      <input id="q" type="search" placeholder="Search for something to print" autocomplete="off" aria-label="Search models">
-    </form>
-    <nav class="nav">
-      <a href="#/saved" id="navSaved" title="Saved"><svg class="i"><use href="#i-heart"/></svg><span class="lbl">Saved</span><span class="count hidden" id="savedCount"></span></a>
-      <a href="#/settings" id="navSettings" title="Sign-ins and settings" aria-label="Sign-ins and settings"><svg class="i"><use href="#i-gear"/></svg></a>
-    </nav>
-  </div>
-</header>
-
-<main>
+export function mount(el) {
+  el.innerHTML = `
   <section id="v-search">
+    <form class="finder" id="searchForm" role="search"><div class="search">${icon("search")}<input class="field" id="q" type="search" placeholder="Search for something to print" autocomplete="off" aria-label="Search models"></div><button class="btn primary">Search</button></form>
     <div id="home">
-      <div class="hero"><h1>Find something to print</h1><p>One search across Printables, MakerWorld and Thingiverse.</p><div class="recent" id="recent"></div></div>
+      <div class="hero"><h1 id="heroTitle">Find something to print</h1><p>One search across Printables, MakerWorld and Thingiverse.</p><div class="recent" id="recent"></div></div>
       <div id="homeSaved"></div>
     </div>
     <div id="found" class="hidden">
@@ -294,51 +38,27 @@ code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radi
   <div class="mergebar hidden" id="mergeBar"><span id="mergeCount"></span><button class="btn sm primary" id="mergeBtn">Show as one model</button><button class="btn sm ghost" id="mergeCancel">Cancel</button></div>
   <section id="v-model" class="hidden"></section>
   <section id="v-saved" class="hidden"></section>
-  <section id="v-settings" class="hidden settings"></section>
-</main>
+  <section id="v-settings" class="hidden settings"></section>`;
+  wire();
+  paintFilters();
+  api("browse/api/saved").then((r) => setSaved(r.items), () => { savedOn = false; });
+}
 
-<script>
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const num = (n) => n == null ? "" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n);
-const day = (s) => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); };
-const icon = (n) => `<svg class="i"><use href="#i-${n}"/></svg>`;
 const SITE = { printables: "Printables", makerworld: "MakerWorld", thingiverse: "Thingiverse" };
 const keyOf = (m) => m.site + ":" + m.id;
-const hrefOf = (m) => `#/m/${m.site}/${encodeURIComponent(m.id)}`;
+const hrefOf = (m) => `${B}/m/${m.site}/${encodeURIComponent(m.id)}`;
 const paras = (t) => String(t ?? "").split(/\n{2,}/).filter((p) => p.trim()).map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
-
-async function api(path, opts = {}) {
-  const init = { headers: { "x-requested-with": "model-search" }, credentials: "same-origin" };
-  if (opts.body !== undefined) { init.method = "POST"; init.headers["content-type"] = "application/json"; init.body = JSON.stringify(opts.body); }
-  const res = await fetch(path, init);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || res.statusText); e.code = data.code; throw e; }
-  return data;
-}
-
-let toastTimer;
-function toast(text) {
-  $(".toast")?.remove();
-  const t = document.createElement("div"); t.className = "toast"; t.textContent = text; document.body.appendChild(t);
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 4500);
-}
-
 // A smaller copy of a picture that won't load falls back to the full picture, once.
 document.addEventListener("error", (e) => {
   const img = e.target;
   if (img.tagName === "IMG" && img.dataset.full && img.src !== img.dataset.full) { const full = img.dataset.full; delete img.dataset.full; img.src = full; }
 }, true);
-
 // ---------- saved list ----------
 const known = new Map();   // every model card seen this visit, by "site:id"
 let saved = new Map();     // the Saved list, by "site:id"
 let savedOn = true;
 function setSaved(items) {
   saved = new Map(items.map((m) => [keyOf(m), m]));
-  const c = $("#savedCount"); c.textContent = saved.size; c.classList.toggle("hidden", !saved.size);
   $$("[data-save]").forEach(paintHeart);
   if (route.view === "saved") showSaved();
   if (route.view === "search" && !route.q) showHome();
@@ -354,7 +74,7 @@ async function toggleSave(key) {
   // Show the change straight away; put it back if the server says no.
   const before = [...saved.values()];
   setSaved(was ? before.filter((m) => keyOf(m) !== key) : [{ ...(known.get(key) || { site, id, title: "", stats: {} }), savedAt: new Date().toISOString() }, ...before]);
-  try { setSaved((await api(was ? "api/saved/remove" : "api/saved", { body: { site, id } })).items); }
+  try { setSaved((await api(was ? "browse/api/saved/remove" : "browse/api/saved", { body: { site, id } })).items); }
   catch (err) { setSaved(before); toast("Couldn't update Saved: " + err.message); }
 }
 document.addEventListener("click", (e) => {
@@ -368,7 +88,7 @@ function card(m) {
   const s = m.stats || {};
   return `<a class="card" href="${hrefOf(m)}" data-key="${esc(keyOf(m))}"><span class="tick">${icon("check")}</span>
     <div class="pic">${m.thumbnail ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(m.thumbnail)}" alt="">` : ""}</div>
-    ${m.paid ? '<span class="chip paid">Paid</span>' : ""}
+    ${inWorkspace().has(keyOf(m)) ? `<span class="chip good inws">${icon("check")}In this workspace</span>` : m.paid ? '<span class="chip paid">Paid</span>' : ""}
     ${savedOn ? `<button class="heart${saved.has(keyOf(m)) ? " on" : ""}" data-save="${esc(keyOf(m))}" aria-label="Save">${icon("heart")}</button>` : ""}
     <div class="body"><div class="title">${esc(m.title)}</div><div class="by">${esc(m.author?.name || "")}</div>
       <div class="foot">${s.likes != null ? `<span>${icon("heart")} ${num(s.likes)}</span>` : ""}${s.downloads != null ? `<span>${icon("down")} ${num(s.downloads)}</span>` : ""}
@@ -408,7 +128,7 @@ async function matchShown() {
   if (!matchOn || !shown.length) return;
   matchCtl?.abort(); const ctl = matchCtl = new AbortController();
   try {
-    const res = await fetch("api/match", { method: "POST", signal: ctl.signal, credentials: "same-origin",
+    const res = await fetch("browse/api/match", { method: "POST", signal: ctl.signal, credentials: "same-origin",
       headers: { "x-requested-with": "model-search", "content-type": "application/json" }, body: JSON.stringify({ keys: shown.slice(-200).map(keyOf) }) });
     if (res.status === 404) { matchOn = false; return; }
     if (!res.ok || !res.body) return;
@@ -436,11 +156,18 @@ function paintMergeBar() {
   $("#mergeCount").textContent = picked.size < 2 ? "Tap the results that are the same model" : picked.size + " picked";
   $("#mergeBtn").disabled = picked.size < 2;
 }
+const filters = store.get("filters", { sites: ["printables", "makerworld", "thingiverse"], sort: "relevance", free: false });
+function paintFilters() {
+  $$(".toggle[data-site]").forEach((b) => b.classList.toggle("on", filters.sites.includes(b.dataset.site)));
+  $("#free").classList.toggle("on", filters.free); $("#sort").value = filters.sort;
+}
+function filtersChanged() { store.set("filters", filters); paintFilters(); if (search.q) runSearch(search.q, true); }
+function wire() {
 $("#pickMode").onclick = () => setPicking(!$("#results").classList.contains("picking"));
 $("#mergeCancel").onclick = () => setPicking(false);
 $("#mergeBtn").onclick = async () => {
   $("#mergeBtn").disabled = true;
-  try { const r = await api("api/match/merge", { body: { keys: [...picked] } }); details.clear(); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
+  try { const r = await api("browse/api/match/merge", { body: { keys: [...picked] } }); details.clear(); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
   catch (err) { toast(err.message); paintMergeBar(); }
 };
 $("#results").addEventListener("click", (e) => {
@@ -450,12 +177,6 @@ $("#results").addEventListener("click", (e) => {
   if (picked.has(c.dataset.key)) picked.delete(c.dataset.key); else if (picked.size < 8) picked.add(c.dataset.key);
   c.classList.toggle("picked", picked.has(c.dataset.key)); paintMergeBar();
 });
-const filters = store.get("filters", { sites: ["printables", "makerworld", "thingiverse"], sort: "relevance", free: false });
-function paintFilters() {
-  $$(".toggle[data-site]").forEach((b) => b.classList.toggle("on", filters.sites.includes(b.dataset.site)));
-  $("#free").classList.toggle("on", filters.free); $("#sort").value = filters.sort;
-}
-function filtersChanged() { store.set("filters", filters); paintFilters(); if (search.q) runSearch(search.q, true); }
 $$(".toggle[data-site]").forEach((b) => b.onclick = () => {
   const on = filters.sites.includes(b.dataset.site);
   if (on && filters.sites.length === 1) return;
@@ -463,12 +184,13 @@ $$(".toggle[data-site]").forEach((b) => b.onclick = () => {
 });
 $("#free").onclick = () => { filters.free = !filters.free; filtersChanged(); };
 $("#sort").onchange = () => { filters.sort = $("#sort").value; filtersChanged(); };
-$("#searchForm").onsubmit = (e) => { e.preventDefault(); const q = $("#q").value.trim(); if (q) location.hash = "#/s/" + encodeURIComponent(q); };
+$("#searchForm").onsubmit = (e) => { e.preventDefault(); const q = $("#q").value.trim(); if (q) location.hash = `${B}/s/${encodeURIComponent(q)}`; };
+}
 
 function showHome() {
   $("#home").classList.remove("hidden"); $("#found").classList.add("hidden");
   const recent = store.get("recent", []);
-  $("#recent").innerHTML = recent.map((q) => `<a class="btn sm" href="#/s/${encodeURIComponent(q)}">${esc(q)}</a>`).join("");
+  $("#recent").innerHTML = recent.map((q) => `<a class="btn sm" href="${B}/s/${encodeURIComponent(q)}">${esc(q)}</a>`).join("");
   const list = [...saved.values()].slice(0, 8);
   $("#homeSaved").innerHTML = list.length ? `<div class="sec-title">Saved</div><div class="grid">${list.map(card).join("")}</div>${saved.size > 8 ? `<div class="more"><a class="btn" href="#/saved">All ${saved.size} saved</a></div>` : ""}` : "";
 }
@@ -490,7 +212,7 @@ async function loadPage(key, more) {
   const params = new URLSearchParams({ q: search.q, sites: filters.sites.join(","), sort: filters.sort, free: filters.free ? "1" : "0", limit: "16" });
   if (more && search.next) params.set("cursor", search.next);
   try {
-    const r = await api("api/search?" + params);
+    const r = await api("browse/api/search?" + params);
     if (key !== search.key) return;
     search.next = r.next || null;
     if (!more) {
@@ -525,70 +247,6 @@ function showSaved() {
   $("#v-saved").innerHTML = `<div class="filters"><h1 style="font-size:24px;color:var(--text)">Saved</h1><span class="sp"></span><span>${list.length} model${list.length === 1 ? "" : "s"}</span></div>` +
     (list.length ? `<div class="grid">${list.map(card).join("")}</div>` : `<div class="empty">${savedOn ? "Nothing saved yet. Tap the heart on any model to keep it here." : "The Saved list isn't set up on this server."}</div>`);
 }
-
-// ---------- big photo viewer ----------
-const lb = { el: null, pics: [], at: 0, onMove: null };
-function openViewer(pics, at = 0, onMove) {
-  closeViewer();
-  Object.assign(lb, { pics, at, onMove });
-  const el = lb.el = document.createElement("div"); el.className = "lb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Photos");
-  el.innerHTML = `<div class="lb-bar"><span id="lbPos"></span><span class="cap" id="lbCap"></span><a class="lbb" id="lbOpen" target="_blank" rel="noopener" title="Open the original picture">${icon("out")}</a><button id="lbClose" title="Close (Esc)">${icon("x")}</button></div>
-    <div class="lb-track" id="lbTrack">${pics.map((p, i) => `<div class="lb-slide"><img data-src="${esc(p.url)}" alt="${esc(p.caption || "Photo " + (i + 1))}" referrerpolicy="no-referrer"></div>`).join("")}</div>
-    ${pics.length > 1 ? `<button class="side prev" title="Previous (left arrow)">${icon("left")}</button><button class="side next" title="Next (right arrow)">${icon("right")}</button>
-    <div class="lb-thumbs">${pics.map((p, i) => `<button data-i="${i}"><img loading="lazy" src="${esc(p.preview || p.url)}" data-full="${esc(p.url)}" alt="" referrerpolicy="no-referrer"></button>`).join("")}</div>` : ""}`;
-  document.body.appendChild(el); document.body.style.overflow = "hidden";
-  const track = $("#lbTrack");
-  $("#lbClose").onclick = closeViewer;
-  $(".side.prev", el)?.addEventListener("click", () => viewerGo(lb.at - 1));
-  $(".side.next", el)?.addEventListener("click", () => viewerGo(lb.at + 1));
-  $$(".lb-thumbs button", el).forEach((b) => b.onclick = () => viewerGo(+b.dataset.i));
-  // Clicking the dark space around a picture closes the viewer.
-  track.onclick = (e) => { if (e.target.classList.contains("lb-slide")) closeViewer(); };
-  // Swipes and sideways scrolling move the track natively; follow along.
-  track.onscroll = () => { const i = Math.round(track.scrollLeft / track.clientWidth); if (i !== lb.at) viewerShow(i); };
-  // An up/down wheel steps through the pictures, one per notch.
-  let wheelAt = 0;
-  el.addEventListener("wheel", (e) => {
-    if (e.target.closest(".lb-thumbs") || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    if (Math.abs(e.deltaY) < 8 || Date.now() - wheelAt < 110) return;
-    wheelAt = Date.now(); viewerGo(lb.at + (e.deltaY > 0 ? 1 : -1));
-  }, { passive: false });
-  viewerGo(at); $("#lbClose").focus();
-}
-function viewerGo(i) {
-  if (!lb.el) return;
-  i = Math.max(0, Math.min(lb.pics.length - 1, i));
-  const track = $("#lbTrack"); track.scrollTo({ left: i * track.clientWidth, behavior: "instant" });
-  viewerShow(i);
-}
-function viewerShow(i) {
-  lb.at = i;
-  // Only fetch the picture on screen and its neighbours.
-  $$(".lb-slide img", lb.el).forEach((img, n) => { if (Math.abs(n - i) <= 2 && !img.src) img.src = img.dataset.src; });
-  $("#lbPos").textContent = `${i + 1} / ${lb.pics.length}`; $("#lbCap").textContent = ""; $("#lbOpen").href = lb.pics[i].url;
-  $$(".lb-thumbs button", lb.el).forEach((b, n) => { b.classList.toggle("on", n === i); if (n === i) b.scrollIntoView({ block: "nearest", inline: "center" }); });
-  lb.onMove?.(i);
-}
-function closeViewer() { if (!lb.el) return; lb.el.remove(); lb.el = null; document.body.style.overflow = ""; }
-window.addEventListener("resize", () => lb.el && viewerGo(lb.at));
-
-document.addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
-  if (lb.el) {
-    if (e.key === "Escape") closeViewer();
-    else if (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === " ") viewerGo(lb.at + 1);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") viewerGo(lb.at - 1);
-    else if (e.key === "Home") viewerGo(0);
-    else if (e.key === "End") viewerGo(lb.pics.length - 1);
-    else return;
-    e.preventDefault(); return;
-  }
-  if (typing) { if (e.key === "Escape") document.activeElement.blur(); return; }
-  if (e.key === "/") { e.preventDefault(); $("#q").focus(); $("#q").select(); }
-  else if (route.view === "model" && gallery.pics.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) galleryGo(gallery.at + (e.key === "ArrowRight" ? 1 : -1));
-});
-
 // ---------- model view ----------
 const gallery = { pics: [], at: 0 };
 const details = new Map();
@@ -614,12 +272,12 @@ let modelToken = 0;
 async function showModel(site, id) {
   const token = ++modelToken, key = site + ":" + id, q = `site=${site}&id=${encodeURIComponent(id)}`;
   const view = $("#v-model"), seen = known.get(key) || saved.get(key);
-  const backTo = route.from || (search.q ? "#/s/" + encodeURIComponent(search.q) : "#/");
-  view.innerHTML = `<a class="back" href="${esc(backTo)}">${icon("left")} ${backTo === "#/saved" ? "Saved" : search.q && backTo !== "#/" ? "Results" : "Search"}</a>
+  const backTo = route.from || (search.q ? `${B}/s/${encodeURIComponent(search.q)}` : B);
+  view.innerHTML = `<a class="back" href="${esc(backTo)}">${icon("left")} ${backTo === "#/saved" ? "Saved" : search.q && backTo !== B ? "Results" : "Search"}</a>
     <div class="model"><div class="gal"><div class="stage sk"></div></div>
     <div><div class="m-head"><h1>${esc(seen?.title || "")}</h1></div><div class="block"><div class="sk" style="height:120px"></div></div></div></div>`;
   let m;
-  try { m = details.get(key) || await api("api/model?" + q); } catch (err) {
+  try { m = details.get(key) || await api("browse/api/model?" + q); } catch (err) {
     if (token === modelToken) view.querySelector(".model").innerHTML = `<div class="empty" style="grid-column:1/-1"><p class="error">${esc(err.message)}</p></div>`;
     return;
   }
@@ -671,13 +329,13 @@ async function showModel(site, id) {
   $$("[data-copy]", view).forEach((a) => a.onclick = () => { route.keepFrom = true; });
   $("#notSame")?.addEventListener("click", async (e) => {
     e.preventDefault();
-    try { await api("api/match/split", { body: { key } }); details.clear(); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
+    try { await api("browse/api/match/split", { body: { key } }); details.clear(); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
     catch (err) { toast(err.message); }
   });
-  const state = { token, q, sumQ: gq, m, site, id, files: null, summary: null };
-  paintWsBar(state);
-  api("api/files?" + q).then((f) => { state.files = f; }, (err) => { state.files = []; state.filesError = err.message; }).then(() => token === modelToken && paintFiles(state));
-  loadSummary(state);
+  const state_ = { token, q, sumQ: gq, m, site, id, files: null, summary: null };
+  paintWsBar(state_);
+  api("browse/api/files?" + q).then((f) => { state_.files = f; }, (err) => { state_.files = []; state_.filesError = err.message; }).then(() => token === modelToken && paintFiles(state_));
+  loadSummary(state_);
 }
 
 // ---------- summary ----------
@@ -720,7 +378,7 @@ function summaryHtml(r) {
   const buildBits = [
     b.hardware?.length ? `<h3>Parts to buy</h3>${list(b.hardware, "", (x) => `${x.quantity ? `<b>${esc(x.quantity)}</b> ` : ""}${esc(x.item)}${x.required ? "" : ' <span class="n">optional</span>'}${x.note ? `<div class="fix">${esc(x.note)}</div>` : ""}`)}` : "",
     b.tools?.length ? `<h3>Tools</h3>${list(b.tools)}` : "",
-    b.assembly_steps?.length ? `<h3>Putting it together</h3><ol class="steps">${b.assembly_steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : "",
+    b.assembly_steps?.length ? `<h3>Putting it together</h3><ol class="howto">${b.assembly_steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : "",
     b.post_processing?.length ? `<h3>Finishing</h3>${list(b.post_processing)}` : "",
   ].join("");
   const about = rows([["Type", WORDS.kind[s.kind]], ["Good for", (s.use_cases || []).join(", ")], ["Fits", (s.compatible_with || []).join(", ")], ["Licence", [lic.name, lic.plain].filter(Boolean).join(". ")],
@@ -750,7 +408,7 @@ async function loadSummary(state, refresh) {
   const el = $("#sum"), alive = () => state.token === modelToken && $("#sum") === el;
   if (refresh) el.innerHTML = '<div class="block"><div class="working"><span class="dot"></span><span>Writing a new summary… this can take a minute.</span></div><div class="sk" style="height:110px"></div></div>';
   try {
-    const r = await api("api/summary?" + state.sumQ + (refresh ? "&refresh=1" : ""), { body: {} });
+    const r = await api("browse/api/summary?" + state.sumQ + (refresh ? "&refresh=1" : ""), { body: {} });
     if (!alive()) return;
     if (!r.summary?.verdict) throw new Error("The summary came back in an older shape. Write a new one.");
     state.summary = r.summary;
@@ -772,8 +430,6 @@ async function loadSummary(state, refresh) {
   }
 }
 
-// ---------- files ----------
-const size = (n) => !n ? "" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
 function paintFiles(state) {
   const el = $("#fileList"); if (!el || state.files == null) return;
   if (state.filesError) { el.innerHTML = `<p class="error">${esc(state.filesError)}</p>`; return; }
@@ -791,8 +447,8 @@ function paintFiles(state) {
       ${n?.purpose ? `<div>${esc(n.purpose)}${n.notes ? ` <span class="muted">${esc(n.notes)}</span>` : ""}</div>` : f.name && f.note && !f.unavailable ? `<div class="muted">${esc(f.note)}</div>` : ""}
       ${f.unavailable ? `<div class="muted">Not downloadable: ${esc(f.unavailable)}</div>` : ""}
       ${bits.length ? `<div class="meta">${bits.map(esc).join(" · ")}</div>` : ""}</div>
-      ${f.unavailable ? "" : `<div class="row-btns">${workspaces.list?.length ? `<button class="btn sm" data-ws-file="${esc(f.id)}" title="Save this file into the chosen workspace">Add</button>` : ""}
-      <a class="btn sm" href="api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div>`}</div>`;
+      ${f.unavailable ? "" : `<div class="row-btns">${workspaces.list?.length && $("#wsAddAll") ? `<button class="btn sm" data-ws-file="${esc(f.id)}" title="Save this file into the chosen workspace">Add</button>` : ""}
+      <a class="btn sm" href="browse/api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div>`}</div>`;
   };
   const rank = (r) => order.indexOf(r.n?.needed || "") >>> 0;
   el.innerHTML = (state.summary?.file_guide ? `<p style="margin-bottom:12px">${esc(state.summary.file_guide)}</p>` : "") +
@@ -805,32 +461,43 @@ function paintFiles(state) {
 
 // ---------- 3D Studio workspaces ----------
 // Files go straight from the model site into the workspace's sources/ folder on the server.
-const workspaces = { list: null, loading: null };
-async function paintWsBar(state) {
-  // Fetched again each time a model opens, so new workspaces show up and a failed fetch is retried.
-  workspaces.loading ??= api("api/workspaces").then((r) => { workspaces.list = r.available ? r.workspaces : null; }, () => { workspaces.list = null; })
-    .finally(() => { workspaces.loading = null; });
-  await workspaces.loading;
-  const el = $("#wsBar"); if (!el || state.token !== modelToken || !workspaces.list) return;
-  if (!workspaces.list.length) { el.innerHTML = `<p class="muted small" style="margin-bottom:10px">No workspaces yet. <a class="link" href="../">Make one</a> to add these files to it.</p>`; return; }
-  const last = store.get("workspace", "");
-  el.innerHTML = `<div class="wsbar"><label for="wsPick">Workspace</label><select id="wsPick">${workspaces.list.map((w) =>
-      `<option value="${esc(w.id)}"${w.id === last ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
-    <button class="btn sm" id="wsAddAll" title="The model and print-profile files">Add files to workspace</button></div>`;
-  $("#wsPick").onchange = (e) => store.set("workspace", e.target.value);
-  $("#wsAddAll").onclick = () => addToWs(state);
-  paintFiles(state);
+// Inside a workspace they go to that one; outside, you pick which.
+const workspaces = { list: null };
+function inWorkspace() {
+  const out = new Set();
+  if (WS && state.open.id === WS) for (const f of state.open.data?.sources || []) if (f.source?.site && f.source?.model_id) out.add(f.source.site + ":" + f.source.model_id);
+  return out;
 }
-async function addToWs(state, files) {
-  const pick = $("#wsPick"); if (!pick) return;
-  const ws = workspaces.list.find((w) => w.id === pick.value);
+async function paintWsBar(state_) {
+  // Fetched again each time a model opens, so new workspaces show up and a failed fetch is retried.
+  workspaces.list = await state.loadWorkspaces(true);
+  const el = $("#wsBar"); if (!el || state_.token !== modelToken || !workspaces.list) return;
+  if (WS) {
+    const name = workspaces.list.find((w) => w.id === WS)?.name || WS;
+    el.innerHTML = `<div class="wsbar"><button class="btn sm primary" id="wsAddAll" title="The model and print-profile files">${icon("plus")}Add files to ${esc(name)}</button></div>`;
+  } else {
+    if (!workspaces.list.length) { el.innerHTML = `<p class="muted small" style="margin-bottom:10px">No workspaces yet. <a class="link" href="#/">Make one</a> to add these files to it.</p>`; return; }
+    const last = store.get("workspace", "");
+    el.innerHTML = `<div class="wsbar"><label for="wsPick2">Workspace</label><select id="wsPick2">${workspaces.list.map((w) =>
+        `<option value="${esc(w.id)}"${w.id === last ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
+      <button class="btn sm" id="wsAddAll" title="The model and print-profile files">Add files to workspace</button></div>`;
+    $("#wsPick2").onchange = (e) => store.set("workspace", e.target.value);
+  }
+  $("#wsAddAll").onclick = () => addToWs(state_);
+  paintFiles(state_);
+}
+async function addToWs(state_, files) {
+  const target = WS || $("#wsPick2")?.value; if (!target) return;
+  const ws = workspaces.list.find((w) => w.id === target);
   const buttons = $$("#wsAddAll, [data-ws-file]"); buttons.forEach((b) => b.disabled = true);
-  toast(`Adding to ${ws?.name || pick.value}…`);
+  toast(`Adding to ${ws?.name || target}…`);
   try {
-    const r = await api("api/workspace/add", { body: { site: state.site, id: state.id, workspace: pick.value, files } });
+    const r = await api("browse/api/workspace/add", { body: { site: state_.site, id: state_.id, workspace: target, files } });
     const n = r.added.length;
     const had = (r.already || []).length;
     toast(`${n ? `Added ${n} file${n === 1 ? "" : "s"} to ${ws?.name || r.workspace}.` : had ? "" : "Nothing was added."}${had ? ` ${had === 1 ? "1 file was" : `${had} files were`} already there, so ${had === 1 ? "it wasn't" : "they weren't"} copied again.` : ""}${r.skipped.length ? ` Skipped ${r.skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.` : ""}`);
+    if (WS) state.refreshWorkspace();
+    state.loadWorkspaces(true);
   } catch (err) { toast(err.message); }
   finally { buttons.forEach((b) => b.disabled = false); }
 }
@@ -845,7 +512,7 @@ async function loadComments(q, cursor) {
   const el = $("#commentList"), token = modelToken;
   $("#loadComments, #moreComments")?.setAttribute("disabled", "");
   try {
-    const page = await api("api/comments?" + q + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    const page = await api("browse/api/comments?" + q + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
     if (token !== modelToken) return;
     if (!cursor) el.innerHTML = "";
     $("#commentError")?.remove();
@@ -869,7 +536,7 @@ document.addEventListener("click", (e) => {
 // ---------- sign-ins and settings ----------
 async function showSettings() {
   const body = $("#v-settings"); body.innerHTML = '<h1>Sign-ins</h1><p class="muted">Loading…</p>';
-  let st; try { st = await api("api/status"); } catch (err) { body.innerHTML = `<h1>Sign-ins</h1><p class="error">${esc(err.message)}</p>`; return; }
+  let st; try { st = await api("browse/api/status"); } catch (err) { body.innerHTML = `<h1>Sign-ins</h1><p class="error">${esc(err.message)}</p>`; return; }
   if (route.view !== "settings") return;
   const by = Object.fromEntries(st.sites.map((s) => [s.site, s])), g = st.chatgpt;
   const state = (s) => s.signedIn ? `<span class="chip good">Signed in${s.account ? " as " + esc(s.account) : ""}</span>` : '<span class="chip">Not signed in</span>';
@@ -887,7 +554,7 @@ async function showSettings() {
       <div class="row"><input id="mwCode" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code"><button id="mwVerify" class="btn primary">Sign in</button>
       ${by.makerworld.signedIn ? '<button id="mwOut" class="btn ghost">Sign out</button>' : ""}</div><p id="mwMsg" class="muted small"></p></section>
     <section><h2>Thingiverse ${state(by.thingiverse)}</h2>${line(by.thingiverse)}
-      ${st.thingiverseOAuth ? `<div class="row"><a class="btn primary" href="/auth/thingiverse/start">Sign in with Thingiverse</a></div>` : ""}
+      ${st.thingiverseOAuth ? `<div class="row"><a class="btn primary" href="browse/auth/thingiverse/start">Sign in with Thingiverse</a></div>` : ""}
       <p class="muted small" style="margin-top:10px">Or paste the App Token from your app at thingiverse.com/developers. ${st.thingiverseOAuth ? "" : `To use a sign-in button instead, set the app's callback URL to <code>${esc(st.callbackUrl)}</code> and give this service the app's client id and secret.`}</p>
       <div class="row"><input id="tvToken" type="password" placeholder="Thingiverse App Token" style="flex:1"><button id="tvSave" class="btn">Save token</button>
       ${by.thingiverse.signedIn ? '<button id="tvOut" class="btn ghost">Sign out</button>' : ""}</div><p id="tvMsg" class="muted small"></p></section>
@@ -895,73 +562,79 @@ async function showSettings() {
   const act = (btn, msgEl, fn) => { $(btn).onclick = async () => { $(btn).disabled = true; $(msgEl).className = "muted small"; $(msgEl).textContent = "Working…";
     try { $(msgEl).textContent = await fn(); $(msgEl).className = "okc small"; } catch (err) { $(msgEl).textContent = err.message; $(msgEl).className = "error small"; } $(btn).disabled = false; }; };
   const again = (ms) => setTimeout(() => route.view === "settings" && showSettings(), ms);
-  act("#mwSend", "#mwMsg", async () => (await api("api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
-  act("#mwVerify", "#mwMsg", async () => { const r = await api("api/makerworld/verify", { body: { email: $("#mwEmail").value, code: $("#mwCode").value } }); again(800); return "Signed in as " + r.account; });
-  act("#tvSave", "#tvMsg", async () => { const r = await api("api/thingiverse/token", { body: { token: $("#tvToken").value } }); again(800); return "Saved (" + r.account + ")"; });
+  act("#mwSend", "#mwMsg", async () => (await api("browse/api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
+  act("#mwVerify", "#mwMsg", async () => { const r = await api("browse/api/makerworld/verify", { body: { email: $("#mwEmail").value, code: $("#mwCode").value } }); again(800); return "Signed in as " + r.account; });
+  act("#tvSave", "#tvMsg", async () => { const r = await api("browse/api/thingiverse/token", { body: { token: $("#tvToken").value } }); again(800); return "Saved (" + r.account + ")"; });
   if (g) {
     $("#gptStart").onclick = async () => {
       const w = window.open("", "_blank"); if (w) w.opener = null;
-      try { const r = await api("api/chatgpt/start", { body: {} }); if (w) w.location = r.url; else location.href = r.url; $("#gptMsg").textContent = "Approve in the new tab, then paste the address here."; }
+      try { const r = await api("browse/api/chatgpt/start", { body: {} }); if (w) w.location = r.url; else location.href = r.url; $("#gptMsg").textContent = "Approve in the new tab, then paste the address here."; }
       catch (err) { w?.close(); $("#gptMsg").textContent = err.message; $("#gptMsg").className = "error small"; }
     };
-    act("#gptFinish", "#gptMsg", async () => { const r = await api("api/chatgpt/finish", { body: { url: $("#gptUrl").value } }); again(800); return "Signed in as " + r.account; });
+    act("#gptFinish", "#gptMsg", async () => { const r = await api("browse/api/chatgpt/finish", { body: { url: $("#gptUrl").value } }); again(800); return "Signed in as " + r.account; });
     if ($("#gptModel")) loadModels();
-    if ($("#gptOut")) act("#gptOut", "#gptMsg", async () => { await api("api/signout", { body: { site: "chatgpt" } }); again(500); return "Signed out"; });
+    if ($("#gptOut")) act("#gptOut", "#gptMsg", async () => { await api("browse/api/signout", { body: { site: "chatgpt" } }); again(500); return "Signed out"; });
   }
-  if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("api/signout", { body: { site: "makerworld" } }); again(500); return "Signed out"; });
-  if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("api/signout", { body: { site: "thingiverse" } }); again(500); return "Signed out"; });
+  if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("browse/api/signout", { body: { site: "makerworld" } }); again(500); return "Signed out"; });
+  if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("browse/api/signout", { body: { site: "thingiverse" } }); again(500); return "Signed out"; });
 }
 async function loadModels() {
   const sel = $("#gptModel"), msg = $("#gptModelMsg");
   try {
-    const r = await api("api/chatgpt/models");
+    const r = await api("browse/api/chatgpt/models");
     sel.innerHTML = `<option value="">Automatic${r.auto ? " (" + esc(r.auto) + ")" : ""}</option>` + r.models.map((m) => `<option value="${esc(m)}"${m === r.selected ? " selected" : ""}>${esc(m)}</option>`).join("");
     if (r.fixedBy === "env") { sel.disabled = true; msg.textContent = "Fixed by the server's MODEL_SEARCH_SUMMARY_MODEL setting."; return; }
     if (!r.models.length) msg.textContent = "Your sign-in didn't list any models.";
     sel.onchange = async () => {
       msg.className = "muted small"; msg.textContent = "Saving…";
-      try { await api("api/chatgpt/models", { body: { model: sel.value } }); msg.className = "okc small"; msg.textContent = "Saved. The website and the MCP both use it for new summaries."; }
+      try { await api("browse/api/chatgpt/models", { body: { model: sel.value } }); msg.className = "okc small"; msg.textContent = "Saved. The website and the MCP both use it for new summaries."; }
       catch (err) { msg.className = "error small"; msg.textContent = err.message; }
     };
   } catch (err) { sel.innerHTML = "<option>Couldn't load models</option>"; msg.className = "error small"; msg.textContent = err.message; }
 }
 
 // ---------- moving between views ----------
-const route = { view: "", q: "", from: "" };
-const scrollAt = {};
-function go() {
-  const hash = location.hash.replace(/^#/, "");
-  // A sign-in that went through another site comes back as #notice=…
-  if (hash.startsWith("notice=")) { toast(decodeURIComponent(hash.slice(7))); history.replaceState(null, "", "#/settings"); return go(); }
-  const parts = hash.split("/").filter(Boolean).map(decodeURIComponent);
-  const view = parts[0] === "m" && parts[2] ? "model" : parts[0] === "saved" ? "saved" : parts[0] === "settings" ? "settings" : "search";
-  if (route.view) scrollAt[route.view + route.q] = window.scrollY;
-  const from = route.view === "saved" ? "#/saved" : route.view === "search" && route.q ? "#/s/" + encodeURIComponent(route.q) : route.view === "model" && route.keepFrom ? route.from : "";
-  Object.assign(route, { view, q: view === "search" ? parts.slice(1).join("/") : "", from, keepFrom: false });
+/** ctx: { kind: "find" | "saved" | "settings", base, ws, rest } from the router. */
+export function show(ctx) {
+  const parts = ctx.rest;
+  const view = ctx.kind === "saved" ? "saved" : ctx.kind === "settings" ? "settings" : parts[0] === "m" && parts[2] ? "model" : "search";
+  const base = ctx.kind === "find" ? ctx.base : "#/browse";
+  let from = route.view === "saved" ? "#/saved" : route.view === "search" && route.q ? `${B}/s/${encodeURIComponent(route.q)}` : route.view === "model" && route.keepFrom ? route.from : "";
+  if (base !== B) {
+    // Another workspace, or in and out of one: links start somewhere else, so start the search afresh.
+    B = base; from = from === "#/saved" ? from : "";
+    Object.assign(search, { key: "", q: "", next: null, total: 0 }); shown = []; groupOf = new Map(); matchCtl?.abort();
+    $("#results").innerHTML = ""; $("#more").innerHTML = ""; $("#q").value = "";
+  }
+  WS = ctx.kind === "find" ? ctx.ws : null;
+  Object.assign(route, { view, q: view === "search" && parts[0] === "s" ? parts.slice(1).join("/") : "", from, keepFrom: false });
   paintMergeBar();
-  closeViewer();
   for (const v of ["search", "model", "saved", "settings"]) $("#v-" + v).classList.toggle("hidden", v !== view);
-  $("#navSaved").classList.toggle("on", view === "saved"); $("#navSettings").classList.toggle("on", view === "settings");
-  let title = "Models";
+  const wsName = WS ? state.workspaces.list?.find((w) => w.id === WS)?.name || state.open.data?.name : null;
+  $("#heroTitle").textContent = wsName ? `Find a model for ${wsName}` : "Find something to print";
+  let title = WS ? "Find" : "Browse";
   if (view === "model") { modelView(parts[1], parts[2]); }
-  else if (view === "saved") { showSaved(); title = "Saved · Models"; }
-  else if (view === "settings") { showSettings(); title = "Sign-ins · Models"; }
-  else if (route.q) { $("#q").value = route.q; runSearch(route.q); title = route.q + " · Models"; }
-  else { modelToken++; showHome(); if (!("ontouchstart" in window)) $("#q").focus(); }
-  if (view !== "model") document.title = title;
-  const y = view === "model" ? 0 : scrollAt[view + route.q] || 0;
-  requestAnimationFrame(() => window.scrollTo(0, y));
+  else if (view === "saved") { showSaved(); title = "Saved"; }
+  else if (view === "settings") { showSettings(); title = "Sign-ins"; }
+  else if (route.q) { $("#q").value = route.q; runSearch(route.q); title = route.q; }
+  else { modelToken++; showHome(); if (!("ontouchstart" in window)) $("#q").focus({ preventScroll: true }); }
+  if (view !== "model") document.title = `${title} · 3D Studio`;
 }
+/** Another screen is showing now. */
+export function hide() { route.view = ""; modelToken++; paintMergeBar(); }
+/** A model's page opens at its top; the lists come back where you left them. */
+export const keepsScroll = () => route.view !== "model";
+
 function modelView(site, id) {
   if (!SITE[site]) { $("#v-model").innerHTML = '<div class="empty">That model link isn\'t one this page knows.</div>'; return; }
-  document.title = (known.get(site + ":" + id)?.title || "Model") + " · Models";
-  showModel(site, id).then(() => { const m = details.get(site + ":" + id); if (m && route.view === "model") document.title = m.title + " · Models"; });
+  document.title = (known.get(site + ":" + id)?.title || "Model") + " · 3D Studio";
+  showModel(site, id).then(() => { const m = details.get(site + ":" + id); if (m && route.view === "model") document.title = m.title + " · 3D Studio"; });
 }
-window.addEventListener("hashchange", go);
 
-paintFilters();
-go();
-api("api/saved").then((r) => setSaved(r.items), () => { savedOn = false; $("#navSaved").classList.add("hidden"); });
-</script>
-</body>
-</html>
+document.addEventListener("keydown", (e) => {
+  if (!route.view || viewerOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if (typing) { if (e.key === "Escape") document.activeElement.blur(); return; }
+  if (e.key === "/" && route.view === "search") { e.preventDefault(); $("#q").focus(); $("#q").select(); }
+  else if (route.view === "model" && gallery.pics.length > 1 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) galleryGo(gallery.at + (e.key === "ArrowRight" ? 1 : -1));
+});

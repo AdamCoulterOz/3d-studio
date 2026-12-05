@@ -113,7 +113,7 @@ main { max-width: var(--wide); margin: 0 auto; padding: 24px 20px 96px; }
   .nav a { padding: 8px 9px; }
   .nav a.opt { display: none; }
   .ws-pick { flex: 1; }
-  .ws-pick b { flex: 1; }
+  .ws-pick b { flex: 1; text-align: left; }
   .head .grow { flex: 1 1 100%; }
   .steps { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; border-bottom: 0; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); padding-bottom: env(safe-area-inset-bottom); }
   .steps-in { padding: 0 4px; gap: 0; }
@@ -123,3 +123,29 @@ main { max-width: var(--wide); margin: 0 auto; padding: 24px 20px 96px; }
   main { padding: 16px 14px 96px; }
   .head h1 { font-size: 22px; }
 }
+
+/* ---------- the workspace switcher's menu, messages, loading ---------- */
+button.ws-pick { cursor: pointer; }
+.menu { position: fixed; z-index: 40; width: 320px; max-width: calc(100vw - 16px); max-height: min(70vh, 480px); overflow: auto; padding: 6px; }
+.menu a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--r-sm); text-decoration: none; }
+.menu a:hover, .menu a:focus-visible { background: var(--sunken); outline: none; }
+.menu a.on { font-weight: 600; }
+.menu .swatch { width: 18px; height: 18px; border-radius: 6px; flex: none; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.error { color: var(--bad); }
+.empty { text-align: center; color: var(--muted); padding: 56px 16px; }
+.empty h2 { color: var(--text); font-size: 18px; margin-bottom: 6px; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
+.in-ws .toast { bottom: max(24px, calc(76px + env(safe-area-inset-bottom))); }
+.sk { border-radius: 8px; background: linear-gradient(90deg, var(--sunken) 25%, var(--line) 50%, var(--sunken) 75%); background-size: 200% 100%; animation: sk 1.3s linear infinite; }
+@keyframes sk { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+code { font-size: 13px; background: var(--sunken); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+.note { border-radius: var(--r); padding: 14px 16px; background: var(--sunken); color: var(--soft); }
+dialog.sheet { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); padding: 20px; width: min(440px, calc(100vw - 32px)); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+dialog.sheet::backdrop { background: rgba(0,0,0,.4); }
+dialog.sheet h2 { font-size: 18px; margin-bottom: 12px; }
+dialog.sheet label { display: block; font-size: 13px; color: var(--soft); margin: 10px 0 4px; }
+dialog.sheet .field { border-radius: var(--r-sm); }
+dialog.sheet .row { justify-content: flex-end; margin-top: 18px; }
+@media (min-width: 641px) { .in-ws .toast { bottom: 24px; } }

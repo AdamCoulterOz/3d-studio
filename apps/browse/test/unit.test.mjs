@@ -130,7 +130,7 @@ async function withWeb(fn) {
   }
 }
 
-test("web page is open but refuses cross-site posts", async () => {
+test("web API is open but refuses cross-site posts", async () => {
   await withWeb(async (base) => {
     assert.equal((await fetch(`${base}/api/status`)).status, 200);
     const noHeader = await fetch(`${base}/api/signout`, { method: "POST", body: JSON.stringify({ site: "makerworld" }) });
@@ -142,10 +142,8 @@ test("web page is open but refuses cross-site posts", async () => {
     });
     assert.equal(crossSite.status, 403);
     assert.equal((await fetch(`${base}/api/login`, { method: "POST", headers: { "x-requested-with": "model-search" }, body: "{}" })).status, 404);
-    const page = await fetch(`${base}/`);
-    assert.equal(page.status, 200);
-    assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);
-    assert.doesNotMatch(await page.text(), /passphrase/i);
+    // No page of its own: 3D Studio's web app (apps/web) draws the screens.
+    assert.equal((await fetch(`${base}/`)).status, 404);
   });
 });
 
@@ -153,6 +151,8 @@ test("thingiverse callback refuses a state it did not issue", async () => {
   await withWeb(async (base) => {
     const r = await fetch(`${base}/auth/thingiverse/callback?code=abc&state=forged`, { headers: { cookie: "ms_tv_state=forged.AAAA" }, redirect: "manual" });
     assert.equal(r.status, 302);
+    // Back to the web app at the site's root, not to this app's own path.
+    assert.match(r.headers.get("location"), /^\/#notice=/);
     assert.match(decodeURIComponent(r.headers.get("location")), /did not match/);
   });
 });
