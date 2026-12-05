@@ -54,4 +54,5 @@ test("finds a file the site renamed when zipping it", () => {
   assert.equal(zipExtract(other, "Grifintiy Finnish kit Tray.3mf").toString(), "only 3mf");
   const two = makeZip([["a.3mf", "a", false], ["b.3mf", "b", false]]);
   assert.throws(() => zipExtract(two, "c.3mf"), /it holds a\.3mf, b\.3mf/);
+  assert.throws(() => zipExtract(makeZip([]), "c.3mf"), /zip is empty/);
 });

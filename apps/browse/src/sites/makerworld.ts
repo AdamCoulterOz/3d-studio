@@ -191,18 +191,23 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         },
       });
     }
-    for (const m of design.designExtension?.model_files ?? []) {
+    const raw: any[] = design.designExtension?.model_files ?? [];
+    for (const m of raw) {
+      // A protected file is one the designer only shares inside print profiles: MakerWorld
+      // leaves it out of the download (an empty zip when every file is protected).
       files.push({
         id: `raw:${encodeURIComponent(m.modelName ?? "")}`,
         name: m.modelName,
-        kind: "model",
+        kind: m.protected ? "other" : "model",
         format: m.modelType || /\.([a-z0-9]+)$/i.exec(m.modelName ?? "")?.[1],
         size: m.modelSize || undefined,
-        note: "Raw model file (comes out of MakerWorld's zip of all the model files).",
+        note: m.protected
+          ? "Protected by the designer: MakerWorld doesn't hand out this file on its own. Use a print profile (3MF), which contains the model."
+          : "Raw model file (comes out of MakerWorld's zip of all the model files).",
         needsSignIn: true,
       });
     }
-    if ((design.designExtension?.model_files ?? []).length) {
+    if (raw.some((m) => !m.protected)) {
       files.push({
         id: "raw:all",
         name: `${design.slug || design.id}-models.zip`,

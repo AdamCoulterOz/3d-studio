@@ -54,7 +54,8 @@ export function zipExtract(zip: Buffer, name: string, maxBytes = Infinity): Buff
     (sameExt.length === 1 ? sameExt[0] : undefined);
   if (!hit) {
     const listed = files.slice(0, 10).map((e) => e.name).join(", ");
-    throw new Error(`${name} is not in the downloaded zip (it holds ${files.length ? listed : "no files"}${files.length > 10 ? ", …" : ""}).`);
+    if (!files.length) throw new Error(`The downloaded zip is empty, so ${name} isn't available on its own. The designer may only share it inside print profiles.`);
+    throw new Error(`${name} is not in the downloaded zip (it holds ${listed}${files.length > 10 ? ", …" : ""}).`);
   }
   const tooBig = () => new Error(`${name} unpacks to more than the ${maxBytes}-byte limit.`);
   if (hit.size > maxBytes) throw tooBig();
