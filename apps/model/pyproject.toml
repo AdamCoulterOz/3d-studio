@@ -37,7 +37,7 @@ studio-model = "studio_model.__main__:main"
 include = ["studio_model*"]
 
 [tool.setuptools.package-data]
-studio_model = ["engine/*.txt", "engine/examples/*.py"]
+studio_model = ["engine/*.txt", "engine/examples/*.py", "static/*.html"]
 [tool.pytest.ini_options]
 markers = ["slow: runs a real build123d build"]
 pythonpath = ["tests"]
