@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "bambu-printer-mcp": "https://codeload.github.com/AdamCoulterOz/bambu-printer-mcp/tar.gz/0aca964bdd14e0c22e9b45059c2516f12a6d4413"
+    "bambu-printer-mcp": "https://codeload.github.com/AdamCoulterOz/bambu-printer-mcp/tar.gz/bcd56ff246a10e2f9004b77b239cf3f363e80a56"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
