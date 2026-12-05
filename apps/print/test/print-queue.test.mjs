@@ -71,6 +71,15 @@ test("a setup plan maps loaded filaments and asks for the missing ones", () => {
   assert.deepEqual(substituted.matches.map(match => match.exact), [true, false]);
 });
 
+test("a setup plan finds a tray for every filament when one exists, moving an earlier pick to make room", () => {
+  // Position 0 takes any colour of the product, position 1 needs white: white then black loaded.
+  const anyColour = { position: 0, tray_info_idx: "GFA00", type: "PLA", color: null, label: "PLA Basic" };
+  const needsWhite = { position: 1, tray_info_idx: "GFA00", type: "PLA", color: "FFFFFF", label: "White PLA Basic" };
+  const plan = planSetup([anyColour, needsWhite], [tray(0, "GFA00", "PLA", "FFFFFFFF"), tray(1, "GFA00", "PLA", "000000FF")]);
+  assert.deepEqual(plan.missing, []);
+  assert.deepEqual(plan.ams_slots, [1, 0]);
+});
+
 test("a different material never stands in, even when the person accepts what is loaded", () => {
   const plan = planSetup([white], [tray(0, "GFA00", "PLA", "FFFFFFFF")], { useLoaded: true });
   assert.equal(plan.ams_slots, null);
@@ -705,6 +714,19 @@ test("the Home Assistant link also carries other services' events", async t => {
   assert.ok(sockets[0].sent.some(sent => sent.event_type === "bambu_lab_ams_drying_command"));
   message({ type: "event", event: { event_type: "bambu_lab_ams_drying_command", data: { serial: "S", action: "resume", ams_id: 0 } } });
   assert.deepEqual(drying, [{ serial: "S", action: "resume", ams_id: 0 }]);
+});
+
+test("a job whose source project cannot be copied leaves no files behind", async t => {
+  const { dispatcher, store } = await harness(t, []);
+  const dir = tempDir(t);
+  const file = path.join(dir, "part.gcode.3mf"); fs.writeFileSync(file, "sliced");
+  const tools = new QueueTools(dispatcher, {
+    inspect: async () => ({ sha256: createHash("sha256").update("sliced").digest("hex"), nozzle_diameters: [0.4], materials: ["PLA"], bed_type: "Textured PEI Plate", minutes: 10, grams: 5, filament_nozzles: null, nozzle_types: null, nozzle_flows: null, used_nozzles: null }),
+    filaments: async () => [{ position: 0, tray_info_idx: "GFA00", type: "PLA", color: "FFFFFF" }], filamentLabel: () => "PLA",
+    artifact: async (workspace, artifact) => ({ file_path: path.join(dir, "gone.3mf"), sha256: "", filename: "gone.3mf" }),
+  }, () => [{ name: "A1", serial: "039TEST", model: "a1" }]);
+  await assert.rejects(tools.handle("queue_add", { jobs: [{ file_path: file, project_workspace_id: "w-1234", project_artifact_id: "a1" }] }));
+  assert.deepEqual(fs.readdirSync(store.filesDir).filter(name => !name.startsWith(".")), []);
 });
 
 test("a job's source project is kept apart from its checked plate, whatever the two are called", t => {

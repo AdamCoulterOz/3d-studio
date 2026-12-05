@@ -97,6 +97,7 @@ def parse_snapshot(data: Any) -> dict[str, Any] | None:
             "copy": _count(current.get("copy")),
             "quantity": _count(current.get("quantity")),
             "detail": _text(current.get("detail")),
+            "request": current.get("request") if isinstance(current.get("request"), str) and re.fullmatch(r"[0-9a-f]{16}", current.get("request")) else None,
         },
         "steps": _texts(data.get("steps")),
         "job_list": _jobs(data.get("job_list")),
@@ -134,14 +135,15 @@ def queue_tasks(snapshots: list[dict[str, Any]]) -> list[dict[str, str]]:
     task saying why, and maintenance that is due gives one task each (while a printer is waiting for
     the person, due maintenance is already among its setup steps). Each task's uid stays the same
     for as long as that printer asks for exactly that thing. A setup step's uid also names the job and
-    copy it is for, so a tick made for one job never counts towards the next, even when the step reads
-    the same.
+    copy it is for and the request for setup it answers, so a tick made for one job, or for an earlier
+    request that the service has since renewed (say after a refused start), never counts towards the
+    next, even when the step reads the same.
     """
     tasks: list[dict[str, str]] = []
 
     def add(snapshot: dict[str, Any], kind: str, text: str, description: str) -> None:
         current = snapshot["current"] or {}
-        uid = _task_uid(snapshot["serial"], kind, text, f"{current.get('id')}/{current.get('copy')}" if kind == "setup" else "")
+        uid = _task_uid(snapshot["serial"], kind, text, f"{current.get('id')}/{current.get('copy')}/{current.get('request')}" if kind == "setup" else "")
         if all(task["uid"] != uid for task in tasks):
             tasks.append({"uid": uid, "serial": snapshot["serial"], "printer": snapshot["printer"], "kind": kind, "text": text,
                           "summary": f"{snapshot['printer']}: {text}"[:_TEXT_LIMIT], "description": description[:_TEXT_LIMIT]})

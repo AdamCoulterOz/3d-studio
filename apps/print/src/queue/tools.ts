@@ -371,6 +371,7 @@ export class QueueTools {
     if (queueFor(store.read(), printer.serial).jobs.length + args.jobs.length > MAX_JOBS_PER_PRINTER) throw new QueueError(`${printer.name}'s queue holds at most ${MAX_JOBS_PER_PRINTER} jobs.`);
     // Every plate is checked before any is queued, so a batch is added whole or not at all.
     const prepared: QueueJob[] = [];
+    const allocated: string[] = [];
     try {
       for (const [index, entry] of args.jobs.entries()) {
         if (!entry || typeof entry !== "object") throw new QueueError("Each job is an object.");
@@ -387,6 +388,7 @@ export class QueueTools {
         try { checked = await this.check(printer, source, plateIndex); }
         catch (error) { throw new QueueError(`${label} (${source.filename}, plate ${plateIndex}) was refused for ${printer.name}: ${error instanceof Error ? error.message : "inspection failed"}`); }
         const id = newId();
+        allocated.push(id); // before any copy, so a failed copy's files are removed with the rest
         const project = await this.source(entry, "project_workspace_id", "project_artifact_id");
         const job: QueueJob = {
           id, name: text(entry.name)?.slice(0, 120) ?? source.filename.replace(/(\.gcode)?\.3mf$/i, ""), project: text(entry.project)?.slice(0, 120) ?? null,
@@ -398,18 +400,18 @@ export class QueueTools {
         };
         prepared.push(job);
       }
+      await store.update(state => {
+        const queue = queueFor(state, printer.serial);
+        if (args.at_front === true) {
+          const busy = queue.jobs[0] && ["starting", "printing"].includes(queue.jobs[0].state) ? 1 : 0;
+          queue.jobs.splice(busy, 0, ...prepared);
+          settle(queue);
+        } else queue.jobs.push(...prepared);
+      });
     } catch (error) {
-      for (const job of prepared) store.dropFiles(job.id);
+      for (const id of allocated) store.dropFiles(id);
       throw error;
     }
-    await store.update(state => {
-      const queue = queueFor(state, printer.serial);
-      if (args.at_front === true) {
-        const busy = queue.jobs[0] && ["starting", "printing"].includes(queue.jobs[0].state) ? 1 : 0;
-        queue.jobs.splice(busy, 0, ...prepared);
-        settle(queue);
-      } else queue.jobs.push(...prepared);
-    });
     void this.queue.tick();
     return { printer: printer.name, added: prepared.map(jobView), queue: this.queue.snapshot(printer),
       note: "Queued, not started. The queue asks the person to prepare the printer when each job reaches the front." };

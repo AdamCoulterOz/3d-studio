@@ -76,13 +76,32 @@ export function planSetup(filaments: QueueFilament[], trays: LoadedTray[], optio
   };
   const sameProduct = (filament: QueueFilament, tray: LoadedTray) =>
     filament.tray_info_idx ? tray.tray_info_idx === filament.tray_info_idx : sameMaterial(filament.type, tray.tray_type);
+  // Gives as many of the still unmatched filaments as possible a free tray that `fits`, moving earlier
+  // picks within this pass when that lets one more filament match (augmenting paths), so a filament that
+  // would take any tray never takes the only tray another one fits.
+  const matchAll = (fits: (filament: QueueFilament, tray: LoadedTray) => boolean, exact: boolean) => {
+    const open = filaments.filter(filament => !chosen.has(filament.position));
+    const owner = new Map<number, QueueFilament>();
+    const tryMatch = (filament: QueueFilament, seen: Set<number>): boolean => {
+      const candidates = usable(filament).filter(tray => fits(filament, tray));
+      // A free tray first, in tray order; an earlier pick is moved only when nothing is free.
+      const free = candidates.find(tray => !owner.has(tray.slot!));
+      if (free) { owner.set(free.slot!, filament); return true; }
+      for (const tray of candidates) {
+        if (seen.has(tray.slot!)) continue;
+        seen.add(tray.slot!);
+        if (tryMatch(owner.get(tray.slot!)!, seen)) { owner.set(tray.slot!, filament); return true; }
+      }
+      return false;
+    };
+    for (const filament of open) tryMatch(filament, new Set());
+    for (const [slot, filament] of owner) claim(filament, trays.find(tray => tray.slot === slot), exact);
+  };
   // Exact matches first, so a stand-in never takes the reel another filament needs.
-  for (const filament of filaments) {
-    claim(filament, usable(filament).find(tray => sameProduct(filament, tray) && (filament.color === null || sameColour(filament.color, tray.tray_color))), true);
-  }
+  matchAll((filament, tray) => sameProduct(filament, tray) && (filament.color === null || sameColour(filament.color, tray.tray_color)), true);
   if (options.useLoaded) {
-    for (const filament of filaments) claim(filament, usable(filament).find(tray => sameProduct(filament, tray)), false);
-    for (const filament of filaments) claim(filament, usable(filament).find(tray => sameMaterial(filament.type, tray.tray_type)), false);
+    matchAll(sameProduct, false);
+    matchAll((filament, tray) => sameMaterial(filament.type, tray.tray_type), false);
   }
 
   const steps: SetupStep[] = [];

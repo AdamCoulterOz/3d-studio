@@ -27,7 +27,7 @@ def test_snapshot_is_kept_by_upper_case_serial_and_trimmed_to_known_fields():
     assert parsed["serial"] == "039TEST"
     assert parsed["status"] == "waiting_for_you"
     assert parsed["revision"] == REVISION
-    assert parsed["current"] == {"id": "abc", "name": "Bracket", "project": "Shelf", "copy": 1, "quantity": 3, "detail": None}
+    assert parsed["current"] == {"id": "abc", "name": "Bracket", "project": "Shelf", "copy": 1, "quantity": 3, "detail": None, "request": None}
     assert parsed["steps"] == ["Clear the bed.", "Load White PETG HF."]
     assert "extra" not in parsed and "model" not in parsed
 
@@ -154,6 +154,11 @@ def test_a_task_keeps_its_uid_until_the_queue_asks_for_something_else():
     assert queue_tasks([parsed(steps=["Clear the bed.", "Clear the bed."])])[0]["summary"] == "A1: Clear the bed."
     assert len(queue_tasks([parsed(steps=["Clear the bed.", "Clear the bed."])])) == 1
     assert queue_tasks([]) == []
+    # A renewed request for setup (say after a refused start) asks for every step again, ticks included.
+    first_request = queue_tasks([parsed(current={"id": "abc", "copy": 1, "quantity": 3, "request": "a" * 16})])
+    renewed = queue_tasks([parsed(current={"id": "abc", "copy": 1, "quantity": 3, "request": "b" * 16})])
+    assert {task["uid"] for task in first_request}.isdisjoint(task["uid"] for task in renewed)
+    assert parsed(current={"id": "abc", "request": "<script>"})["current"]["request"] is None
     assert [(task["kind"], task["summary"]) for task in queue_tasks([parsed(status="printing")])] == [("maintenance", "A1: Wash the build plate")]
 
 

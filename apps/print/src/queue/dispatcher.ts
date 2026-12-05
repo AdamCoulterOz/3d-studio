@@ -536,7 +536,9 @@ export class QueueDispatcher {
       printer_state: printerState,
       jobs: queue.jobs.length,
       copies_remaining: queue.jobs.reduce((sum, job) => sum + job.quantity - job.completed, 0),
-      current: head ? { id: head.id, name: head.name, project: head.project, plate_index: head.plate_index, copy: Math.min(head.completed + 1, head.quantity), quantity: head.quantity, state: head.state, detail: head.detail } : null,
+      current: head ? { id: head.id, name: head.name, project: head.project, plate_index: head.plate_index, copy: Math.min(head.completed + 1, head.quantity), quantity: head.quantity, state: head.state, detail: head.detail,
+        // Names this request for setup without giving away its token, so ticks made for one request never count for the next.
+        request: head.setup_token ? createHash("sha256").update(head.setup_token).digest("hex").slice(0, 16) : null } : null,
       steps: head?.steps.map(step => step.text) ?? [],
       // Every queued job in order, for a view of all printers' queues together.
       job_list: queue.jobs.slice(0, 50).map(job => ({ id: job.id, name: job.name, project: job.project, quantity: job.quantity, completed: job.completed, state: job.state })),
