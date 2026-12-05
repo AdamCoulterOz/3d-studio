@@ -83,7 +83,7 @@ export class Thingiverse implements SiteAdapter {
     if (!s) {
       throw new SiteError(
         "thingiverse",
-        "Thingiverse needs a token from a Thingiverse developer app. Add it on the model search web page (Thingiverse → sign in or paste App Token).",
+        "Thingiverse needs a token from a Thingiverse developer app. Add it on 3D Studio's Sign-ins screen (Thingiverse → sign in or paste App Token).",
         "needs_sign_in",
       );
     }

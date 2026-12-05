@@ -1,18 +1,39 @@
-// The web page: list workspaces, look at their files, download, upload by
-// drag and drop, create one. lab-app's sign-in sits in front of it. Changes
-// must also carry a custom header and a same-site Origin, so another site open
-// in the same browser can't make them.
+// The web API behind 3D Studio's pages (apps/web draws them): list workspaces,
+// read one with its files and log, download, upload, create, rename, delete a
+// source file. lab-app's sign-in sits in front of it. Changes must also carry a
+// custom header and a same-site Origin, so another site open in the same
+// browser can't make them.
 
-import { constants as C, readFileSync } from "node:fs";
+import { constants as C } from "node:fs";
 import fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { fileURLToPath } from "node:url";
-import { WorkspaceError, safeFileName, type WorkspaceStore } from "@studio/workspace-store";
+import { WorkspaceError, safeFileName, type FileInfo, type WorkspaceStore } from "@studio/workspace-store";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const PAGE = readFileSync(path.join(here, "..", "public", "index.html"), "utf8");
+const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+const PLATE = /\.(3mf|gcode)$/i;
+
+/** What the workspace list shows for one workspace: how far the job has got, and a picture for its card. */
+export function summarise(files: FileInfo[]): { counts: { sources: number; designs: number; plates: number }; cover?: string } {
+  const designs = new Set<string>();
+  let sources = 0, plates = 0, render: FileInfo | undefined, picture: FileInfo | undefined;
+  for (const f of files) {
+    if (f.path.startsWith("sources/")) {
+      sources++;
+      if (IMAGE.test(f.path) && (!picture || f.modified > picture.modified)) picture = f;
+    } else if (f.path.startsWith("slice/")) {
+      if (PLATE.test(f.path)) plates++;
+    } else {
+      const m = /^design\/([^/]+)\/(.+)$/.exec(f.path);
+      if (!m) continue;
+      designs.add(m[1]);
+      // The newest design's perspective render is the best picture of the job.
+      if (m[2] === "renders/perspective.png" && (!render || f.modified > render.modified)) render = f;
+    }
+  }
+  return { counts: { sources, designs: designs.size, plates }, cover: (render ?? picture)?.path };
+}
 
 const TYPES: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml",
@@ -57,10 +78,15 @@ export function createWebHandler(store: WorkspaceStore, opts: { maxFileBytes: nu
     const p = url.pathname;
     try {
       if (p === "/healthz") return void res.writeHead(200).end("ok");
-      if (p === "/" && req.method === "GET") {
-        return void res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" }).end(PAGE);
+      if (p === "/api/workspaces" && req.method === "GET") {
+        const list = await store.list();
+        const out = [];
+        for (const w of list) {
+          // A workspace deleted since the list was read is left out.
+          try { out.push({ ...w, ...summarise(await store.files(w.id)) }); } catch (e) { if (!(e instanceof WorkspaceError)) throw e; }
+        }
+        return send(res, 200, { workspaces: out });
       }
-      if (p === "/api/workspaces" && req.method === "GET") return send(res, 200, { workspaces: await store.list() });
       if (p === "/api/workspaces" && req.method === "POST") {
         if (!sameSite(req)) return send(res, 403, { error: "forbidden" });
         const body = await readJson(req);

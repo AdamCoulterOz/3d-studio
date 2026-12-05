@@ -1,10 +1,10 @@
-"""Starts the MCP endpoint and the web viewer.
+"""Starts the MCP endpoint and the web API (the Design screen in apps/web uses it).
 
     MODEL_WORKSPACE_ROOT   the shared workspaces folder (default /shares/workspaces)
     MODEL_SCRATCH          private scratch for builds (default /data/jobs)
-    MODEL_VIEWER_URL       public address of the viewer, for viewer_url (default PUBLIC_URL)
+    MODEL_VIEWER_URL       address of the 3D Studio web site, for viewer_url (default PUBLIC_URL)
     MODEL_PLATFORM_AUTH=1  behind lab-app: trust its sign-in, listen on all addresses
-    MCP_HTTP_PORT/PATH     MCP endpoint (default 3000, /mcp); WEB_PORT viewer (default 3001)
+    MCP_HTTP_PORT/PATH     MCP endpoint (default 3000, /mcp); WEB_PORT web API (default 3001)
     MCP_TRANSPORT=stdio    MCP over stdin/stdout only
 """
 from __future__ import annotations

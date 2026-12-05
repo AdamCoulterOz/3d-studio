@@ -51,6 +51,10 @@ export interface QueueJob {
   id: string;
   name: string;
   project: string | null;
+  /** The 3D Studio workspace the plate was made in (queue_add's studio_workspace), so the web page can show a job's prints together. Absent on older jobs. */
+  workspace?: string | null;
+  /** The plate's path inside that workspace, like slice/bracket.gcode.3mf (queue_add's studio_path). Only a label: the queue prints its own kept copy. */
+  workspace_path?: string | null;
   plate_index: number;
   quantity: number;
   completed: number;

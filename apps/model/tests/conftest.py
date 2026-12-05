@@ -22,4 +22,4 @@ def make_workspace(root: Path, ws: str = WS) -> Path:
 def engine(tmp_path):
     root = tmp_path / "workspaces"
     make_workspace(root)
-    return Engine(Workspaces(root), tmp_path / "jobs", "https://studio.example/model")
+    return Engine(Workspaces(root), tmp_path / "jobs", "https://studio.example")

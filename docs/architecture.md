@@ -1,25 +1,26 @@
 # How 3D Studio fits together
 
-## The five apps
+## The five apps and the web app
 
 ```
-             studio.adamcoulter.au (one sign-in)
-   /            /browse        /model
-   │               │              │
+        studio.adamcoulter.au (one sign-in): the Web app at /, the apps' APIs under it
+ /workspace      /browse        /model                        /print
+   │               │              │                             │
  Workspace ──── Browse ──────── Model ──────── Slice ──────── Print ──── printers
    │               │              │              │              │
    └───────────────┴──── /shares/workspaces/<id>/ ─────────────┘
 ```
 
-| App | lab-app name | MCP | Web | Writes in a workspace |
+| App | lab-app name | MCP | Web API | Writes in a workspace |
 |---|---|---|---|---|
-| Workspace | `workspace` | `mcp.adamcoulter.au/workspace` | `studio.adamcoulter.au/` | `workspace.json`, `sources/` |
+| Workspace | `workspace` | `mcp.adamcoulter.au/workspace` | `studio.adamcoulter.au/workspace` | `workspace.json`, `sources/` |
 | Browse | `browse` | `mcp.adamcoulter.au/browse` | `studio.adamcoulter.au/browse` | `sources/` |
-| Model | `model` | `mcp.adamcoulter.au/model` | `studio.adamcoulter.au/model` (live viewer) | `design/` |
+| Model | `model` | `mcp.adamcoulter.au/model` | `studio.adamcoulter.au/model` (designs, live updates) | `design/` |
 | Slice | `slice` | `mcp.adamcoulter.au/slice` | none | `slice/` |
-| Print | `print` | `mcp.adamcoulter.au/print` | none | nothing (keeps a private copy) |
+| Print | `print` | `mcp.adamcoulter.au/print` | `studio.adamcoulter.au/print` (printers, queue) | nothing (keeps a private copy) |
+| Web | `studio-web` | none | serves the page at `studio.adamcoulter.au/` | nothing |
 
-All five belong to lab-app owner `3d-printing`. No app may be called `studio`, because that is the
+All six belong to lab-app owner `3d-printing`. No app may be called `studio`, because that is the
 web site's name.
 
 ## Shared workspaces
@@ -41,11 +42,18 @@ that header is absent. For example, Print calls Model for `cad_run` and `cad_che
 ## Sign-in
 
 lab-app signs every caller in and passes who they are as `X-Auth-*` headers. Apps trust those headers
-and nothing else, and only let in the people their `app.yaml` lists. The web pages share one site,
-`studio.adamcoulter.au`, with path routing: lab-app strips the path prefix and sends
-`X-Forwarded-Prefix`, so pages use relative links. Model's viewer streams over SSE or WebSocket
-(`proxy.stream: true`) and reconnects by itself, because lab-app may close a WebSocket after a gateway
-reload.
+and nothing else, and only let in the people their `app.yaml` lists.
+
+## The web app
+
+People use one page, the Web app (`apps/web`), at `studio.adamcoulter.au/`. It is built around a
+workspace: pick or create one, then Find, Design, Slice and Print are steps of that job. It draws
+every screen in the browser, so the other apps have no pages: each offers a JSON API on the same
+site under its own path (lab-app's `api` interface), behind the site's one sign-in. A call without a
+session gets a `401` in JSON, and the page sends the person to sign in. lab-app strips the path
+prefix before the request reaches the app. Model's live updates are an event stream
+(`proxy.stream: true`) that reconnects by itself. The routes and shapes:
+[contracts/web-apis.md](contracts/web-apis.md).
 
 ## Agents
 

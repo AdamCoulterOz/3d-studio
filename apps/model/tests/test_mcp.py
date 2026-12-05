@@ -43,7 +43,7 @@ def test_build_view_edit_open(engine, tmp_path):
         async with Client(build_mcp(engine)) as c:
             r = _data(await c.call_tool("model_build", {"workspace": WS, "name": "clip", "script": script}))
             assert r["valid"], r.get("problems")
-            assert r["viewer_url"].startswith("https://studio.example/model/w/" + WS)
+            assert r["viewer_url"].startswith("https://studio.example/#/w/" + WS + "/design")
             d = tmp_path / "workspaces" / WS / "design" / "clip"
             for f in ("clip.py", "clip.parameters.json", "clip.stl", "clip.step", "clip.glb", "result.json"):
                 assert (d / f).is_file(), f

@@ -45,7 +45,7 @@ function fail(error: unknown): CallToolResult {
   const code = e instanceof SiteError || e instanceof AiError || e instanceof WorkspaceError ? e.code : "error";
   const hint =
     code === "needs_sign_in"
-      ? " Ask the person to sign in on the model search web page (see site_status for its address)."
+      ? " Ask the person to sign in on 3D Studio's Sign-ins screen (see site_status for its address)."
       : code === "blocked"
         ? " This is the site's bot protection; the service will not try to get around it."
         : "";

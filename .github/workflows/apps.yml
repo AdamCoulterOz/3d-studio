@@ -26,7 +26,7 @@ jobs:
           all=false
           echo "$changed" | grep -qE '^(packages/|\.github/workflows/apps\.yml)' && all=true
           apps=()
-          for app in browse workspace model slice print; do
+          for app in browse workspace model slice print web; do
             if $all || echo "$changed" | grep -q "^apps/$app/"; then apps+=("\"$app\""); fi
           done
           if $all || echo "$changed" | grep -q "^home-assistant/"; then apps+=('"home-assistant"'); fi
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [browse, workspace, print]
+        app: [browse, workspace, print, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

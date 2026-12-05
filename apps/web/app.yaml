@@ -1,0 +1,21 @@
+# 3D Studio's web app: the one page people open, at https://studio.adamcoulter.au/.
+# It only serves files. Every screen is drawn in the browser from the other apps'
+# APIs, which share this site under /workspace, /browse, /model and /print.
+# Bundle: send apps/web/Dockerfile. It builds REPO at REF, from the folder DIR.
+apiVersion: homelab/v1
+owner: 3d-printing
+name: studio-web
+display: { name: 3D Studio, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/freecad.svg }
+build:
+  dockerfile: Dockerfile
+  args:
+    REPO: AdamCoulterOz/3d-studio
+    REF: "set-to-the-merge-commit"
+    DIR: apps/web
+web:
+  port: 3001
+  site: { name: studio, path: / }
+  auth:
+    mode: builtin
+egress: []
+health: /healthz

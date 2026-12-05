@@ -83,7 +83,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
     if (!s && required) {
       throw new SiteError(
         "makerworld",
-        "MakerWorld only serves files to a signed-in Bambu account. Sign in on the model search web page (MakerWorld → email code).",
+        "MakerWorld only serves files to a signed-in Bambu account. Sign in on 3D Studio's Sign-ins screen (MakerWorld → email code).",
         "needs_sign_in",
       );
     }

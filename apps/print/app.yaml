@@ -62,7 +62,7 @@ mcp:
 
       When the printer service offers `queue_add`, prefer the queue for anything that is not "print this now": several plates, several copies, or a job for a setup the printer is not in. Call `get_print_capabilities` first. It lists each printer's limits and slicer presets, the hotends, plates and accessories the person owns, what is loaded, and every reel in their filament library, loaded or not. Slice for hardware and filament the person owns; when nothing is recorded for a printer, ask what they have and save it with `printer_equipment`.
 
-      Slice, export and adopt each plate as above, then `queue_add` it with a quantity. The service inspects each plate for that printer and refuses one that fails. Queueing never starts a print and needs no setup on the printer. The queue itself asks the person to clear the bed, fit or load what is missing and confirm, usually on their phone. Call `queue_confirm_ready` only when the person tells you the printer is ready, and `use_loaded` only when they accept a different colour or product of the same material. If a job needs a different material or nozzle, slice it again and replace its file with `queue_edit`. A job in `needs_attention` followed a failed or uncertain print: check the printer with the person before `queue_control` `retry`, `mark_started` or `mark_printed`.
+      Slice, export and adopt each plate as above, then `queue_add` it with a quantity. When the plate came from a 3D Studio workspace, also pass `studio_workspace` (the workspace ID) and `studio_path` (the plate's path in it, like `slice/bracket.gcode.3mf`), so the web app shows the print with that job. The service inspects each plate for that printer and refuses one that fails. Queueing never starts a print and needs no setup on the printer. The queue itself asks the person to clear the bed, fit or load what is missing and confirm, usually on their phone. Call `queue_confirm_ready` only when the person tells you the printer is ready, and `use_loaded` only when they accept a different colour or product of the same material. If a job needs a different material or nozzle, slice it again and replace its file with `queue_edit`. A job in `needs_attention` followed a failed or uncertain print: check the printer with the person before `queue_control` `retry`, `mark_started` or `mark_printed`.
 
       ### Physical operation
 
@@ -90,6 +90,11 @@ mcp:
       ### Execution boundary
 
       Slicing and inspection do not authorize printing, changing printer modes, or overwriting a user's model or presets. Use the existing printer MCP as the sole dispatch path, with its current preflight and authorization checks. Never bypass its deterministic safety validator. Report slice preparation, dispatch, first-layer observation, final quality and fit as separate evidence stages.
+# The web API for 3D Studio's Print and Printers screens (src/web.ts), on the
+# studio site under /print: the page calls /print/api/... and this app sees /api/...
+api:
+  port: 3001
+  site: { name: studio, path: /print }
 # Files people or agents send in (workspace_upload_begin_https): lab-app makes
 # the link, saves the file in /data/incoming and calls /hooks/model, tied to
 # the workspace and upload IDs the printer gave. 128 MiB matches the printer's file cap.
@@ -107,6 +112,7 @@ env:
   MCP_HTTP_JSON_RESPONSE: "true"
   MCP_HTTP_PLATFORM_AUTH: "1"
   MCP_HTTP_PLATFORM_USERS: adam
+  WEB_PORT: 3001
   HOME: /data/home
   XDG_CONFIG_HOME: /data/home/.config
   BAMBU_PRINTER_NAME: X2D

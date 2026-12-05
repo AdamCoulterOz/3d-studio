@@ -1,4 +1,4 @@
-"""The viewer page and its JSON: only built designs, and GLBs restyled for the page."""
+"""The Design screen's API: only built designs, and GLBs restyled for the 3D view."""
 import json
 import struct
 
@@ -29,7 +29,7 @@ def test_tidy_glb_sets_materials_and_drops_points():
     assert tidy_glb(b"not a glb") == b"not a glb"
 
 
-def test_viewer_page_and_designs(engine, tmp_path):
+def test_designs_and_models(engine, tmp_path):
     d = tmp_path / "workspaces" / WS / "design" / "part"
     d.mkdir(parents=True)
     (d / "part.py").write_text("P = {}\n")
@@ -38,14 +38,23 @@ def test_viewer_page_and_designs(engine, tmp_path):
     (tmp_path / "workspaces" / WS / "design" / "unbuilt").mkdir()
     (tmp_path / "workspaces" / WS / "design" / "unbuilt" / "unbuilt.py").write_text("P = {}\n")
     c = TestClient(create_web_app(engine))
-    page = c.get(f"/w/{WS}/")
-    assert page.status_code == 200 and "model-viewer" in page.text and "Sandbox" not in page.text
-    j = c.get(f"/w/{WS}/?api_designs").json()
+    j = c.get(f"/api/w/{WS}/designs").json()
     assert [x["name"] for x in j["designs"]] == ["part"] and j["workspace_name"] == "Test bench" and "part" in j["tags"]
-    glb = c.get(f"/w/{WS}/?api_object=part")
+    glb = c.get(f"/api/w/{WS}/object?name=part")
     assert glb.status_code == 200 and glb.content[:4] == b"glTF"
-    assert c.get(f"/w/{WS}/assets/index.js").status_code == 404
-    assert c.get("/w/no-such-ws/").status_code == 404
+    assert c.get(f"/api/w/{WS}/object?name=unbuilt").status_code == 404
+    head = c.head(f"/api/w/{WS}/updates")
+    assert head.status_code == 200 and head.headers["content-type"] == "text/event-stream"
+    # No pages: apps/web draws them.
+    assert c.get("/").status_code == 404 and c.get(f"/w/{WS}/").status_code == 404
+    assert c.get("/api/w/no-such-ws/designs").status_code == 404
+    assert c.get("/api/w/..%2Fx/designs").status_code == 404
+
+
+def test_viewer_link_opens_the_design_screen(engine):
+    engine.viewer_url = "https://studio.example"
+    assert engine.viewer_link(WS) == f"https://studio.example/#/w/{WS}/design"
+    assert engine.viewer_link(WS, "my part") == f"https://studio.example/#/w/{WS}/design/my%20part"
 
 
 def test_tag_changes_when_result_lands(engine, tmp_path):

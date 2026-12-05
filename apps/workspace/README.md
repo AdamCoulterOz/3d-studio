@@ -23,10 +23,11 @@ the other apps follow.
 | `workspace_upload_link` | A one-use upload link (lab-app uploads) into `sources/` |
 | `workspace_read` | Look at an image or text file |
 
-## Web page
+## Web API
 
-Lists workspaces and their files, with picture previews, downloads and
-drag-and-drop upload into `sources/`.
+For 3D Studio's web app ([`apps/web`](../web)), which draws the workspace list and each
+workspace's files: list, create, rename, read a file, upload into `sources/` and delete from
+it. The calls are in [the web APIs contract](../../docs/contracts/web-apis.md).
 
 ## Running
 

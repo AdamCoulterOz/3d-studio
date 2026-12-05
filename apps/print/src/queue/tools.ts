@@ -123,6 +123,8 @@ export const queueTools: Tool[] = [
         quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "How many copies of this plate to print. Default 1." },
         name: { type: "string", maxLength: 120, description: "What the person will see, such as Bracket plate 2." },
         project: { type: "string", maxLength: 120, description: "The project this plate belongs to." },
+        studio_workspace: { type: "string", maxLength: 48, description: "The 3D Studio workspace this plate was made in (its ID from the Workspace app), so the web app shows the print with that job. It is not workspace_id, which names this server's own file store." },
+        studio_path: { type: "string", maxLength: 300, description: "With studio_workspace: the plate's path inside that workspace, such as slice/bracket.gcode.3mf, so the web app marks that plate as queued or printing. A label only; the file printed is the one named by workspace_id and artifact_id, or file_path." },
         project_workspace_id: { type: "string", description: "Optional: workspace of the unsliced source project, kept so the job can be sliced again for another setup." },
         project_artifact_id: { type: "string", description: "Optional: the unsliced source project artifact." },
       } } },
@@ -192,6 +194,17 @@ function jobView(job: QueueJob) {
     steps: job.steps.map(step => step.text),
     can_be_resliced: job.project_file !== null, sha256: job.file.sha256, added_at: job.added_at, started_at: job.started_at,
   };
+}
+
+/** A 3D Studio workspace ID as the Workspace app makes them, or null. */
+export function studioWorkspace(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(value) ? value : null;
+}
+
+/** A file's path inside a 3D Studio workspace (slice/plate.gcode.3mf), or null. Never used to open a file. */
+export function studioPath(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 300 || value.includes("\\") || value.includes("\0")) return null;
+  return value.split("/").some(part => part === "" || part === "." || part === "..") ? null : value;
 }
 
 export class QueueTools {
@@ -392,6 +405,8 @@ export class QueueTools {
         const project = await this.source(entry, "project_workspace_id", "project_artifact_id");
         const job: QueueJob = {
           id, name: text(entry.name)?.slice(0, 120) ?? source.filename.replace(/(\.gcode)?\.3mf$/i, ""), project: text(entry.project)?.slice(0, 120) ?? null,
+          workspace: studioWorkspace(entry.studio_workspace),
+          workspace_path: studioWorkspace(entry.studio_workspace) ? studioPath(entry.studio_path) : null,
           plate_index: plateIndex, quantity, completed: 0,
           file: store.keepFile(id, source.file_path, source.filename, checked.sha256),
           project_file: project ? store.keepFile(id, project.file_path, project.filename, null) : null,

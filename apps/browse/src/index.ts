@@ -66,7 +66,9 @@ const matcher = new Matcher(svc, stateDir);
 svc.onResults = (items) => void matcher.remember(items).catch((e) => console.error(`[match] ${(e as Error).message}`));
 const summarizer = new Summarizer(svc, chatgpt, stateDir, env.MODEL_SEARCH_SUMMARY_MODEL);
 
+// Where people go to sign in to the model sites (3D Studio's Sign-ins screen), and this API's own address.
 const webUrl = env.MODEL_SEARCH_WEB_URL ?? env.PUBLIC_URL;
+const apiUrl = env.MODEL_SEARCH_API_URL ?? env.PUBLIC_URL ?? webUrl;
 // 3D Studio's shared workspaces (docs/contracts/workspaces.md), when mounted. Files we
 // write there must stay readable and writable by the other apps in the share's group.
 const workspaces = env.BROWSE_WORKSPACE_ROOT ? new WorkspaceStore(path.resolve(env.BROWSE_WORKSPACE_ROOT), "browse") : undefined;
@@ -147,13 +149,13 @@ if (env.MCP_TRANSPORT === "stdio") {
   });
   mcpHttp.listen(mcpPort, mcpHost, () => console.error(`model-search MCP on http://${mcpHost}:${mcpPort}${mcpPath}`));
 
-  // ---- web page ----
+  // ---- web API ----
   const webPort = Number(env.WEB_PORT ?? 3001);
   if (webPort > 0) {
     const webHost = env.WEB_HOST ?? (platformAuth ? "0.0.0.0" : "127.0.0.1");
     const handler = createWebHandler(svc, makerworld, thingiverse, {
       cookieKey: vault.cookieKey,
-      publicUrl: webUrl,
+      publicUrl: apiUrl,
       secureCookie: env.WEB_SECURE_COOKIE === "1",
       ai: { chatgpt, summarizer },
       saved: new SavedStore(stateDir),
@@ -161,7 +163,7 @@ if (env.MCP_TRANSPORT === "stdio") {
       workspaces,
       maxWorkspaceFileBytes,
     });
-    createServer(handler).listen(webPort, webHost, () => console.error(`model-search web page on http://${webHost}:${webPort}/`));
+    createServer(handler).listen(webPort, webHost, () => console.error(`model-search web API on http://${webHost}:${webPort}/`));
   }
 
   const stop = () => void matcher.flush().finally(() => process.exit(0));

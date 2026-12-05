@@ -1,19 +1,17 @@
-// The personal web page: search across the three sites, look at a model
-// (pictures, videos, files, comments), download files, and sign in to
-// MakerWorld and Thingiverse so the service can keep those sessions.
+// The web API behind 3D Studio's Find and Browse screens (apps/web draws them):
+// search across the three sites, a model's details, files and comments,
+// summaries, the Saved list, adding files to a workspace, and the sign-ins to
+// MakerWorld, Thingiverse and ChatGPT that the service keeps.
 //
-// The page has no sign-in of its own. It is meant for a private network, or to
-// sit behind a sign-in done by the proxy in front of it. Every POST must still
+// It has no sign-in of its own. It is meant for a private network, or to sit
+// behind a sign-in done by the proxy in front of it. Every POST must still
 // carry a custom header and a same-site Origin, so another website open in the
 // same browser can't drive it.
 
 import { addToWorkspace } from "./to-workspace.js";
 import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { AiError, type ChatGPT } from "./chatgpt.js";
 import type { SavedStore } from "./saved.js";
 import { fetchBytes, parseModelUrl, type ModelSearch } from "./service.js";
@@ -23,13 +21,10 @@ import type { MakerWorld } from "./sites/makerworld.js";
 import type { Thingiverse } from "./sites/thingiverse.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const PAGE = readFileSync(path.join(here, "..", "public", "index.html"), "utf8");
-
 export interface WebOptions {
   /** Signs the short-lived Thingiverse sign-in state cookie. */
   cookieKey: Buffer;
-  /** Public address of the page, e.g. http://zimaos:8191 — used for the Thingiverse callback. */
+  /** Public address of this API, e.g. https://studio.example/browse: where Thingiverse's sign-in comes back to. */
   publicUrl?: string;
   /** Always mark cookies Secure. Otherwise they are Secure only on requests a proxy says came in over HTTPS. */
   secureCookie: boolean;
@@ -119,17 +114,6 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
     };
     try {
       if (p === "/healthz") return send(res, 200, "ok");
-
-      if (req.method === "GET" && (p === "/" || p === "/index.html")) {
-        res.writeHead(200, {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-          "content-security-policy":
-            "default-src 'self'; img-src * data:; media-src *; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'",
-          ...security,
-        });
-        return res.end(PAGE);
-      }
 
       if (req.method === "POST") {
         if (req.headers["x-requested-with"] !== "model-search") return send(res, 403, { error: "Missing request header." });
@@ -358,7 +342,8 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
           }
         }
         res.writeHead(302, {
-          location: `${prefix(req)}/#notice=${encodeURIComponent(message)}`,
+          // Back to 3D Studio's web app at the site's root, which shows the message on its Sign-ins screen.
+          location: `/#notice=${encodeURIComponent(message)}`,
           "set-cookie": `ms_tv_state=; Path=${prefix(req)}/auth/thingiverse; Max-Age=0`,
           ...security,
         });

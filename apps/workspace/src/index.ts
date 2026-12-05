@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Two listeners: the MCP endpoint (with lab-app's upload callback beside it)
-// and the web page. Or, with MCP_TRANSPORT=stdio, just the MCP server.
+// and the web API that 3D Studio's pages use. Or, with MCP_TRANSPORT=stdio, just the MCP server.
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import fs from "node:fs/promises";

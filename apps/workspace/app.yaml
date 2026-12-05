@@ -1,5 +1,6 @@
 # Workspace: 3D Studio's shared workspaces. Offers the `workspaces` share the
-# other four apps mount read-write. Needs lab-app 0.8.0 (HomeLab-Apps PR 47) for web.site.
+# other four apps mount read-write. Its API is on the studio site under /workspace,
+# for 3D Studio's web app (apps/web): the page calls /workspace/api/... and this app sees /api/...
 # Bundle: send apps/workspace/Dockerfile. It builds REPO at REF, from the folder DIR.
 apiVersion: homelab/v1
 owner: 3d-printing
@@ -43,11 +44,9 @@ mcp:
          and only after the person asks; it moves the workspace to the bin.
 
       Each app writes only its own folder; nothing overwrites a file (a new copy gets a number).
-web:
+api:
   port: 3001
-  site: { name: studio, path: / }
-  auth:
-    mode: builtin
+  site: { name: studio, path: /workspace }
 offers:
   - name: workspaces
 uploads:
@@ -55,6 +54,7 @@ uploads:
 data: true
 env:
   WORKSPACE_PLATFORM_AUTH: "1"
+  WORKSPACE_WEB_URL: https://studio.adamcoulter.au   # where web_url links point: the web app, not this API
   WORKSPACE_ROOT: /shares/workspaces
   WORKSPACE_UPLOAD_DIR: /data/incoming
   WORKSPACE_MAX_FILE_BYTES: "2147483648"
