@@ -94,6 +94,8 @@ export interface DownloadLink {
   /** Seconds the link stays valid, when the site says. */
   expiresIn?: number;
   headers?: Record<string, string>;
+  /** When set, url is a zip and the file is this entry inside it. */
+  zipEntry?: string;
 }
 
 export type SortOrder = "relevance" | "popular" | "newest" | "downloads";

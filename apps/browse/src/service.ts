@@ -3,10 +3,12 @@
 
 import { createHash } from "node:crypto";
 import { request } from "./http.js";
+import { zipExtract } from "./zip.js";
 import {
   SITES,
   SiteError,
   type Comment,
+  type DownloadLink,
   type ModelSummary,
   type Page,
   type SearchOptions,
@@ -115,6 +117,15 @@ export class ModelSearch {
   /** Open a file for streaming (no size limit here: the reader sets one). */
   async openFile(siteId: SiteId, modelId: string, fileId: string) {
     const link = await this.site(siteId).downloadLink(modelId, fileId);
+    if (link.zipEntry) {
+      const one = await fileFromZip(siteId, link, MAX_ZIP_BYTES);
+      return {
+        link,
+        size: one.length,
+        bytes: (async function* () { yield new Uint8Array(one.buffer, one.byteOffset, one.length); })(),
+        cancel: async () => undefined,
+      };
+    }
     const res: Response = await request(siteId, link.url, { raw: true, headers: { accept: "*/*", ...link.headers }, timeoutMs: 120000 });
     if (!res.ok || !res.body) {
       await res.body?.cancel();
@@ -145,7 +156,24 @@ export class ModelSearch {
   /** Fetch a file's bytes (bounded), for inline return or local saving. */
   async fetchFile(siteId: SiteId, modelId: string, fileId: string, maxBytes: number) {
     const link = await this.site(siteId).downloadLink(modelId, fileId);
+    if (link.zipEntry) {
+      const one = await fileFromZip(siteId, link, MAX_ZIP_BYTES);
+      if (one.length > maxBytes) throw new SiteError(siteId, `File is ${one.length} bytes, over the ${maxBytes}-byte limit for this call.`, "bad_request");
+      return { link, bytes: one, size: one.length, sha256: createHash("sha256").update(one).digest("hex"), contentType: "application/octet-stream" };
+    }
     return { link, ...(await fetchBytes(siteId, link.url, maxBytes, link.headers)) };
+  }
+}
+
+/** The largest zip downloaded to take one file out of it. */
+const MAX_ZIP_BYTES = 1024 * 1024 * 1024;
+
+async function fileFromZip(site: SiteId, link: DownloadLink, maxBytes: number): Promise<Buffer> {
+  const zip = await fetchBytes(site, link.url, maxBytes, link.headers);
+  try {
+    return zipExtract(zip.bytes, link.zipEntry!);
+  } catch (e) {
+    throw new SiteError(site, (e as Error).message, "upstream");
   }
 }
 

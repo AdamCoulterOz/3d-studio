@@ -104,9 +104,9 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
     return next;
   }
 
-  private async get(path: string, auth = false) {
+  private async get(path: string, auth = false, referer = `${SITE}/`) {
     const s = await this.session(auth);
-    const headers: Record<string, string> = { referer: `${SITE}/` };
+    const headers: Record<string, string> = { referer };
     if (s) headers.authorization = `Bearer ${s.token}`;
     try {
       return await request("makerworld", `${API}${path}`, { headers });
@@ -198,7 +198,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         kind: "model",
         format: m.modelType || /\.([a-z0-9]+)$/i.exec(m.modelName ?? "")?.[1],
         size: m.modelSize || undefined,
-        note: "Raw model file. Only downloadable on the MakerWorld website; print profiles (3MF) contain the same models.",
+        note: "Raw model file (comes out of MakerWorld's zip of all the model files).",
         needsSignIn: true,
       });
     }
@@ -208,7 +208,7 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         name: `${design.slug || design.id}-models.zip`,
         kind: "pack",
         format: "zip",
-        note: "All raw model files as one zip. Only downloadable on the MakerWorld website.",
+        note: "All raw model files as one zip.",
         needsSignIn: true,
       });
     }
@@ -228,13 +228,17 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
       return { url: r.url, name: /\.3mf$/i.test(name) ? name : `${name}.3mf`, expiresIn: 300 };
     }
     if (fileId.startsWith("raw:")) {
-      // The raw-file download only exists on makerworld.com, which sits behind a
-      // Cloudflare bot check for signed-in requests. Don't try to get around it.
-      throw new SiteError(
-        "makerworld",
-        `MakerWorld only serves the raw model files from its website. Download them at https://makerworld.com/en/models/${modelId}, or use a print profile (3MF), which contains the models.`,
-        "blocked",
-      );
+      // MakerWorld gives the raw model files only as one zip of them all, and only to a
+      // signed-in request that comes from the model's own page (Referer), as its download button does.
+      if (!/^\d+$/.test(modelId)) throw new SiteError("makerworld", "That is not a MakerWorld model id.", "bad_request");
+      const page = `${SITE}/en/models/${modelId}`;
+      const r = await this.get(`/v1/design-service/design/${modelId}/model?modelType=all&type=download`, true, page);
+      if (!r.url) throw new SiteError("makerworld", "MakerWorld returned no download URL for the model files.", "upstream");
+      const zip = { url: String(r.url), name: String(r.name || `${modelId}-models.zip`), expiresIn: 300, headers: { referer: page } };
+      if (fileId === "raw:all") return /\.zip$/i.test(zip.name) ? zip : { ...zip, name: `${zip.name}.zip` };
+      const entry = decodeURIComponent(fileId.slice(4));
+      if (!entry) throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
+      return { ...zip, name: entry.split("/").pop()!, zipEntry: entry };
     }
     throw new SiteError("makerworld", `Unknown MakerWorld file id ${fileId}; use one from list_files.`, "bad_request");
   }
