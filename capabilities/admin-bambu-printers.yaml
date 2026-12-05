@@ -14,11 +14,11 @@ skill: |
   ## The one rule: the hosted printer service does the printing
 
   Control the printers through the hosted printer service, never directly from this session.
-  The service runs on ZimaOS (lab-app app `printer`) and is the only thing that sends signed
+  The service runs on ZimaOS (lab-app app `print`, 3D Studio's Print app) and is the only thing that sends signed
   commands to the real printers.
 
-  - MCP: https://mcp.adamcoulter.au/printer. In Claude Code it is the `printer` connector from the
-    `3d-printing` plugin (tools `mcp__printer__*`), signed in through claude.ai. Use it for
+  - MCP: https://mcp.adamcoulter.au/print. In Claude Code it is the `print` connector from the
+    `3d-studio` plugin (tools `mcp__print__*`), signed in through claude.ai. Use it for
     status, files, camera, queue, and starting, pausing or stopping prints.
   - Signed printer commands carry a sequence counter, and that counter is kept per host. The
     ZimaOS service keeps its own. If this session also signs commands with the same certificate,

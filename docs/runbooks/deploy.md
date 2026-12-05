@@ -6,20 +6,20 @@ Every 3D Studio app runs on Home Lab's lab-app platform. Each app is an
 callers in and passes the user on as `X-Auth-*` headers; the apps only let in
 the users they list (`adam`).
 
-Live today (the renames to `browse`, `slice` and `print` and the move to the
-3d-studio build are in progress):
+Live today (renamed from `models`, `slicer` and `printer` on 2026-12-05 with lab-app's `rename_app`;
+the old MCP addresses stopped answering, with no redirect):
 
 | Folder | lab-app app | Web | MCP | Builds from | Notes |
 |---|---|---|---|---|---|
-| `apps/print` | `printer` | API at https://studio.adamcoulter.au/print (not applied yet); file uploads come in through lab-app uploads, callback `/hooks/model` | https://mcp.adamcoulter.au/printer | bambu-printer-mcp at `REF` | State in /data: `home/`, `secrets/`. |
-| `apps/slice` | `slicer` | none | https://mcp.adamcoulter.au/slicer | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | State in /data: `home/`, `artifacts/`. |
-| `apps/browse` | `models` | API at https://studio.adamcoulter.au/browse | https://mcp.adamcoulter.au/models (scope `models.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
+| `apps/print` | `print` | API at https://studio.adamcoulter.au/print; file uploads come in through lab-app uploads, callback `/hooks/model` | https://mcp.adamcoulter.au/print | 3d-studio `apps/print` at `REF` (printer engine pinned in its `package-lock.json`) | State in /data: `home/`, `secrets/`. |
+| `apps/slice` | `slice` | none | https://mcp.adamcoulter.au/slice | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | State in /data: `home/`, `artifacts/`. |
+| `apps/browse` | `browse` | API at https://studio.adamcoulter.au/browse | https://mcp.adamcoulter.au/browse (scope `browse.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
 | `apps/workspace` | `workspace` | API at https://studio.adamcoulter.au/workspace | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
 | `apps/model` | `model` | API at https://studio.adamcoulter.au/model | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
 | `apps/web` | `studio-web` | https://studio.adamcoulter.au/ | none | 3d-studio `apps/web` at `REF` | Serves the one web page; keeps nothing. |
 
-The printer and slicer swap files through two lab-app shared folders. The
-printer offers `print-store` and reads `print-outbox`; the slicer offers
+Print and Slice swap files through two lab-app shared folders. The
+Print offers `print-store` and reads `print-outbox`; Slice offers
 `print-outbox` and reads `print-store`. lab-app gives each share its own setgid
 group, which both services pick up from the folder.
 
@@ -29,9 +29,15 @@ Live since 2026-12-05: `studio-web` serves the page at the site's `/`, and Works
 Model are `api` apps under it, as [the web APIs contract](../contracts/web-apis.md) describes.
 `https://models.adamcoulter.au` no longer answers.
 
-Still to do: Print's web API (`/print`). The live `printer` app still builds from the old fork, so
-applying `apps/print/app.yaml` also moves the printer to the build in this repo. Until then the Print
-and Printers screens say the printers aren't connected.
+Print joined on 2026-12-05 with its API at `/print`, built from this repo.
+
+## The plugin
+
+lab-app publishes all five MCP apps as one plugin, `3d-studio` ([plugin/plugin.yaml](../../plugin/plugin.yaml)),
+with `publish_plugin`. Each app's `mcp.guide` becomes a skill and its MCP a connector; the bundle's
+`studio` skill explains how a job moves between the apps. lab-app rebuilds the plugin, with a new
+version, whenever an app, a guide or the bundle changes, and uploads it to claude.ai itself. It replaced
+the `3d-printing` bundle (printer, slicer, models) and the separate `workspace` and `model` plugins.
 
 Things learned on the way:
 
