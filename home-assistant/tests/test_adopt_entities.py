@@ -30,6 +30,8 @@ def test_old_entities_move_with_their_ids_and_others_stay(tmp_path):
         hass.states.async_set(drying.entity_id, "unavailable", {"restored": True})
         hass.states.async_set(loaded.entity_id, "on", {})
         entry = SimpleNamespace(entry_id="studio-entry")
+        # Newer versions check that the config entry an entity moves to exists.
+        hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: entry if entry_id == entry.entry_id else None)
         assert async_adopt_entities(hass, entry) == 3
         for old, unique_id in ((queue, "20P8TEST_print_queue_status"), (drying, "20P8TEST_ams_128_drying_mode"), (tasks, "studio_print_queue_tasks")):
             moved = registry.async_get(old.entity_id)
