@@ -24,3 +24,16 @@ def test_queued_build_reads_saved_state_after_the_running_build(engine, monkeypa
     waiting.join(10)
 
     assert seen == [{"x": 2, "y": 1}]
+
+
+def test_rebuild_keeps_the_saved_mode(engine, monkeypatch):
+    ddir = engine.ws.design_dir(WS, "scan")
+    ddir.mkdir(parents=True, exist_ok=True)
+    (ddir / "scan.py").write_text("P = {}\n")
+    seen = []
+    monkeypatch.setattr(engine, "_build", lambda *a: seen.append(a[-2]) or {})
+    engine.build(WS, "scan")
+    (ddir / "result.json").write_text(json.dumps({"mode": "mesh"}))
+    engine.build(WS, "scan")
+    engine.build(WS, "scan", mode="solid")
+    assert seen == ["solid", "mesh", "solid"]

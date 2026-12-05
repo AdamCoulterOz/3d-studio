@@ -173,3 +173,19 @@ test("web: /api/match streams groups as lines, and merge/split work", async () =
     server.close();
   }
 });
+
+test("matcher writes overlapping merges one at a time", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "match-"));
+  const m = new Matcher(stubSvc(), dir);
+  await m.remember([
+    summary("printables", "1", "Desk hook", "a"), summary("makerworld", "2", "Desk hook", "a"),
+    summary("printables", "3", "Cable clip", "b"), summary("makerworld", "4", "Cable clip", "b"),
+  ]);
+  await Promise.all([
+    m.merge([{ site: "printables", id: "1" }, { site: "makerworld", id: "2" }]),
+    m.merge([{ site: "printables", id: "3" }, { site: "makerworld", id: "4" }]),
+    m.flush(), m.flush(),
+  ]);
+  const saved = JSON.parse(readFileSync(path.join(dir, "matches.json"), "utf8"));
+  assert.ok(saved.manual["makerworld:2|printables:1"] && saved.manual["makerworld:4|printables:3"]);
+});

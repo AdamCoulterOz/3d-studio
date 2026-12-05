@@ -69,7 +69,7 @@ def build_mcp(engine: Engine) -> MCPServer:
         script: Annotated[str | None, Field(description="Python: literal P = {...} and build() returning a build123d Shape (or a trimesh.Trimesh in mesh mode).")] = None,
         parameters: Annotated[dict[str, Any] | None, Field(description="Overrides for names declared in P; saved values are kept.")] = None,
         inputs: Annotated[dict[str, str] | None, Field(description="Files the script reads, as {alias: workspace path}, e.g. {\"scan\": \"sources/scan.stl\"}; the script sees INPUTS[alias].")] = None,
-        mode: Annotated[Literal["solid", "mesh"], Field(description="solid: build123d B-rep with STL and STEP. mesh: a trimesh, STL only.")] = "solid",
+        mode: Annotated[Literal["solid", "mesh"] | None, Field(description="solid: build123d B-rep with STL and STEP. mesh: a trimesh, STL only. Leave out to keep an existing design's mode (new designs are solid).")] = None,
         timeout_s: Annotated[int, Field(ge=10, le=900)] = 300,
     ) -> dict:
         return engine.build(workspace, name, script, parameters, inputs, mode, timeout_s)

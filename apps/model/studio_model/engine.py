@@ -95,9 +95,9 @@ class Engine:
 
     # ---- building ----
     def build(self, ws: str, name: str, script: str | None = None, parameters: dict | None = None,
-              inputs: dict[str, str] | None = None, mode: str = "solid", timeout_s: float = 300) -> dict:
+              inputs: dict[str, str] | None = None, mode: str | None = None, timeout_s: float = 300) -> dict:
         name = design_name(name)
-        if mode not in ("solid", "mesh"):
+        if mode is not None and mode not in ("solid", "mesh"):
             raise BuildError("INVALID_ARGUMENT", "mode must be solid or mesh.")
         # Read the saved design only while holding the lock, so a queued edit
         # starts from the latest finished build instead of a stale copy.
@@ -110,6 +110,13 @@ class Engine:
 
     def _build_saved(self, ws, name, script, parameters, inputs, mode, timeout_s) -> dict:
         ddir = self.ws.design_dir(ws, name)
+        if mode is None:
+            # An existing design keeps the mode it was last built in (model_open makes mesh designs).
+            mode = "solid"
+            try:
+                mode = json.loads((ddir / "result.json").read_text()).get("mode") or "solid"
+            except (OSError, ValueError, AttributeError):
+                pass
         saved_script, saved_params, saved_inputs = ddir / f"{name}.py", ddir / f"{name}.parameters.json", ddir / f"{name}.inputs.json"
         if script is None:
             if not saved_script.is_file():
@@ -196,6 +203,9 @@ class Engine:
         if inputs:
             (job / f"{name}.inputs.json").write_text(json.dumps(inputs, indent=2))
             self.ws.publish(ws, job / f"{name}.inputs.json", f"{base}/{name}.inputs.json", src)
+        else:
+            # Inputs cleared (or never set): no saved mapping may bring old ones back.
+            self.ws.remove(ws, f"{base}/{name}.inputs.json", src)
         self.ws.publish(ws, job / "build.log", f"{base}/build.log", src)
         renders = {}
         for view, path in (result.get("renders") or {}).items():

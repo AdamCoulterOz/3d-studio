@@ -346,11 +346,18 @@ export class Matcher {
     if (this.saving) return;
     this.saving = setTimeout(() => {
       this.saving = undefined;
-      this.writing = this.writing.then(() => this.flush()).catch((e) => console.error(`[match] save failed: ${(e as Error).message}`));
+      this.flush().catch((e) => console.error(`[match] save failed: ${(e as Error).message}`));
     }, 1500);
   }
 
-  async flush(): Promise<void> {
+  /** Writes the store to disk. Every write goes through one queue, so two never share the temp file. */
+  flush(): Promise<void> {
+    const run = this.writing.then(() => this.write());
+    this.writing = run.catch(() => {});
+    return run;
+  }
+
+  private async write(): Promise<void> {
     const s = await this.load();
     this.prune(s);
     const tmp = `${this.file}.${process.pid}.tmp`;
