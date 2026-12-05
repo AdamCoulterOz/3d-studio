@@ -6,8 +6,7 @@
 ARG LABAPP_BASES
 FROM ${LABAPP_BASES}/orca-base:a60b71a
 # REPO, REF and DIR say where the gateway files come from: AdamCoulterOz/3d-studio,
-# apps/slice/gateway. The live app still takes them from the OrcaSlicer fork's
-# deploy/orca until it moves (its app.yaml sets all three).
+# apps/slice/gateway (its app.yaml sets all three).
 ARG REPO=AdamCoulterOz/3d-studio
 ARG REF
 ARG DIR=apps/slice/gateway

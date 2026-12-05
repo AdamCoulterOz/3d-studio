@@ -58,7 +58,7 @@ how a job moves between the apps.
 | Fork | What 3D Studio uses from it |
 |---|---|
 | [bambu-printer-mcp](https://github.com/AdamCoulterOz/bambu-printer-mcp) | The printer engine Print is built on: account sign-in, signed controls, camera, several printers. Print installs it at a pinned commit and adds the print queue and AMS drying as an extension. |
-| [OrcaSlicer](https://github.com/AdamCoulterOz/OrcaSlicer) | Nothing of ours: Slice runs an upstream OrcaSlicer build with its built-in MCP and adds the gateway in `apps/slice`. |
+| [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) (upstream; our fork was deleted) | Nothing of ours: Slice runs an OrcaSlicer build with its built-in MCP and adds the gateway in `apps/slice`. |
 | [ha-bambulab](https://github.com/AdamCoulterOz/ha-bambulab) | The Home Assistant integration for the printers. Studio-only entities live in `home-assistant/`. |
 
 ## Home Assistant
