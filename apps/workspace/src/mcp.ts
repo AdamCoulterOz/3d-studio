@@ -5,7 +5,7 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { openPublicUrl } from "./fetch.js";
-import { FOLDERS, WorkspaceError, checkPath, safeFileName, type WorkspaceStore } from "./store.js";
+import { FOLDERS, WorkspaceError, checkPath, safeFileName, type WorkspaceStore } from "@studio/workspace-store";
 import { requestUploadLink, type LabApp } from "./uploads.js";
 
 export interface McpOptions {

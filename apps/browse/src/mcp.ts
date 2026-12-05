@@ -11,6 +11,8 @@ import { parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
 import { keyOf, type Group, type Matcher } from "./matcher.js";
 import { SITES, SiteError, type SiteId } from "./types.js";
+import { addToWorkspace, MAX_FILES } from "./to-workspace.js";
+import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 
 const VERSION = "0.1.0";
 const site = z.enum(SITES as [SiteId, ...SiteId[]]);
@@ -40,7 +42,7 @@ function ok(data: unknown, text?: string): CallToolResult {
 
 function fail(error: unknown): CallToolResult {
   const e = error as Error;
-  const code = e instanceof SiteError || e instanceof AiError ? e.code : "error";
+  const code = e instanceof SiteError || e instanceof AiError || e instanceof WorkspaceError ? e.code : "error";
   const hint =
     code === "needs_sign_in"
       ? " Ask the person to sign in on the model search web page (see site_status for its address)."
@@ -65,6 +67,9 @@ export interface McpOptions {
   summarizer?: Summarizer;
   chatgpt?: ChatGPT;
   matcher?: Matcher;
+  /** The shared 3D Studio workspaces, when this server can write to them. */
+  workspaces?: WorkspaceStore;
+  maxWorkspaceFileBytes?: number;
 }
 
 const copyOf = (m: { site: SiteId; id: string; url: string; title: string }) => ({ site: m.site, id: m.id, url: m.url, title: m.title });
@@ -97,8 +102,8 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         "list_model_files for the downloadable files, list_comments for what makers said, and view_images to look at photos. " +
         "summarize_model gives one structured summary of a model, its files and its comments. " +
         "A model posted on several sites shows once, with the other copies under also_on; merge_models and split_model fix wrong or missed matches. " +
-        "To hand a file to the printer service, call get_download_link and pass its url to the printer's workspace_import_file " +
-        "(links expire, so get a fresh one right before importing). Respect each model's licence when suggesting what to do with it. " +
+        "To bring a model's files into a 3D Studio workspace, call add_to_workspace with the workspace ID: this server saves them into " +
+        "the workspace's sources/ folder itself, so no file passes through you. Respect each model's licence when suggesting what to do with it. " +
         "If a site says it needs a sign-in, call site_status and ask the person to sign in on the web page it names.",
     },
   );
@@ -173,7 +178,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       title: "Get a download link",
       description:
         "Get a fresh direct HTTPS link for one file. Links expire (MakerWorld after about 5 minutes), so fetch one just before use. " +
-        "Pass the url to the printer service's workspace_import_file as source_url with the given filename.",
+        "To put the file in a 3D Studio workspace, use add_to_workspace instead.",
       inputSchema: { ...modelRef, file_id: z.string().describe("A file_id from list_model_files.") },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -194,7 +199,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       title: "Download a file",
       description:
         `Download one file through this server and return it inline (up to ${Math.round(opts.maxInlineBytes / 1e6)} MB), with its size and SHA-256. ` +
-        "Use it to inspect a file yourself; to send a file to the printer service, get_download_link is lighter.",
+        "Use it to inspect a file yourself; to put a file in a 3D Studio workspace, use add_to_workspace.",
       inputSchema: { ...modelRef, file_id: z.string().describe("A file_id from list_model_files.") },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -215,6 +220,33 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         };
       }),
   );
+
+  if (opts.workspaces) {
+    const store = opts.workspaces, maxBytes = opts.maxWorkspaceFileBytes ?? 2 * 1024 ** 3;
+    server.registerTool(
+      "add_to_workspace",
+      {
+        title: "Add a model's files to a workspace",
+        description:
+          "Download a model's files straight into a 3D Studio workspace's sources/ folder (workspace ID from the Workspace app), with where each came from " +
+          "recorded in the workspace log. Without file_ids it adds every model and print-profile file (or the whole-model pack when there is nothing else); " +
+          `name file_ids from list_model_files to pick, at most ${MAX_FILES}. Returns each saved path with its size and SHA-256, and any file it skipped and why. ` +
+          "Model, Slice and Print then read the files from the workspace by path.",
+        inputSchema: {
+          ...modelRef,
+          workspace: z.string().describe("Workspace ID, like headphone-stand-7k2p."),
+          file_ids: z.array(z.string()).max(MAX_FILES).optional().describe("Which files; default: the model and print-profile files."),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      },
+      (a) =>
+        guard(async () => {
+          const ref = resolve(a);
+          const r = await addToWorkspace(svc, store, { ...ref, workspace: a.workspace, fileIds: a.file_ids }, maxBytes);
+          return ok(r);
+        }),
+    );
+  }
 
   server.registerTool(
     "list_comments",

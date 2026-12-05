@@ -7,6 +7,8 @@
 // carry a custom header and a same-site Origin, so another website open in the
 // same browser can't drive it.
 
+import { addToWorkspace } from "./to-workspace.js";
+import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -37,6 +39,9 @@ export interface WebOptions {
   saved?: SavedStore;
   /** Finds the same model on several sites. */
   matcher?: Matcher;
+  /** 3D Studio's shared workspaces, for "Add to workspace". */
+  workspaces?: WorkspaceStore;
+  maxWorkspaceFileBytes?: number;
 }
 
 function sign(key: Buffer, value: string) {
@@ -50,6 +55,12 @@ function cookies(req: IncomingMessage): Record<string, string> {
     if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
   }
   return out;
+}
+
+/** The path the site serves this app under (studio.adamcoulter.au/browse), from the platform's X-Forwarded-Prefix. */
+function prefix(req: IncomingMessage): string {
+  const p = String(req.headers["x-forwarded-prefix"] ?? "");
+  return /^\/[A-Za-z0-9_-]+$/.test(p) ? p : "";
 }
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -226,6 +237,25 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         return res.end(f.bytes);
       }
 
+      // ---- 3D Studio workspaces ----
+      if (p === "/api/workspaces" && req.method === "GET") {
+        if (!opts.workspaces) return send(res, 200, { available: false, workspaces: [] });
+        const list = await opts.workspaces.list();
+        return send(res, 200, { available: true, workspaces: list.map((w) => ({ id: w.id, name: w.name, updated: w.updated })) });
+      }
+      if (p === "/api/workspace/add" && req.method === "POST") {
+        if (!opts.workspaces) return send(res, 404, { error: "Workspaces are not set up on this server." });
+        const { site, id, workspace, files } = await readJson(req);
+        if (!(SITES as string[]).includes(site) || typeof id !== "string" || !id || typeof workspace !== "string") return send(res, 400, { error: "site, id and workspace are needed." });
+        const fileIds = Array.isArray(files) ? files.filter((f: unknown): f is string => typeof f === "string") : undefined;
+        try {
+          return send(res, 200, await addToWorkspace(svc, opts.workspaces, { site, id, workspace, fileIds }, opts.maxWorkspaceFileBytes ?? 2 * 1024 ** 3));
+        } catch (e) {
+          if (e instanceof WorkspaceError) return send(res, e.code === "NOT_FOUND" ? 404 : 400, { error: e.message });
+          throw e;
+        }
+      }
+
       // ---- saved list ----
       if (p === "/api/saved" || p === "/api/saved/remove") {
         if (!opts.saved) return send(res, 404, { error: "The Saved list is not set up on this server." });
@@ -306,7 +336,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
         res.writeHead(302, {
           location: tv.authorizeUrl(callbackUrl(req), state),
           // Lax so the cookie comes back on Thingiverse's top-level redirect.
-          "set-cookie": `ms_tv_state=${state}.${sign(opts.cookieKey, `tv:${state}`)}; Path=/auth/thingiverse; HttpOnly; SameSite=Lax; Max-Age=600${secure(req) ? "; Secure" : ""}`,
+          "set-cookie": `ms_tv_state=${state}.${sign(opts.cookieKey, `tv:${state}`)}; Path=${prefix(req)}/auth/thingiverse; HttpOnly; SameSite=Lax; Max-Age=600${secure(req) ? "; Secure" : ""}`,
           ...security,
         });
         return res.end();
@@ -328,8 +358,8 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
           }
         }
         res.writeHead(302, {
-          location: `/#notice=${encodeURIComponent(message)}`,
-          "set-cookie": "ms_tv_state=; Path=/auth/thingiverse; Max-Age=0",
+          location: `${prefix(req)}/#notice=${encodeURIComponent(message)}`,
+          "set-cookie": `ms_tv_state=; Path=${prefix(req)}/auth/thingiverse; Max-Age=0`,
           ...security,
         });
         return res.end();

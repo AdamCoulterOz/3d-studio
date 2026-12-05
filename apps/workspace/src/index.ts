@@ -8,7 +8,7 @@ import path from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { buildMcpServer } from "./mcp.js";
-import { WorkspaceStore } from "./store.js";
+import { WorkspaceStore } from "@studio/workspace-store";
 import { labAppFromEnv, uploadCallback } from "./uploads.js";
 import { createWebHandler } from "./web.js";
 

@@ -112,6 +112,36 @@ export class ModelSearch {
     return Promise.all([...this.adapters.values()].map((a) => a.status()));
   }
 
+  /** Open a file for streaming (no size limit here: the reader sets one). */
+  async openFile(siteId: SiteId, modelId: string, fileId: string) {
+    const link = await this.site(siteId).downloadLink(modelId, fileId);
+    const res: Response = await request(siteId, link.url, { raw: true, headers: { accept: "*/*", ...link.headers }, timeoutMs: 120000 });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      throw new SiteError(siteId, `File download failed (HTTP ${res.status}).`, res.status === 401 || res.status === 403 ? "needs_sign_in" : "upstream");
+    }
+    const body = res.body;
+    async function* chunks() {
+      const reader = body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return;
+          yield value;
+        }
+      } finally {
+        await reader.cancel().catch(() => undefined);
+      }
+    }
+    return {
+      link,
+      size: Number(res.headers.get("content-length") ?? 0) || undefined,
+      bytes: chunks(),
+      /** Drops the response without reading it, closing the connection. */
+      cancel: () => body.cancel().catch(() => undefined),
+    };
+  }
+
   /** Fetch a file's bytes (bounded), for inline return or local saving. */
   async fetchFile(siteId: SiteId, modelId: string, fileId: string, maxBytes: number) {
     const link = await this.site(siteId).downloadLink(modelId, fileId);

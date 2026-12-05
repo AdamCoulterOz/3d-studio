@@ -170,6 +170,9 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 
 .files { display: grid; gap: 8px; }
 .file { display: flex; gap: 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 11px 14px; }
+.row-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.wsbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.wsbar select { font: inherit; padding: 5px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: inherit; }
 .file .info { flex: 1; min-width: 0; }
 .file .name { font-weight: 600; overflow-wrap: anywhere; }
 .file .ext { flex: none; width: 44px; height: 44px; border-radius: 9px; background: var(--sunken); display: grid; place-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--soft); }
@@ -351,7 +354,7 @@ async function toggleSave(key) {
   // Show the change straight away; put it back if the server says no.
   const before = [...saved.values()];
   setSaved(was ? before.filter((m) => keyOf(m) !== key) : [{ ...(known.get(key) || { site, id, title: "", stats: {} }), savedAt: new Date().toISOString() }, ...before]);
-  try { setSaved((await api(was ? "/api/saved/remove" : "/api/saved", { body: { site, id } })).items); }
+  try { setSaved((await api(was ? "api/saved/remove" : "api/saved", { body: { site, id } })).items); }
   catch (err) { setSaved(before); toast("Couldn't update Saved: " + err.message); }
 }
 document.addEventListener("click", (e) => {
@@ -405,7 +408,7 @@ async function matchShown() {
   if (!matchOn || !shown.length) return;
   matchCtl?.abort(); const ctl = matchCtl = new AbortController();
   try {
-    const res = await fetch("/api/match", { method: "POST", signal: ctl.signal, credentials: "same-origin",
+    const res = await fetch("api/match", { method: "POST", signal: ctl.signal, credentials: "same-origin",
       headers: { "x-requested-with": "model-search", "content-type": "application/json" }, body: JSON.stringify({ keys: shown.slice(-200).map(keyOf) }) });
     if (res.status === 404) { matchOn = false; return; }
     if (!res.ok || !res.body) return;
@@ -437,7 +440,7 @@ $("#pickMode").onclick = () => setPicking(!$("#results").classList.contains("pic
 $("#mergeCancel").onclick = () => setPicking(false);
 $("#mergeBtn").onclick = async () => {
   $("#mergeBtn").disabled = true;
-  try { const r = await api("/api/match/merge", { body: { keys: [...picked] } }); details.clear(); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
+  try { const r = await api("api/match/merge", { body: { keys: [...picked] } }); details.clear(); setGroups([r.group]); setPicking(false); toast("Done. Those now show as one model."); }
   catch (err) { toast(err.message); paintMergeBar(); }
 };
 $("#results").addEventListener("click", (e) => {
@@ -487,7 +490,7 @@ async function loadPage(key, more) {
   const params = new URLSearchParams({ q: search.q, sites: filters.sites.join(","), sort: filters.sort, free: filters.free ? "1" : "0", limit: "16" });
   if (more && search.next) params.set("cursor", search.next);
   try {
-    const r = await api("/api/search?" + params);
+    const r = await api("api/search?" + params);
     if (key !== search.key) return;
     search.next = r.next || null;
     if (!more) {
@@ -616,7 +619,7 @@ async function showModel(site, id) {
     <div class="model"><div class="gal"><div class="stage sk"></div></div>
     <div><div class="m-head"><h1>${esc(seen?.title || "")}</h1></div><div class="block"><div class="sk" style="height:120px"></div></div></div></div>`;
   let m;
-  try { m = details.get(key) || await api("/api/model?" + q); } catch (err) {
+  try { m = details.get(key) || await api("api/model?" + q); } catch (err) {
     if (token === modelToken) view.querySelector(".model").innerHTML = `<div class="empty" style="grid-column:1/-1"><p class="error">${esc(err.message)}</p></div>`;
     return;
   }
@@ -646,7 +649,7 @@ async function showModel(site, id) {
           <a class="btn ghost" href="${esc(m.url)}" target="_blank" rel="noopener">Open original ${icon("out")}</a></div></div>
       <div id="sum"><div class="block"><div class="working"><span class="dot"></span><span>Reading ${g ? "every copy of the listing" : "the listing"}, the files, the photos and ${s.comments && !g ? "about " + num(s.comments) + " comments" : "the comments"}… a first summary can take a minute.</span></div>
         <div class="sk" style="height:110px"></div><div class="tiles" style="margin-top:14px">${'<div class="sk" style="height:58px"></div>'.repeat(8)}</div></div></div>
-      <div class="block" id="files"><h2>Files</h2><div id="fileList"><div class="sk" style="height:60px"></div></div></div>
+      <div class="block" id="files"><h2>Files</h2><div id="wsBar"></div><div id="fileList"><div class="sk" style="height:60px"></div></div></div>
       ${m.videos?.length ? `<div class="block videos"><h2>Videos</h2>${m.videos.map((v) => `<p style="margin-bottom:10px">${videoEmbed(v.url)}</p>`).join("")}</div>` : ""}
       <div class="block" id="about"><h2>From the designer</h2>
         ${m.remixOf?.length ? `<p class="muted small" style="margin-bottom:8px">Remix of ${m.remixOf.map((r) => `<a class="link" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a>`).join(", ")}</p>` : ""}
@@ -668,11 +671,12 @@ async function showModel(site, id) {
   $$("[data-copy]", view).forEach((a) => a.onclick = () => { route.keepFrom = true; });
   $("#notSame")?.addEventListener("click", async (e) => {
     e.preventDefault();
-    try { await api("/api/match/split", { body: { key } }); details.clear(); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
+    try { await api("api/match/split", { body: { key } }); details.clear(); groupOf.delete(key); toast("Got it. This one is kept apart from now on."); matchShown(); showModel(site, id); }
     catch (err) { toast(err.message); }
   });
-  const state = { token, q, sumQ: gq, m, files: null, summary: null };
-  api("/api/files?" + q).then((f) => { state.files = f; }, (err) => { state.files = []; state.filesError = err.message; }).then(() => token === modelToken && paintFiles(state));
+  const state = { token, q, sumQ: gq, m, site, id, files: null, summary: null };
+  paintWsBar(state);
+  api("api/files?" + q).then((f) => { state.files = f; }, (err) => { state.files = []; state.filesError = err.message; }).then(() => token === modelToken && paintFiles(state));
   loadSummary(state);
 }
 
@@ -746,7 +750,7 @@ async function loadSummary(state, refresh) {
   const el = $("#sum"), alive = () => state.token === modelToken && $("#sum") === el;
   if (refresh) el.innerHTML = '<div class="block"><div class="working"><span class="dot"></span><span>Writing a new summary… this can take a minute.</span></div><div class="sk" style="height:110px"></div></div>';
   try {
-    const r = await api("/api/summary?" + state.sumQ + (refresh ? "&refresh=1" : ""), { body: {} });
+    const r = await api("api/summary?" + state.sumQ + (refresh ? "&refresh=1" : ""), { body: {} });
     if (!alive()) return;
     if (!r.summary?.verdict) throw new Error("The summary came back in an older shape. Write a new one.");
     state.summary = r.summary;
@@ -782,10 +786,43 @@ function paintFiles(state) {
     return `<div class="file"><div class="ext">${esc(f.format || f.kind || "")}</div><div class="info"><div class="name">${esc(f.name || f.note || "File")}</div>
       ${n?.purpose ? `<div>${esc(n.purpose)}${n.notes ? ` <span class="muted">${esc(n.notes)}</span>` : ""}</div>` : f.name && f.note ? `<div class="muted">${esc(f.note)}</div>` : ""}
       ${bits.length ? `<div class="meta">${bits.map(esc).join(" · ")}</div>` : ""}</div>
-      <a class="btn sm" href="/api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div>`;
+      <div class="row-btns">${workspaces.list?.length ? `<button class="btn sm" data-ws-file="${esc(f.id)}" title="Save this file into the chosen workspace">Add</button>` : ""}
+      <a class="btn sm" href="api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div></div>`;
   };
   el.innerHTML = (state.summary?.file_guide ? `<p style="margin-bottom:12px">${esc(state.summary.file_guide)}</p>` : "") +
     groups.map(([k, title]) => { const g = rows.filter((r) => (r.n?.needed || "") === k); return g.length ? `${title ? `<h3>${title}</h3>` : ""}<div class="files">${g.map(fileRow).join("")}</div>` : ""; }).join("");
+  $$("[data-ws-file]", el).forEach((b) => b.onclick = () => addToWs(state, [b.dataset.wsFile]));
+}
+
+// ---------- 3D Studio workspaces ----------
+// Files go straight from the model site into the workspace's sources/ folder on the server.
+const workspaces = { list: null, loading: null };
+async function paintWsBar(state) {
+  // Fetched again each time a model opens, so new workspaces show up and a failed fetch is retried.
+  workspaces.loading ??= api("api/workspaces").then((r) => { workspaces.list = r.available ? r.workspaces : null; }, () => { workspaces.list = null; })
+    .finally(() => { workspaces.loading = null; });
+  await workspaces.loading;
+  const el = $("#wsBar"); if (!el || state.token !== modelToken || !workspaces.list) return;
+  if (!workspaces.list.length) { el.innerHTML = `<p class="muted small" style="margin-bottom:10px">No workspaces yet. <a class="link" href="../">Make one</a> to add these files to it.</p>`; return; }
+  const last = store.get("workspace", "");
+  el.innerHTML = `<div class="wsbar"><label for="wsPick">Workspace</label><select id="wsPick">${workspaces.list.map((w) =>
+      `<option value="${esc(w.id)}"${w.id === last ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
+    <button class="btn sm" id="wsAddAll" title="The model and print-profile files">Add files to workspace</button></div>`;
+  $("#wsPick").onchange = (e) => store.set("workspace", e.target.value);
+  $("#wsAddAll").onclick = () => addToWs(state);
+  paintFiles(state);
+}
+async function addToWs(state, files) {
+  const pick = $("#wsPick"); if (!pick) return;
+  const ws = workspaces.list.find((w) => w.id === pick.value);
+  const buttons = $$("#wsAddAll, [data-ws-file]"); buttons.forEach((b) => b.disabled = true);
+  toast(`Adding to ${ws?.name || pick.value}…`);
+  try {
+    const r = await api("api/workspace/add", { body: { site: state.site, id: state.id, workspace: pick.value, files } });
+    const n = r.added.length;
+    toast(`${n ? `Added ${n} file${n === 1 ? "" : "s"} to ${ws?.name || r.workspace}.` : "Nothing was added."}${r.skipped.length ? ` Skipped ${r.skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.` : ""}`);
+  } catch (err) { toast(err.message); }
+  finally { buttons.forEach((b) => b.disabled = false); }
 }
 
 // ---------- comments ----------
@@ -798,7 +835,7 @@ async function loadComments(q, cursor) {
   const el = $("#commentList"), token = modelToken;
   $("#loadComments, #moreComments")?.setAttribute("disabled", "");
   try {
-    const page = await api("/api/comments?" + q + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    const page = await api("api/comments?" + q + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
     if (token !== modelToken) return;
     if (!cursor) el.innerHTML = "";
     $("#commentError")?.remove();
@@ -822,7 +859,7 @@ document.addEventListener("click", (e) => {
 // ---------- sign-ins and settings ----------
 async function showSettings() {
   const body = $("#v-settings"); body.innerHTML = '<h1>Sign-ins</h1><p class="muted">Loading…</p>';
-  let st; try { st = await api("/api/status"); } catch (err) { body.innerHTML = `<h1>Sign-ins</h1><p class="error">${esc(err.message)}</p>`; return; }
+  let st; try { st = await api("api/status"); } catch (err) { body.innerHTML = `<h1>Sign-ins</h1><p class="error">${esc(err.message)}</p>`; return; }
   if (route.view !== "settings") return;
   const by = Object.fromEntries(st.sites.map((s) => [s.site, s])), g = st.chatgpt;
   const state = (s) => s.signedIn ? `<span class="chip good">Signed in${s.account ? " as " + esc(s.account) : ""}</span>` : '<span class="chip">Not signed in</span>';
@@ -848,32 +885,32 @@ async function showSettings() {
   const act = (btn, msgEl, fn) => { $(btn).onclick = async () => { $(btn).disabled = true; $(msgEl).className = "muted small"; $(msgEl).textContent = "Working…";
     try { $(msgEl).textContent = await fn(); $(msgEl).className = "okc small"; } catch (err) { $(msgEl).textContent = err.message; $(msgEl).className = "error small"; } $(btn).disabled = false; }; };
   const again = (ms) => setTimeout(() => route.view === "settings" && showSettings(), ms);
-  act("#mwSend", "#mwMsg", async () => (await api("/api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
-  act("#mwVerify", "#mwMsg", async () => { const r = await api("/api/makerworld/verify", { body: { email: $("#mwEmail").value, code: $("#mwCode").value } }); again(800); return "Signed in as " + r.account; });
-  act("#tvSave", "#tvMsg", async () => { const r = await api("/api/thingiverse/token", { body: { token: $("#tvToken").value } }); again(800); return "Saved (" + r.account + ")"; });
+  act("#mwSend", "#mwMsg", async () => (await api("api/makerworld/send-code", { body: { email: $("#mwEmail").value } })).message);
+  act("#mwVerify", "#mwMsg", async () => { const r = await api("api/makerworld/verify", { body: { email: $("#mwEmail").value, code: $("#mwCode").value } }); again(800); return "Signed in as " + r.account; });
+  act("#tvSave", "#tvMsg", async () => { const r = await api("api/thingiverse/token", { body: { token: $("#tvToken").value } }); again(800); return "Saved (" + r.account + ")"; });
   if (g) {
     $("#gptStart").onclick = async () => {
       const w = window.open("", "_blank"); if (w) w.opener = null;
-      try { const r = await api("/api/chatgpt/start", { body: {} }); if (w) w.location = r.url; else location.href = r.url; $("#gptMsg").textContent = "Approve in the new tab, then paste the address here."; }
+      try { const r = await api("api/chatgpt/start", { body: {} }); if (w) w.location = r.url; else location.href = r.url; $("#gptMsg").textContent = "Approve in the new tab, then paste the address here."; }
       catch (err) { w?.close(); $("#gptMsg").textContent = err.message; $("#gptMsg").className = "error small"; }
     };
-    act("#gptFinish", "#gptMsg", async () => { const r = await api("/api/chatgpt/finish", { body: { url: $("#gptUrl").value } }); again(800); return "Signed in as " + r.account; });
+    act("#gptFinish", "#gptMsg", async () => { const r = await api("api/chatgpt/finish", { body: { url: $("#gptUrl").value } }); again(800); return "Signed in as " + r.account; });
     if ($("#gptModel")) loadModels();
-    if ($("#gptOut")) act("#gptOut", "#gptMsg", async () => { await api("/api/signout", { body: { site: "chatgpt" } }); again(500); return "Signed out"; });
+    if ($("#gptOut")) act("#gptOut", "#gptMsg", async () => { await api("api/signout", { body: { site: "chatgpt" } }); again(500); return "Signed out"; });
   }
-  if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("/api/signout", { body: { site: "makerworld" } }); again(500); return "Signed out"; });
-  if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("/api/signout", { body: { site: "thingiverse" } }); again(500); return "Signed out"; });
+  if ($("#mwOut")) act("#mwOut", "#mwMsg", async () => { await api("api/signout", { body: { site: "makerworld" } }); again(500); return "Signed out"; });
+  if ($("#tvOut")) act("#tvOut", "#tvMsg", async () => { await api("api/signout", { body: { site: "thingiverse" } }); again(500); return "Signed out"; });
 }
 async function loadModels() {
   const sel = $("#gptModel"), msg = $("#gptModelMsg");
   try {
-    const r = await api("/api/chatgpt/models");
+    const r = await api("api/chatgpt/models");
     sel.innerHTML = `<option value="">Automatic${r.auto ? " (" + esc(r.auto) + ")" : ""}</option>` + r.models.map((m) => `<option value="${esc(m)}"${m === r.selected ? " selected" : ""}>${esc(m)}</option>`).join("");
     if (r.fixedBy === "env") { sel.disabled = true; msg.textContent = "Fixed by the server's MODEL_SEARCH_SUMMARY_MODEL setting."; return; }
     if (!r.models.length) msg.textContent = "Your sign-in didn't list any models.";
     sel.onchange = async () => {
       msg.className = "muted small"; msg.textContent = "Saving…";
-      try { await api("/api/chatgpt/models", { body: { model: sel.value } }); msg.className = "okc small"; msg.textContent = "Saved. The website and the MCP both use it for new summaries."; }
+      try { await api("api/chatgpt/models", { body: { model: sel.value } }); msg.className = "okc small"; msg.textContent = "Saved. The website and the MCP both use it for new summaries."; }
       catch (err) { msg.className = "error small"; msg.textContent = err.message; }
     };
   } catch (err) { sel.innerHTML = "<option>Couldn't load models</option>"; msg.className = "error small"; msg.textContent = err.message; }
@@ -914,7 +951,7 @@ window.addEventListener("hashchange", go);
 
 paintFilters();
 go();
-api("/api/saved").then((r) => setSaved(r.items), () => { savedOn = false; $("#navSaved").classList.add("hidden"); });
+api("api/saved").then((r) => setSaved(r.items), () => { savedOn = false; $("#navSaved").classList.add("hidden"); });
 </script>
 </body>
 </html>
