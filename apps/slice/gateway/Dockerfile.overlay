@@ -1,0 +1,11 @@
+# Qualification-only overlay for an already verified Orca runtime image.
+# It deliberately replaces only the owned gateway/runtime sources; the pinned
+# Orca AppImage, harness and OS libraries remain those of BASE_IMAGE.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+COPY gateway.py supervisor.py workspace.py protocol.py orca_backend.py export_store.py /opt/orca-runtime/
+COPY orca-session /opt/orca-runtime/orca-session
+COPY LICENSE.gateway.txt /opt/orca-runtime/LICENSE.gateway.txt
+RUN chmod 755 /opt/orca-runtime/orca-session
+USER 10001:10001
