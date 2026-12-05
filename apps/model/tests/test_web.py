@@ -46,3 +46,15 @@ def test_viewer_page_and_designs(engine, tmp_path):
     assert glb.status_code == 200 and glb.content[:4] == b"glTF"
     assert c.get(f"/w/{WS}/assets/index.js").status_code == 404
     assert c.get("/w/no-such-ws/").status_code == 404
+
+
+def test_tag_changes_when_result_lands(engine, tmp_path):
+    import os, time
+    from studio_model.web import _glbs
+    d = tmp_path / "workspaces" / WS / "design" / "part"
+    d.mkdir(parents=True)
+    (d / "part.py").write_text("P = {}\n")
+    (d / "part.glb").write_bytes(b"glb")
+    before = _glbs(engine, WS)["part"][1]
+    (d / "result.json").write_text("{}")
+    assert _glbs(engine, WS)["part"][1] != before

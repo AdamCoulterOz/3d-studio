@@ -36,7 +36,13 @@ def _glbs(engine: Engine, ws: str) -> dict[str, tuple[Path, str]]:
             st = glb.stat()
         except FileNotFoundError:
             continue
-        tag = hashlib.sha1(f"{st.st_size}:{st.st_mtime_ns}".encode()).hexdigest()[:16]
+        # result.json is published after the GLB: count it too, so the page hears when the checks land.
+        try:
+            rs = (glb.parent / "result.json").stat()
+            res = f"{rs.st_size}:{rs.st_mtime_ns}"
+        except FileNotFoundError:
+            res = "-"
+        tag = hashlib.sha1(f"{st.st_size}:{st.st_mtime_ns}:{res}".encode()).hexdigest()[:16]
         out[d["name"]] = (glb, tag)
     return out
 
