@@ -12,7 +12,7 @@ Live today (the renames to `browse`, `slice` and `print` and the move to the
 | Folder | lab-app app | Web | MCP | Builds from | Notes |
 |---|---|---|---|---|---|
 | `apps/print` | `printer` | none (file uploads come in through lab-app uploads, callback `/hooks/model`) | https://mcp.adamcoulter.au/printer | bambu-printer-mcp at `REF` | State in /data: `home/`, `secrets/`. |
-| `apps/slice` | `slicer` | none | https://mcp.adamcoulter.au/slicer | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (still the OrcaSlicer fork's `deploy/orca`; the same files now live in `apps/slice/gateway`) | State in /data: `home/`, `artifacts/`. |
+| `apps/slice` | `slicer` | none | https://mcp.adamcoulter.au/slicer | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | State in /data: `home/`, `artifacts/`. |
 | `apps/browse` | `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
 | `apps/workspace` | `workspace` (not applied yet) | https://studio.adamcoulter.au/ | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
 | `apps/model` | `model` (not applied yet) | https://studio.adamcoulter.au/model | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
