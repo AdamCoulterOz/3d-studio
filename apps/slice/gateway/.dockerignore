@@ -1,0 +1,17 @@
+# Runtime build contexts contain only an independently verified CI bundle and
+# these checked-in runtime sources. Do not send local deployment state.
+*
+!bundle/
+!bundle/**
+!Dockerfile.runtime
+!Dockerfile.overlay
+!Dockerfile.release
+!gateway.py
+!supervisor.py
+!workspace.py
+!protocol.py
+!orca_backend.py
+!export_store.py
+!orca-session
+!verify_bundle.py
+!LICENSE.gateway.txt
