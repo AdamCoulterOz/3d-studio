@@ -26,7 +26,7 @@ jobs:
           all=false
           echo "$changed" | grep -qE '^(packages/|\.github/workflows/apps\.yml)' && all=true
           apps=()
-          for app in browse workspace model; do
+          for app in browse workspace model slice; do
             if $all || echo "$changed" | grep -q "^apps/$app/"; then apps+=("\"$app\""); fi
           done
           echo "apps=[$(IFS=,; echo "${apps[*]}")]" >> "$GITHUB_OUTPUT"
@@ -72,3 +72,17 @@ jobs:
       - name: Test
         working-directory: apps/model
         run: pip install -e '.[test]' && pytest
+
+  slice:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.apps), 'slice')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test the gateway
+        working-directory: apps/slice/gateway
+        # test_linux_process starts and kills real processes and a session bus.
+        run: sudo apt-get install -y --no-install-recommends dbus && python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace test_linux_process
