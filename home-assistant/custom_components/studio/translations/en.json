@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "3D Studio",
+        "description": "Shows 3D Studio's print queue and automatic AMS drying on the Bambu Lab printers."
+      }
+    },
+    "abort": {
+      "already_configured": "3D Studio is already set up."
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "domain": "studio",
+  "name": "3D Studio",
+  "after_dependencies": ["bambu_lab"],
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/AdamCoulterOz/3d-studio/tree/main/home-assistant",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

@@ -29,6 +29,7 @@ jobs:
           for app in browse workspace model slice print; do
             if $all || echo "$changed" | grep -q "^apps/$app/"; then apps+=("\"$app\""); fi
           done
+          if $all || echo "$changed" | grep -q "^home-assistant/"; then apps+=('"home-assistant"'); fi
           echo "apps=[$(IFS=,; echo "${apps[*]}")]" >> "$GITHUB_OUTPUT"
 
   node:
@@ -86,3 +87,22 @@ jobs:
         working-directory: apps/slice/gateway
         # test_linux_process starts and kills real processes and a session bus.
         run: sudo apt-get install -y --no-install-recommends dbus && python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace test_linux_process
+
+  home-assistant:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.apps), 'home-assistant')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.13", home-assistant: "2025.1.1" }
+          - { python: "3.14", home-assistant: "2026.10.1" }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test the studio integration
+        working-directory: home-assistant
+        run: pip install "homeassistant==${{ matrix.home-assistant }}" pytest && python -m pytest tests
