@@ -62,16 +62,25 @@ jobs:
           set -euo pipefail
           cd orca-artifact
           sha256sum -c orca-dev-linux-amd64.tar.gz.sha256
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then tag="${GITHUB_REF_NAME}"; else tag="orca-build-${GITHUB_SHA::7}"; fi
+          # The commit the bundle was built from (an earlier run's when bundle_run is set).
+          source=$(tar -xzOf orca-dev-linux-amd64.tar.gz ./BUILD_REPOSITORY_COMMIT)
+          echo "$source" | grep -Eq '^[0-9a-f]{40}$'
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then tag="${GITHUB_REF_NAME}"; else tag="orca-build-${source::7}"; fi
           hash=$(cut -d' ' -f1 orca-dev-linux-amd64.tar.gz.sha256)
-          notes="OrcaSlicer bundle for the Slice app, built from 3D Studio commit ${GITHUB_SHA}.
+          notes="OrcaSlicer bundle for the Slice app, built from 3D Studio commit ${source}.
 
           Build the runtime image with apps/slice/gateway/Dockerfile.release and build args:
           BUNDLE_TAG=${tag}
           BUNDLE_SHA256=${hash}"
-          # Make the tag first, so a refusal names the step that failed.
+          # Make the tag on its own first, so a refusal names the step that failed.
+          # A tag left by an earlier attempt is reused when it points at the same commit.
           if [ "${GITHUB_REF_TYPE}" != tag ]; then
-            gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA"
+            existing=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha 2>/dev/null || true)
+            if [ -z "$existing" ]; then
+              gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$source"
+            elif [ "$existing" != "$source" ]; then
+              echo "Tag $tag already points at $existing, not $source." >&2; exit 1
+            fi
           fi
           gh release create "$tag" --verify-tag --prerelease --title "$tag" --notes "$notes" \
             orca-dev-linux-amd64.tar.gz orca-dev-linux-amd64.tar.gz.sha256
