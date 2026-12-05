@@ -152,6 +152,9 @@ class Engine:
             merged.update(overrides)
             (job / "overrides.json").write_text(json.dumps(merged))
             effective = json.loads(self._step("parameters", job, left()).stdout)
+            # Build and inspect with the full effective values, so a declared default
+            # (such as print_in_place_clearance_mm) counts on the first build too.
+            (job / "overrides.json").write_text(json.dumps(effective))
             built = self._step("build", job, left())
             if (job / f"{name}.project.json").exists():
                 raise BuildError("NOT_SUPPORTED", "Multi-colour 3MF projects (project_3mf) are not supported in Model yet; return a shape and slice it in Slice.")
@@ -186,6 +189,10 @@ class Engine:
         files = {}
         for ext in ["py", "parameters.json", "stl"] + (["step"] if mode == "solid" else []) + ["glb"]:
             files[ext] = self.ws.publish(ws, job / f"{name}.{ext}", f"{base}/{name}.{ext}", src)["path"]
+        if mode == "mesh":
+            # A mesh build has no STEP: drop the one an earlier solid build left, so
+            # nothing downstream slices the old geometry.
+            self.ws.remove(ws, f"{base}/{name}.step", src)
         if inputs:
             (job / f"{name}.inputs.json").write_text(json.dumps(inputs, indent=2))
             self.ws.publish(ws, job / f"{name}.inputs.json", f"{base}/{name}.inputs.json", src)

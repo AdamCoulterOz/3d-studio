@@ -1,4 +1,5 @@
 // Offline tests: no network. Run with `npm test`.
+import { connect as netConnect } from "node:net";
 import assert from "node:assert/strict";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -277,4 +278,19 @@ test("two saves arriving together on a fresh Saved list both stick", async () =>
     s.add({ site: "makerworld", id: "2", url: "https://x/2", title: "B", stats: {} }),
   ]);
   assert.equal((await new SavedStore(dir).list()).length, 2);
+});
+
+test("web page answers a request target URL can't parse with 400 and keeps running", async () => {
+  await withWeb(async (base) => {
+    const { port } = new URL(base);
+    const raw = await new Promise((resolve, reject) => {
+      const socket = netConnect(Number(port), "127.0.0.1", () => socket.end("GET //[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"));
+      let data = "";
+      socket.on("data", (chunk) => (data += chunk));
+      socket.on("end", () => resolve(data));
+      socket.on("error", reject);
+    });
+    assert.match(raw, /^HTTP\/1\.1 400/);
+    assert.equal((await fetch(`${base}/api/status`)).status, 200);
+  });
 });

@@ -92,7 +92,14 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse) {
-    const url = new URL(req.url ?? "/", "http://local");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://local");
+    } catch {
+      // Node accepts some request targets (such as "//[") that URL rejects.
+      res.writeHead(400).end("Bad request");
+      return;
+    }
     const p = url.pathname;
     const security = {
       "x-frame-options": "DENY",

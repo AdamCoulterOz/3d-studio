@@ -92,7 +92,14 @@ if (env.MCP_TRANSPORT === "stdio") {
   const bearerHash = bearer ? createHash("sha256").update(bearer).digest() : undefined;
 
   const mcpHttp = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://local");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://local");
+    } catch {
+      // Node accepts some request targets (such as "//[") that URL rejects.
+      res.writeHead(400).end("Bad request");
+      return;
+    }
     if (url.pathname === "/healthz") {
       res.writeHead(200).end("ok");
       return;

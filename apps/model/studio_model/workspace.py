@@ -190,6 +190,20 @@ class Workspaces:
         self.append_log(ws, "replace" if existed else "add", rel, size, h.hexdigest(), source)
         return {"path": rel, "size": size, "sha256": h.hexdigest()}
 
+    def remove(self, ws: str, rel: str, source: dict | None = None) -> bool:
+        """Removes design/<rel> if it is there, and logs the removal."""
+        parts = check_path(rel)
+        if parts[0] != "design":
+            raise WorkspaceError("INVALID_PATH", "Model writes only under design/.")
+        dest = self.resolve(ws, rel)
+        self._no_links(dest.parent)
+        try:
+            dest.unlink()
+        except FileNotFoundError:
+            return False
+        self.append_log(ws, "remove", rel, source=source)
+        return True
+
     def write_text(self, ws: str, rel: str, text: str, source: dict | None = None) -> dict:
         tmp_dir = self.design_dir(ws, check_path(rel)[1]).parent / f".tmp-{secrets.token_hex(6)}"
         tmp_dir.mkdir(parents=True)

@@ -32,3 +32,16 @@ def test_refuses_links(engine, tmp_path):
     (d / "sources" / "evil").symlink_to("/etc")
     with pytest.raises(WorkspaceError):
         engine.ws.resolve(WS, "sources/evil/passwd")
+
+
+def test_remove_drops_a_design_file_and_logs_it(engine):
+    import json
+    from conftest import WS
+    d = engine.ws.design_dir(WS, "part")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "part.step").write_text("old")
+    assert engine.ws.remove(WS, "design/part/part.step", {"app": "model", "design": "part"}) is True
+    assert not (d / "part.step").exists()
+    assert engine.ws.remove(WS, "design/part/part.step") is False
+    last = json.loads(engine.ws.get(WS).dir.joinpath("log.jsonl").read_text().splitlines()[-1])
+    assert (last["action"], last["path"]) == ("remove", "design/part/part.step")
