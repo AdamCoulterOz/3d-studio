@@ -101,7 +101,12 @@ def build_mcp(engine: Engine) -> MCPServer:
             script = ('"""Opened from ' + path + '"""\nfrom build123d import *\n\nP = {}\n\n\ndef build():\n'
                       '    return import_step(INPUTS["source"])\n')
             return engine.build(workspace, design, script, None, {"source": path}, "solid")
-        if ext in (".stl", ".obj", ".3mf"):
+        if ext == ".3mf":
+            script = ('"""Opened from ' + path + ' (a mesh: edit it with trimesh or manifold3d, or rebuild it in build123d)"""\n'
+                      'P = {}\n\n\ndef build():\n'
+                      '    return load_3mf("source")\n')
+            return engine.build(workspace, design, script, None, {"source": path}, "mesh")
+        if ext in (".stl", ".obj"):
             script = ('"""Opened from ' + path + ' (a mesh: edit it with trimesh or manifold3d, or rebuild it in build123d)"""\n'
                       'import trimesh\n\nP = {}\n\n\ndef build():\n'
                       '    return trimesh.load(INPUTS["source"], force="mesh")\n')

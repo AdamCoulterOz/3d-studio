@@ -211,6 +211,17 @@ def _name(value, label):
     return value.strip()
 
 
+def load_3mf(path):
+    """A 3MF (a Bambu Studio, OrcaSlicer or MakerWorld project, or a plain one) as one trimesh mesh on its plate(s):
+    every printable part of every placed object, each component matched by its own file and object id."""
+    import trimesh
+    objects, _ = _read(path)
+    meshes = [part.mesh.copy().apply_transform(placement) for obj in objects for placement in obj.placements for part in obj.parts]
+    if not meshes:
+        raise ValueError('The 3MF has no printable part.')
+    return trimesh.util.concatenate(meshes)
+
+
 class Project3mf:
     """What build() returns for a 3MF project. Made by project_3mf(base=None)."""
 

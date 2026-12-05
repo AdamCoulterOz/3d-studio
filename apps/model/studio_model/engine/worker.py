@@ -36,6 +36,16 @@ def parameters(source, overrides):
     return tree, node, merged
 
 
+def three_mf_loader(inputs, read):
+    declared = dict(inputs)
+    def load_3mf(name):
+        """A declared .3mf input as one mesh, read part by part (Bambu and MakerWorld projects keep parts in 3D/Objects/)."""
+        if name not in declared or not str(declared[name]).lower().endswith('.3mf'):
+            raise ValueError('load_3mf needs the name of a declared .3mf input.')
+        return read(declared[name])
+    return load_3mf
+
+
 def scan_loader(inputs):
     """Explicit coordinate preparation only; never infer units or scale to a requested fit."""
     declared = dict(inputs)
@@ -104,9 +114,10 @@ def main():
         declaration.value = ast.Name(id='__cad_parameters__', ctx=ast.Load())
         ast.fix_missing_locations(tree)
         from scan_touchup import scan_touchup_factory
-        from project3mf import Project3mf, export as export_project, project_factory
+        from project3mf import Project3mf, export as export_project, project_factory, load_3mf as read_3mf
         namespace = {'project_3mf': project_factory(request.get('inputs', {})), '__name__': 'cad_design', '__file__': request['script'], '__cad_parameters__': merged, 'INPUTS': request.get('inputs', {}), 'load_scan': scan_loader(request.get('inputs', {})),
-                     'scan_touchup': scan_touchup_factory(request.get('inputs', {}))}
+                     'scan_touchup': scan_touchup_factory(request.get('inputs', {})),
+                     'load_3mf': three_mf_loader(request.get('inputs', {}), read_3mf)}
         exec(compile(tree, request['script'], 'exec'), namespace)
         shape = namespace['build']()
         out = Path(request['output']) / request['name']
