@@ -29,7 +29,7 @@ def test_old_entities_move_with_their_ids_and_others_stay(tmp_path):
         # A placeholder for an entity nothing provides, and one the old build still provides.
         hass.states.async_set(drying.entity_id, "unavailable", {"restored": True})
         hass.states.async_set(loaded.entity_id, "on", {})
-        entry = SimpleNamespace(entry_id="studio-entry")
+        entry = SimpleNamespace(entry_id="studio-entry", disabled_by=None, subentries={})
         # Newer versions check that the config entry an entity moves to exists.
         hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: entry if entry_id == entry.entry_id else None)
         assert async_adopt_entities(hass, entry) == 3
