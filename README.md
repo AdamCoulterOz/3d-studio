@@ -12,8 +12,10 @@ this studio lives here. The forks it builds on ([bambu-printer-mcp], [OrcaSlicer
 | **Model** | Designs and edits parts as build123d code-CAD, with a live 3D viewer. | [`apps/model`](apps/model) |
 | **Slice** | A hosted OrcaSlicer that slices a workspace's models into print plates. | [`apps/slice`](apps/slice) |
 | **Print** | Runs the Bambu printers: status, camera, AMS and drying, the print queue, printing. | [`apps/print`](apps/print) |
+| **Web** | The one web page for all of it, at `studio.adamcoulter.au`: pick a workspace, then find, design, slice and print. | [`apps/web`](apps/web) |
 
-Each app is an MCP server for agents, and most have a web page too. They all run on
+Each of the five apps is an MCP server for agents, and most also offer a small web API that the
+Web app draws its screens from. They all run on
 Home Lab's lab-app platform and share one `workspaces` folder. How they fit together:
 [docs/architecture.md](docs/architecture.md).
 

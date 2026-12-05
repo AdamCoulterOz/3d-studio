@@ -9,6 +9,9 @@ Start with [README.md](README.md) and [docs/architecture.md](docs/architecture.m
 - Apps talk to each other only through MCP calls (`calls:` in `app.yaml`) and the shared workspace
   folder, as [docs/contracts/](docs/contracts) describes. Change the contract doc in the same PR as
   the code that changes the behaviour.
+- `apps/web` is the only app with pages. The others offer JSON APIs it calls, described in
+  [docs/contracts/web-apis.md](docs/contracts/web-apis.md). A new screen goes in `apps/web`; what it
+  needs from an app goes in that app's API.
 - Code two or more apps really share goes in `packages/`. Don't add a package for one user.
 - Printer, slicer or Home Assistant work that anyone could use goes to the fork as an upstream
   contribution, not here.

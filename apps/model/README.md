@@ -2,14 +2,14 @@
 
 Model is 3D Studio's code-CAD app. It builds parametric [build123d](https://github.com/gumyr/build123d)
 designs inside a shared workspace (see [the workspaces contract](../../docs/contracts/workspaces.md)), measures and renders them,
-and shows each workspace's designs live in a web viewer (the page from
-[yacv](https://github.com/yeicor-3d/yet-another-cad-viewer)).
+and offers the designs to 3D Studio's web app ([`apps/web`](../web)), whose Design screen shows them
+live in 3D.
 
 - **MCP** (port 3000, `/mcp`): `model_build`, `model_open`, `model_view`, `model_inspect`,
   `model_designs`, `model_check_fit`, `model_examples`, `model_api`, `model_guide`,
   `workspace_files`, `viewer_url`, and the `model_design` prompt.
-- **Web** (port 3001): `/` lists workspaces, `/w/<workspace>/` is the 3D viewer. It uses relative
-  URLs only, so it works behind a path prefix.
+- **Web API** (port 3001): a workspace's designs, each design's GLB, and an event stream that says
+  when one is rebuilt. See [the web APIs contract](../../docs/contracts/web-apis.md).
 
 A design is `design/<name>/` in the workspace: the script, its parameters, STL, STEP, the viewer's
 GLB, renders, `build.log` and `result.json`. Model writes only under `design/`.
@@ -19,7 +19,7 @@ GLB, renders, `build.log` and `result.json`. Model writes only under `design/`.
 ```sh
 pip install -e '.[test]'
 MODEL_WORKSPACE_ROOT=/shares/workspaces MODEL_SCRATCH=/data/jobs \
-MODEL_VIEWER_URL=https://studio.example/model python -m studio_model
+MODEL_VIEWER_URL=https://studio.example python -m studio_model
 pytest -q
 ```
 

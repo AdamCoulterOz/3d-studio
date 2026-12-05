@@ -11,16 +11,32 @@ Live today (the renames to `browse`, `slice` and `print` and the move to the
 
 | Folder | lab-app app | Web | MCP | Builds from | Notes |
 |---|---|---|---|---|---|
-| `apps/print` | `printer` | none (file uploads come in through lab-app uploads, callback `/hooks/model`) | https://mcp.adamcoulter.au/printer | bambu-printer-mcp at `REF` | State in /data: `home/`, `secrets/`. |
+| `apps/print` | `printer` | API at https://studio.adamcoulter.au/print (not applied yet); file uploads come in through lab-app uploads, callback `/hooks/model` | https://mcp.adamcoulter.au/printer | bambu-printer-mcp at `REF` | State in /data: `home/`, `secrets/`. |
 | `apps/slice` | `slicer` | none | https://mcp.adamcoulter.au/slicer | `orca-base` image in lab-app's registry, plus `gateway.py`, `supervisor.py`, `export_store.py` from `REPO`/`DIR` at `REF` (`apps/slice/gateway` in this repo) | State in /data: `home/`, `artifacts/`. |
-| `apps/browse` | `models` | https://models.adamcoulter.au (sign-in, LAN bypass) | https://mcp.adamcoulter.au/models (scope `models.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
-| `apps/workspace` | `workspace` (not applied yet) | https://studio.adamcoulter.au/ | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
-| `apps/model` | `model` (not applied yet) | https://studio.adamcoulter.au/model | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
+| `apps/browse` | `models` | Live: its own page at https://models.adamcoulter.au. Next: API at https://studio.adamcoulter.au/browse | https://mcp.adamcoulter.au/models (scope `models.read`) | 3d-studio `apps/browse` at `REF` | State in /data: `sessions.json` (sign-ins, 600), `summaries.json`, `settings.json`, `saved.json` (Saved list), `matches.json` (same-model matches). |
+| `apps/workspace` | `workspace` | Live: its own page at https://studio.adamcoulter.au/. Next: API at https://studio.adamcoulter.au/workspace | https://mcp.adamcoulter.au/workspace | 3d-studio `apps/workspace` at `REF` | Offers the `workspaces` share. |
+| `apps/model` | `model` | Live: its own viewer at https://studio.adamcoulter.au/model. Next: API at the same path | https://mcp.adamcoulter.au/model | 3d-studio `apps/model` at `REF` | Mounts `workspaces`; viewer uses `proxy.stream`. |
+| `apps/web` | `studio-web` (not applied yet) | https://studio.adamcoulter.au/ | none | 3d-studio `apps/web` at `REF` | Serves the one web page; keeps nothing. |
 
 The printer and slicer swap files through two lab-app shared folders. The
 printer offers `print-store` and reads `print-outbox`; the slicer offers
 `print-outbox` and reads `print-store`. lab-app gives each share its own setgid
 group, which both services pick up from the folder.
+
+## Moving to the one web app
+
+The code in this repo now has one web app (`apps/web`) and API-only apps, as
+[the web APIs contract](../contracts/web-apis.md) describes. The live apps still serve their own pages until
+they are rebuilt, so switch them together, with Adam's OK for each apply:
+
+1. Set `REF` in `apps/web/app.yaml` and in the Workspace, Browse, Model and Print records to the
+   merge commit.
+2. Apply `studio-web` (it takes the site's `/`), then Workspace, Browse, Model and Print, which move
+   from `web` to `api`. Between the first and the last apply some screens show "not connected".
+3. In the Thingiverse developer app, set the callback URL to
+   `https://studio.adamcoulter.au/browse/auth/thingiverse/callback`.
+4. Check: the site opens on the workspace list, a search works in Find, a design shows in 3D, and
+   the Printers screen shows both printers. `https://models.adamcoulter.au` stops answering.
 
 ## Updating an app
 
@@ -38,6 +54,7 @@ group, which both services pick up from the folder.
    - slicer: a slice handed over with `workspace_export_print_plates` and
      adopted with `workspace_adopt_export` on the printer.
    - models: `site_status` and a search.
+   - studio-web: the site opens and each screen loads without a "not connected" message.
 6. Merge the `REF` change here.
 
 ## Agent guides and the plugin

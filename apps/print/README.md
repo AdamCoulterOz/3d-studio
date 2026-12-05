@@ -19,6 +19,7 @@ Print has two parts:
 | `src/index.ts` | Starts the engine with the studio extension. |
 | `src/studio.ts`, `src/annotations.ts` | The extension: its tools, background work and tool hints. |
 | `src/queue/`, `src/drying/` | The print queue and AMS drying. |
+| `src/web.ts` | The web API for 3D Studio's Print and Printers screens, on `WEB_PORT`: what each printer is doing, the queue, and the ready, pause and resume presses (which go through the queue's own checks). See [the web APIs contract](../../docs/contracts/web-apis.md). `PRINT_WEB_CAMERA=1` adds camera pictures. |
 | `test/` | `npm test` builds and runs them, including one run of the whole server over stdio. |
 | `app.yaml` | The lab-app record, including the agent guide (`mcp.guide`). |
 | `Dockerfile` | The image lab-app builds from `REPO`, `REF` and `DIR`. |

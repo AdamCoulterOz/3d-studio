@@ -1,6 +1,8 @@
 # Model: 3D Studio's code-CAD app (build123d, MCP tools, live web viewer).
 # Mounts the `workspaces` share the Workspace app offers; writes only design/.
-# Needs lab-app 0.8.0 (HomeLab-Apps PR 47) for web.site and proxy.stream.
+# Its API is on the studio site under /model, for 3D Studio's web app (apps/web):
+# the page calls /model/api/... and this app sees /api/... The viewer's live
+# updates are an event stream, hence proxy.stream.
 # Bundle: send apps/model/Dockerfile. It builds REPO at REF, from the folder DIR.
 apiVersion: homelab/v1
 owner: 3d-printing
@@ -53,11 +55,9 @@ mcp:
 
       Slice reads `design/<name>/<name>.stl` or `.step` from the same workspace by path. Never move file
       bytes through the conversation, and never print from Model.
-web:
+api:
   port: 3001
   site: { name: studio, path: /model }
-  auth:
-    mode: builtin
   proxy:
     stream: true
 shares:
@@ -65,6 +65,7 @@ shares:
 data: true
 env:
   MODEL_PLATFORM_AUTH: "1"
+  MODEL_VIEWER_URL: https://studio.adamcoulter.au   # where viewer_url links point: the web app, not this API
   MODEL_WORKSPACE_ROOT: /shares/workspaces
   MODEL_SCRATCH: /data/jobs
   MCP_HTTP_PATH: /mcp

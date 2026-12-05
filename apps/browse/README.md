@@ -2,15 +2,15 @@
 
 3D Studio's model search (it began as the separate `model-search-mcp` repo).
 
-One search across **Printables**, **MakerWorld** and **Thingiverse**, as an MCP server for AI agents and a small personal web page.
+One search across **Printables**, **MakerWorld** and **Thingiverse**, as an MCP server for AI agents and a web API for 3D Studio's web app ([`apps/web`](../web)), which draws the Find, Browse, Saved and Sign-ins screens.
 
 - Search all three sites at once, with results mixed so the best hit from each site comes first.
 - Full model details: description, author, licence, stats, tags, remix sources, pictures and videos.
 - List and download the files: meshes and CAD files, MakerWorld print profiles (3MF projects), G-code and zip packs.
 - Read the comments (and MakerWorld ratings).
 - Look at the pictures. The MCP returns them as images an agent can see.
-- Browse on the web page: each model opens on its AI summary, with a full-screen photo viewer (arrow keys, scroll or swipe) and a Saved list kept on the server.
-- Sign in to MakerWorld and Thingiverse from the web page. The service keeps those sessions in a private file on the server.
+- In the web app, each model opens on its AI summary, with a full-screen photo viewer (arrow keys, scroll or swipe) and a Saved list kept on the server.
+- Sign in to MakerWorld and Thingiverse from the web app's Sign-ins screen. The service keeps those sessions in a private file on the server.
 
 It talks to each site directly, through the same public APIs their own websites use. There is no third-party index in between.
 
@@ -24,8 +24,8 @@ It talks to each site directly, through the same public APIs their own websites 
 
 **Thingiverse and Cloudflare.** Thingiverse puts a Cloudflare bot check in front of its API. Since late 2026, plain requests get a challenge page instead of data, even from a home connection. This service uses the official API with a token from a [Thingiverse developer app](https://www.thingiverse.com/developers), and you can add that token two ways:
 
-1. Paste the app's **App Token** on the web page, or
-2. Give the service the app's client id and secret, set the app's callback URL to `<web page address>/auth/thingiverse/callback`, then press **Sign in with Thingiverse**.
+1. Paste the app's **App Token** on the Sign-ins screen, or
+2. Give the service the app's client id and secret, set the app's callback URL to `<web API address>/auth/thingiverse/callback`, then press **Sign in with Thingiverse**.
 
 If Thingiverse still answers with a bot check, the service reports Thingiverse as `blocked` and carries on with the other two sites. It never tries to get around the check.
 
@@ -49,7 +49,7 @@ If Thingiverse still answers with a bot check, the service reports Thingiverse a
 | `list_comments` | Lists comments and replies, one page at a time. |
 | `view_images` | Returns pictures as images, using each CDN's resize so they stay small. Also lists the video links. |
 | `summarize_model` | Reads a model's listing, files, photos and every comment (across every copy of the same model), and returns one structured JSON summary: a verdict, an overview, a fixed set of print, build and design attributes, what each file is for, what the community says (positives, issues with fixes, tips, questions) and things to know before printing. The shape is in `src/summary-schema.ts`. Cached until the title, description or files list changes. |
-| `site_status` | Shows which sites are signed in (and ChatGPT), the last error for each, and the web page address. |
+| `site_status` | Shows which sites are signed in (and ChatGPT), the last error for each, and the address of the Sign-ins screen. |
 
 ## Running it
 
@@ -60,7 +60,7 @@ npm ci && npm run build
 node dist/index.js
 ```
 
-That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://127.0.0.1:3001/`. Both listen only on loopback, so neither needs a password. For a local MCP client over stdio, set `MCP_TRANSPORT=stdio`.
+That starts the MCP at `http://127.0.0.1:3000/mcp` and the web API at `http://127.0.0.1:3001/api/...` (see [the web APIs contract](../../docs/contracts/web-apis.md)). Both listen only on loopback, so neither needs a password. For a local MCP client over stdio, set `MCP_TRANSPORT=stdio`.
 
 ### Settings
 
@@ -71,8 +71,9 @@ That starts the MCP at `http://127.0.0.1:3000/mcp` and the web page at `http://1
 | `MODEL_SEARCH_STATE_DIR` | Where `sessions.json` (the saved sign-ins, mode `600`), `summaries.json` and `settings.json` live (default `./.state`, or `/state` in the container). |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` / `MCP_HTTP_PATH` | MCP listener (default `127.0.0.1`, `3000`, `/mcp`). `MCP_PORT` also sets the port. |
 | `MCP_BEARER_FILE` | File holding the bearer token callers must send. Required when the MCP listens beyond loopback. Meant to be added by a proxy in front that signs callers in. Not needed with `MODEL_SEARCH_PLATFORM_AUTH`. |
-| `WEB_HOST` / `WEB_PORT` | Web page listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn the page off. |
-| `MODEL_SEARCH_WEB_URL` (or `PUBLIC_URL`) | The address you open the page at, such as `http://your-host:8191`. Used for the Thingiverse callback and shown by `site_status`. |
+| `WEB_HOST` / `WEB_PORT` | Web API listener (default `127.0.0.1`, `3001`). Set `WEB_PORT=0` to turn it off. |
+| `MODEL_SEARCH_WEB_URL` | The page people sign in to the model sites on (3D Studio's Sign-ins screen). `site_status` shows it. Defaults to `PUBLIC_URL`. |
+| `MODEL_SEARCH_API_URL` (or `PUBLIC_URL`) | This web API's own public address, such as `https://studio.example/browse`. Thingiverse's sign-in comes back to `<this>/auth/thingiverse/callback`. |
 | `BROWSE_WORKSPACE_ROOT` | The shared 3D Studio workspaces folder (`/shares/workspaces`). When set, `add_to_workspace` and the page's "Add files to workspace" appear. |
 | `BROWSE_MAX_WORKSPACE_FILE_BYTES` | Largest file added to a workspace (default 2 GiB). |
 | `THINGIVERSE_CLIENT_ID_FILE` / `THINGIVERSE_CLIENT_SECRET_FILE` | Optional. Turns on the Thingiverse sign-in button. `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` work too. |
@@ -102,13 +103,13 @@ Secret files and the state folder must be owned by UID 1000. Keep secret files a
 
 Summaries use the person's ChatGPT plan through OpenAI's "Sign in with ChatGPT" for open-source tools (a public OAuth client with PKCE, registered on first use). Its redirect must be on `127.0.0.1`, which can't reach a server, so the web page opens the sign-in in a new tab. After approving, that tab lands on an error page at `http://127.0.0.1:1455/auth/callback?…`. Paste that address into the page, and the server finishes the sign-in with the PKCE verifier it kept. The tokens are kept in the private sign-in file and renewed by the server. If no one has signed in, `OPENAI_API_KEY` is used instead.
 
-The web page summarises a model when you open it. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
+The web app asks for a model's summary when you open it. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
 
 ## Security notes
 
 - Saved sign-ins are in one file only the service user can read (mode `600`, in a mode `700` folder). Protect the state folder, and any backup of it, like a password file. MCP clients never see a token. They only see "signed in as …".
-- The web page has no sign-in of its own. Keep it on a private network, or put a sign-in proxy in front of it. Every POST needs a custom header and a same-site `Origin`, so another website open in the same browser can't drive it.
-- Keep the web page on your LAN or tailnet. Put the MCP behind an authenticating gateway.
+- The web API has no sign-in of its own. Keep it on a private network, or put a sign-in proxy in front of it. Every POST needs a custom header and a same-site `Origin`, so another website open in the same browser can't drive it.
+- Keep the web API on your LAN or tailnet. Put the MCP behind an authenticating gateway.
 
 ## Tests
 

@@ -167,7 +167,7 @@ export class ChatGPT {
       return { token: await this.refreshing, via: "chatgpt" };
     }
     if (this.apiKey) return { token: this.apiKey, via: "api_key" };
-    throw new AiError("Summaries need a ChatGPT sign-in. Sign in with ChatGPT on the model search web page.", "not_signed_in");
+    throw new AiError("Summaries need a ChatGPT sign-in. Sign in with ChatGPT on 3D Studio's Sign-ins screen.", "not_signed_in");
   }
 
   private async refresh(): Promise<string> {

@@ -82,7 +82,7 @@ app wrote. When the folder already holds a file with exactly the same bytes
 (same SHA-256, checked by hashing the file), the new copy is dropped and the
 existing file's path is given back instead, with no new log line.
 
-A person can delete a file in `sources/` from the Workspace web page. The file
+A person can delete a file in `sources/` from the web app (through Workspace's API). The file
 moves to `.trash/<id>/` under the root (recoverable by hand) and a `remove`
 line is logged. Files in `design/` and `slice/` are left to their own apps.
 

@@ -1,4 +1,7 @@
-# Model search on the Home Lab lab-app platform (applied 2026-12-03).
+# Browse (model search) on the Home Lab lab-app platform. Its API is on the studio
+# site under /browse, for 3D Studio's web app (apps/web): the page calls
+# /browse/api/... and this app sees /api/... Thingiverse's sign-in comes back to
+# /browse/auth/thingiverse/callback.
 # Bundle: send apps/browse/Dockerfile as the build bundle. It builds REPO at
 # the commit in REF, from the folder DIR.
 apiVersion: homelab/v1
@@ -137,11 +140,9 @@ mcp:
       - **Printables:** everything works without a sign-in.
       - **MakerWorld:** search, details and comments work without a sign-in. Downloads need the Bambu account sign-in on the web page, which uses an emailed code.
       - **Thingiverse:** needs a developer app token, added on the web page. If Thingiverse's Cloudflare check blocks a request, the service reports it as `blocked` and does not try to get around it.
-web:
+api:
   port: 3001
-  auth:
-    mode: builtin
-    except_lan: true
+  site: { name: studio, path: /browse }
 data: true
 shares:
   - { name: workspaces, mode: rw }
@@ -150,7 +151,7 @@ env:
   MODEL_SEARCH_PLATFORM_AUTH: "1"
   MODEL_SEARCH_STATE_DIR: /data
   MCP_HTTP_PATH: /mcp
-  MODEL_SEARCH_WEB_URL: https://models.adamcoulter.au
+  MODEL_SEARCH_WEB_URL: https://studio.adamcoulter.au/#/settings   # the Sign-ins screen people are sent to
   WEB_SECURE_COOKIE: "1"
   BROWSE_WORKSPACE_ROOT: /shares/workspaces
 egress: [public]

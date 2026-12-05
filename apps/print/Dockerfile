@@ -44,6 +44,6 @@ RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'export BAMBU_SIGNED_CLOUD_AUTH=account'
       > /usr/local/bin/print-launch && chmod 755 /usr/local/bin/print-launch
 ENV NODE_ENV=production HOME=/data/home XDG_CONFIG_HOME=/data/home/.config
 USER 1000:1000
-EXPOSE 3000
+EXPOSE 3000 3001
 ENTRYPOINT ["/usr/local/bin/print-launch"]
 CMD ["node", "dist/index.js"]

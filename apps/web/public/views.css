@@ -91,3 +91,9 @@ button.new { font: inherit; cursor: pointer; }
   .log time { width: 84px; }
 }
 .queue p.needs { padding-left: 0; }
+/* On a phone a queue row's name takes the first line; its state and buttons sit below it. */
+@media (max-width: 640px) {
+  .queue .item > .grow { flex: 1 1 calc(100% - 40px); }
+  .queue .item > .chip { margin-left: 38px; }
+  .queue .item b { white-space: normal; }
+}

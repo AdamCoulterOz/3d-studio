@@ -24,7 +24,7 @@ import { SITES, SiteError, type SiteId } from "./types.js";
 export interface WebOptions {
   /** Signs the short-lived Thingiverse sign-in state cookie. */
   cookieKey: Buffer;
-  /** Public address of the page, e.g. http://zimaos:8191 — used for the Thingiverse callback. */
+  /** Public address of this API, e.g. https://studio.example/browse: where Thingiverse's sign-in comes back to. */
   publicUrl?: string;
   /** Always mark cookies Secure. Otherwise they are Secure only on requests a proxy says came in over HTTPS. */
   secureCookie: boolean;
