@@ -3,10 +3,12 @@
 
 import { createHash } from "node:crypto";
 import { request } from "./http.js";
+import { zipExtract } from "./zip.js";
 import {
   SITES,
   SiteError,
   type Comment,
+  type DownloadLink,
   type ModelSummary,
   type Page,
   type SearchOptions,
@@ -113,8 +115,36 @@ export class ModelSearch {
   }
 
   /** Open a file for streaming (no size limit here: the reader sets one). */
-  async openFile(siteId: SiteId, modelId: string, fileId: string) {
+  /** The last zip downloaded to take files out of, so adding several of its files fetches it once. */
+  private zipCache?: { key: string; at: number; bytes: Promise<Buffer> };
+
+  private async fileFromZip(siteId: SiteId, modelId: string, link: DownloadLink, maxOut: number): Promise<Buffer> {
+    const key = `${siteId}:${modelId}`;
+    if (!this.zipCache || this.zipCache.key !== key || Date.now() - this.zipCache.at > ZIP_CACHE_MS) {
+      const bytes = fetchBytes(siteId, link.url, MAX_ZIP_BYTES, link.headers).then((z) => z.bytes);
+      bytes.catch(() => { if (this.zipCache?.bytes === bytes) this.zipCache = undefined; });
+      this.zipCache = { key, at: Date.now(), bytes };
+    }
+    const zip = await this.zipCache.bytes;
+    try {
+      return zipExtract(zip, link.zipEntry!, maxOut);
+    } catch (e) {
+      throw new SiteError(siteId, (e as Error).message, (e as Error).message.includes("limit") ? "bad_request" : "upstream");
+    }
+  }
+
+  /** Opens a file for streaming. maxBytes bounds a file taken out of a zip, which is unpacked in memory. */
+  async openFile(siteId: SiteId, modelId: string, fileId: string, maxBytes = MAX_ZIP_BYTES) {
     const link = await this.site(siteId).downloadLink(modelId, fileId);
+    if (link.zipEntry) {
+      const one = await this.fileFromZip(siteId, modelId, link, maxBytes);
+      return {
+        link,
+        size: one.length,
+        bytes: (async function* () { yield new Uint8Array(one.buffer, one.byteOffset, one.length); })(),
+        cancel: async () => undefined,
+      };
+    }
     const res: Response = await request(siteId, link.url, { raw: true, headers: { accept: "*/*", ...link.headers }, timeoutMs: 120000 });
     if (!res.ok || !res.body) {
       await res.body?.cancel();
@@ -145,9 +175,17 @@ export class ModelSearch {
   /** Fetch a file's bytes (bounded), for inline return or local saving. */
   async fetchFile(siteId: SiteId, modelId: string, fileId: string, maxBytes: number) {
     const link = await this.site(siteId).downloadLink(modelId, fileId);
+    if (link.zipEntry) {
+      const one = await this.fileFromZip(siteId, modelId, link, maxBytes);
+      return { link, bytes: one, size: one.length, sha256: createHash("sha256").update(one).digest("hex"), contentType: "application/octet-stream" };
+    }
     return { link, ...(await fetchBytes(siteId, link.url, maxBytes, link.headers)) };
   }
 }
+
+/** The largest zip downloaded to take one file out of it. */
+const MAX_ZIP_BYTES = 1024 * 1024 * 1024;
+const ZIP_CACHE_MS = 2 * 60 * 1000;
 
 export async function fetchBytes(site: SiteId, url: string, maxBytes: number, headers?: Record<string, string>) {
   const res: Response = await request(site, url, { raw: true, headers: { accept: "*/*", ...headers }, timeoutMs: 120000 });

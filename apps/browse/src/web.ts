@@ -226,7 +226,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
           res.writeHead(302, { location: link.url, "cache-control": "no-store", ...security });
           return res.end();
         }
-        const f = await fetchBytes(r.site, link.url, 512 * 1024 * 1024, link.headers);
+        const f = link.zipEntry ? await svc.fetchFile(r.site, r.id, fileId, 512 * 1024 * 1024) : await fetchBytes(r.site, link.url, 512 * 1024 * 1024, link.headers);
         res.writeHead(200, {
           "content-type": f.contentType,
           "content-length": String(f.size),
