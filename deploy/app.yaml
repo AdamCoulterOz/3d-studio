@@ -10,7 +10,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/studio-model
-    REF: "caa45b2f75e47fa87474eec0aee753157cbd7abb"
+    REF: "25306d7f2bb0d56a84b6fa755832fcc74cf796e3"
     DIR: .
 mcp:
   port: 3000
