@@ -10,7 +10,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/3d-studio
-    REF: "PIN-AFTER-MERGE"
+    REF: "42d473a3385c45a5e88523854178d3c1f7868564"
     DIR: apps/model
 mcp:
   port: 3000
