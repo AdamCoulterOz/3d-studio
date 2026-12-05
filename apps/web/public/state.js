@@ -58,11 +58,11 @@ function shape(w) {
 
 // ---------- printers ----------
 // Print's web API. Until that app offers one, available stays false and the page says so.
-export const print = { available: null, printers: [], queue: [], revision: null, error: null };
+export const print = { available: null, printers: [], queue: [], error: null };
 let printTimer = null, printLoading = null;
 export function loadPrint() {
   printLoading ??= Promise.all([api("print/api/printers"), api("print/api/queue")])
-    .then(([p, q]) => { Object.assign(print, { available: true, printers: p.printers || [], queue: q.items || [], revision: q.revision ?? null, error: null }); },
+    .then(([p, q]) => { Object.assign(print, { available: true, printers: p.printers || [], queue: q.items || [], error: null }); },
       (e) => { if (e.status === 404 || e.status === 502) print.available = false; else print.error = e.message; })
     .finally(() => { printLoading = null; changed(); });
   return printLoading;

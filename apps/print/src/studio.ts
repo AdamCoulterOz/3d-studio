@@ -5,6 +5,8 @@
  * printer checks as print_3mf called by a person.
  */
 import fs from "node:fs";
+import { createServer, type Server } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { BAMBU_MODEL_PRESETS, colourNames, type BambuPrinterMCPServer, type ServerExtension } from "bambu-printer-mcp/dist/index.js";
@@ -24,6 +26,7 @@ import { readPrinter } from "./drying/reading.js";
 import { DryingError, DryingStore } from "./drying/store.js";
 import { DRYING_COMMAND_EVENT, DRYING_EVENT, dryingTools, handleDryingTool, isDryingTool } from "./drying/tools.js";
 import { STUDIO_ANNOTATIONS } from "./annotations.js";
+import { createPrintWeb, readLive, type WebPrinter } from "./web.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -35,6 +38,7 @@ export class Studio implements ServerExtension {
   private link?: HomeAssistantLink;
   private queueTools?: QueueTools;
   private libraryCache: { at: number; spools: Array<Record<string, any>> } | undefined;
+  private web?: Server;
 
   constructor(private readonly env: Env) {}
 
@@ -70,12 +74,57 @@ export class Studio implements ServerExtension {
       this.drying.start(Number.isFinite(seconds) && seconds > 0 ? seconds : 60);
     }
     this.link?.listen();
+    this.startWeb();
+  }
+
+  /**
+   * The web API for 3D Studio's Print and Printers screens, on WEB_PORT when that is set.
+   * It reads through the same engine tools as everything else here, and its three
+   * presses go to the queue dispatcher with the view the page showed.
+   */
+  private startWeb(): void {
+    const port = Number(this.env.WEB_PORT);
+    if (!Number.isInteger(port) || port <= 0 || this.web) return;
+    const behindLabApp = this.env.MCP_HTTP_PLATFORM_AUTH === "1";
+    const queue = () => { if (!this.queue) throw new QueueError("The print queue is not set up on this server."); return this.queue; };
+    const handler = createPrintWeb({
+      printers: () => this.printers(),
+      live: async printer => {
+        const status = await this.server.readTool("get_printer_status", { printer: printer.serial, detail: "full" });
+        const raw = status.raw && typeof status.raw === "object" ? status.raw : {};
+        const reported = status.status ?? raw.gcode_state;
+        const state = status.connected === false ? null : typeof reported === "string" && /^[A-Za-z_]{1,32}$/.test(reported) ? reported.toUpperCase() : null;
+        const trays = state === null ? [] : await this.trays(printer).catch(() => []);
+        return readLive(state, raw, trays);
+      },
+      snapshot: printer => this.queue?.snapshot(printer),
+      jobs: printer => (this.queue?.store.read().printers[printer.serial]?.jobs ?? []).map(job => ({
+        id: job.id, name: job.name, workspace: job.workspace ?? null, path: null, quantity: job.quantity, completed: job.completed,
+        state: job.state, detail: job.detail, minutes: job.setup.estimate.minutes })),
+      confirm: (serial, revision) => queue().confirm(serial, { view: { revision } }),
+      control: (serial, action, revision) => queue().control(serial, action, { revision }),
+      // Off unless asked for: reading a camera is slow and has not been tried from this page on every printer yet.
+      ...(this.env.PRINT_WEB_CAMERA === "1" ? { camera: (printer: WebPrinter) => this.cameraPicture(printer) } : {}),
+    }, { requireUser: behindLabApp });
+    this.web = createServer((req, res) => { void handler(req, res); });
+    this.web.on("error", error => console.error(`[Print web] ${error.message}`));
+    this.web.listen(port, this.env.WEB_HOST ?? (behindLabApp ? "0.0.0.0" : "127.0.0.1"), () => console.error(`[Print web] API on port ${port}`));
+  }
+
+  private async cameraPicture(printer: WebPrinter): Promise<Buffer | undefined> {
+    const file = path.join(os.tmpdir(), `print-camera-${printer.serial}-${newQueueId(4)}.jpg`);
+    try {
+      const result = await this.server.callTool("camera_snapshot", { printer: printer.serial, save_path: file, timeout_ms: 15_000 }, 30_000);
+      return result.isError || !fs.existsSync(file) ? undefined : fs.readFileSync(file);
+    } finally { fs.rmSync(file, { force: true }); }
   }
 
   stop(): void {
     this.queue?.stop();
     this.drying?.stop();
     this.link?.stop();
+    this.web?.close();
+    this.web = undefined;
   }
 
   private get server(): BambuPrinterMCPServer {

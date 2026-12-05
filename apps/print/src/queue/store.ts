@@ -51,6 +51,8 @@ export interface QueueJob {
   id: string;
   name: string;
   project: string | null;
+  /** The workspace the plate was queued from, so the web page can show a job's prints together. Absent on older jobs. */
+  workspace?: string | null;
   plate_index: number;
   quantity: number;
   completed: number;

@@ -392,6 +392,7 @@ export class QueueTools {
         const project = await this.source(entry, "project_workspace_id", "project_artifact_id");
         const job: QueueJob = {
           id, name: text(entry.name)?.slice(0, 120) ?? source.filename.replace(/(\.gcode)?\.3mf$/i, ""), project: text(entry.project)?.slice(0, 120) ?? null,
+          workspace: text(entry.workspace_id)?.slice(0, 64) ?? null,
           plate_index: plateIndex, quantity, completed: 0,
           file: store.keepFile(id, source.file_path, source.filename, checked.sha256),
           project_file: project ? store.keepFile(id, project.file_path, project.filename, null) : null,

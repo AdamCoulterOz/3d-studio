@@ -5,7 +5,7 @@ import { $, $$, esc, icon, duration, api, toast } from "../lib.js";
 import * as state from "../state.js";
 
 const STATE = { printing: ["Printing", "accent"], paused: ["Paused", "warn"], ready: ["Ready", "good"], finished: ["Finished", "good"], error: ["Needs attention", "bad"], offline: ["Offline", ""] };
-const QUEUE = { printing: ["Printing", "accent"], waiting: ["Waiting", ""], needs_setup: ["Needs setup", "warn"], ready: ["Ready to send", "good"], held: ["On hold", ""], failed: ["Didn't start", "bad"] };
+const QUEUE = { printing: ["Printing", "accent"], waiting: ["Waiting", ""], needs_setup: ["Needs setup", "warn"], starting: ["Starting", "accent"], held: ["On hold", ""], failed: ["Didn't start", "bad"] };
 
 function printerCard(p) {
   const [word, tone] = STATE[p.state] || [p.state || "Unknown", ""], j = p.job;
@@ -18,15 +18,18 @@ function printerCard(p) {
       ${p.trays?.length ? `<div><span>Filament</span><b class="ams">${p.trays.map((t) => `<i style="background:${/^#[0-9a-f]{6}$/i.test(t.color || "") ? t.color : "transparent"}" title="${esc([t.material, t.name].filter(Boolean).join(" · "))}"></i>`).join("")}</b></div>` : ""}</div></article>`;
 }
 
+// A press names the printer and the view of its queue this page was showing; the Print app refuses any other.
+const press = (q) => `data-printer="${esc(q.printer_id)}" data-rev="${esc(q.revision || "")}"`;
+
 function queueRows(items, withWorkspace) {
   const names = new Map((state.workspaces.list || []).map((w) => [w.id, w.name]));
   return items.map((q, i) => {
     const [word, tone] = QUEUE[q.state] || [q.state || "", ""];
     return `<div class="item"><span class="pos">${i + 1}</span><div class="grow"><b>${esc(q.name)}</b><span class="small muted">${esc([withWorkspace && q.workspace ? names.get(q.workspace) || q.workspace : "", q.printer, q.minutes ? duration(q.minutes) : ""].filter(Boolean).join(" · "))}</span></div>
       <span class="chip ${tone}">${esc(q.state === "printing" && q.percent != null ? `Printing ${Math.round(q.percent)}%` : word)}</span>
-      ${q.can?.includes("confirm") ? `<button class="btn sm primary" data-act="confirm" data-id="${esc(q.id)}">Printer is ready, send it</button>` : ""}
-      ${q.can?.includes("pause") ? `<button class="btn sm" data-act="pause" data-id="${esc(q.id)}">Pause</button>` : ""}${q.can?.includes("resume") ? `<button class="btn sm" data-act="resume" data-id="${esc(q.id)}">Resume</button>` : ""}
-      ${q.needs?.length ? `<ul class="needs">${q.needs.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`;
+      ${q.can?.includes("confirm") ? `<button class="btn sm primary" data-act="confirm" ${press(q)}>Printer is ready, send it</button>` : ""}
+      ${q.can?.includes("pause") ? `<button class="btn sm" data-act="pause" ${press(q)}>Pause queue</button>` : ""}${q.can?.includes("resume") ? `<button class="btn sm" data-act="resume" ${press(q)}>Resume queue</button>` : ""}
+      ${q.needs?.length ? `<ul class="needs">${q.needs.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : q.detail ? `<p class="needs small muted">${esc(q.detail)}</p>` : ""}</div>`;
   }).join("");
 }
 
@@ -35,7 +38,7 @@ function wire(el) {
     const act = b.dataset.act;
     if (act === "confirm" && !confirm("Is the bed clear and everything on the list done? The print starts straight away.")) return;
     b.disabled = true;
-    try { const r = await api(`print/api/queue/${encodeURIComponent(b.dataset.id)}/${act}`, { body: { revision: state.print.revision } }); toast(r.message || "Done."); }
+    try { const r = await api(`print/api/printers/${encodeURIComponent(b.dataset.printer)}/queue/${act}`, { body: { revision: b.dataset.rev } }); toast(r.message || "Done."); }
     catch (e) { toast(e.message); }
     state.loadPrint();
   });

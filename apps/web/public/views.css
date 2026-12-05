@@ -90,3 +90,4 @@ button.new { font: inherit; cursor: pointer; }
   .plate { grid-template-columns: 96px minmax(0, 1fr); }
   .log time { width: 84px; }
 }
+.queue p.needs { padding-left: 0; }
