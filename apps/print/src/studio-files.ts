@@ -39,7 +39,7 @@ export class StudioFiles {
       const abs = await this.store.resolve(workspace, rel);
       const latest = (await this.store.log(workspace)).filter(entry => entry.path === rel).pop();
       if (!latest || latest.action === "remove" || typeof latest.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(latest.sha256)) {
-        throw new StudioFileError(`${rel} has no SHA-256 in workspace ${workspace}'s log, so Print cannot check its copy. Hand the plate over from Slice (workspace_export_print_plates with studio_workspace).`);
+        throw new StudioFileError(`${rel} has no SHA-256 in workspace ${workspace}'s log, so Print cannot check its copy. Save the plate from Slice with slice_export_plates.`);
       }
       await fs.mkdir(this.copies, { recursive: true, mode: 0o700 });
       await this.prune();
