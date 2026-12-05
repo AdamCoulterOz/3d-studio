@@ -1,8 +1,7 @@
 # Slice
 
 A hosted OrcaSlicer for 3D Studio: agents open a workspace's models, pick printer, filament and
-process presets, slice, and hand verified plates to Print. MCP at `https://mcp.adamcoulter.au/slicer`
-(becoming `/slice`).
+process presets, slice, and hand verified plates to Print. MCP at `https://mcp.adamcoulter.au/slice`.
 
 OrcaSlicer's own MCP server does the slicing; it is part of upstream OrcaSlicer. This app adds the
 gateway in front of it: one Orca process per workspace, sign-in behind lab-app, and the export store

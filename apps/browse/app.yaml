@@ -6,8 +6,8 @@
 # the commit in REF, from the folder DIR.
 apiVersion: homelab/v1
 owner: 3d-printing
-name: models
-display: { name: Model search, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/manyfold.svg }
+name: browse
+display: { name: Browse, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/manyfold.svg }
 build:
   dockerfile: Dockerfile
   args:
@@ -17,14 +17,14 @@ build:
 mcp:
   port: 3000
   path: /mcp
-  scopes: [models.read]
+  scopes: [browse.read]
   guide:
     summary: >-
       Use to find, compare and download 3D models from Printables, MakerWorld and Thingiverse together, judge them on engineering evidence, and add their files straight into a 3D Studio workspace.
     body: |
       # Finding models
 
-      The `models` MCP server (model search) searches Printables, MakerWorld and Thingiverse together. Use it whenever the person wants to find, compare or download a model, rather than guessing at site URLs.
+      The `browse` MCP server (3D Studio's Browse app) searches Printables, MakerWorld and Thingiverse together. Use it whenever the person wants to find, compare or download a model, rather than guessing at site URLs.
 
       Pick models for how well they are engineered, not for how popular they are. Likes, downloads and makes show that people looked at or printed a model. They don't show that it works. Use popularity only to break a tie and to judge how much the comments can tell you.
 
@@ -78,7 +78,7 @@ mcp:
       ### 4. Assess each shortlisted model
 
       - **Geometry:** does the shape actually do the job? Follow the load through the part. Look for thin walls or pins at stress points, layer lines running across the load (weak) instead of along it, supports needed on surfaces that have to be smooth or accurate, and sharp inside corners where it will crack.
-      - **Tolerances:** are clearances stated, or are there size variants? Sliding and press fits on FDM usually need clearance designed in. Check the parts that meet real objects (hardware, a roll, a hand) against the measurements in the criteria. For fits and flexing parts, use the printer service's `fdm_fit` and `fdm_flexures` guidance (the `design_guidance` tool where prompts aren't available).
+      - **Tolerances:** are clearances stated, or are there size variants? Sliding and press fits on FDM usually need clearance designed in. Check the parts that meet real objects (hardware, a roll, a hand) against the measurements in the criteria. For fits and flexing parts, use the Print app's `fdm_fit` and `fdm_flexures` guidance (the `design_guidance` tool where prompts aren't available).
       - **Material suitability:** is the recommended material right for the use? PLA creeps under steady load and softens in heat (a hot car, near a heater). PETG is tougher and slightly flexible. ASA or ABS suits outdoor and hot spots. TPU suits grips and parts that must bend. A spring or snap feature designed for PETG may crack in PLA.
       - **Ergonomics:** is it comfortable and safe to use as intended? Check grip size, sharp or exposed edges, how much force it takes, one-handed use, and whether it matches the person's hand or setup.
       - **Demonstrated function:** has someone shown it working for its real job (photo, video or a clear comment), ideally after real use? A render or "printed fine" is not proof it works.

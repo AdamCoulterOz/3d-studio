@@ -1,7 +1,7 @@
 # Print
 
 Runs the home Bambu printers (X2D and A1) for 3D Studio: status, camera, AMS and drying, the print
-queue, and printing. MCP at `https://mcp.adamcoulter.au/printer` (becoming `/print`).
+queue, and printing. MCP at `https://mcp.adamcoulter.au/print`.
 
 Print has two parts:
 

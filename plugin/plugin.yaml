@@ -1,7 +1,60 @@
-# The 3D Printing plugin lab-app publishes (publish_plugin): the three MCP
-# apps' guides as skills and their MCPs as connectors, in one plugin.
+# The 3D Studio plugin lab-app publishes (publish_plugin): each of the five MCP
+# apps' guides as a skill and its MCP as a connector, plus one shared skill
+# (`studio`) on how a job moves between them. Bump nothing here: lab-app gives
+# the plugin a new version whenever an app, a guide or this bundle changes.
 owner: 3d-printing
-name: 3d-printing
-display: { name: 3D Printing, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/bambu-lab.svg }
-description: Find models on Printables, MakerWorld and Thingiverse, slice them in a hosted OrcaSlicer, and prepare, queue and print them on the home Bambu Lab printers.
-apps: [printer, slicer, models]
+name: 3d-studio
+display: { name: 3D Studio, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/bambu-lab.svg }
+description: >-
+  3D Studio: one workspace per job, where you find models on Printables, MakerWorld and Thingiverse (Browse),
+  design parts in code-CAD (Model), slice them in a hosted OrcaSlicer (Slice) and queue and print them on the
+  home Bambu Lab printers (Print).
+apps: [workspace, browse, model, slice, print]
+skills:
+  - name: studio
+    summary: >-
+      Use for any 3D printing job that goes from an idea or a found model to a finished print, to know which
+      3D Studio app (Workspace, Browse, Model, Slice, Print) does each step and how files move between them.
+    body: |
+      # 3D Studio: how a job moves between the apps
+
+      3D Studio is five apps that work on one job together. Each has its own connector and its own skill;
+      read that skill before using its tools.
+
+      | Step | App (connector) | What it does |
+      |---|---|---|
+      | Start | Workspace (`workspace`) | Makes the job's folder. Every other app takes its ID. |
+      | Find | Browse (`browse`) | Searches Printables, MakerWorld and Thingiverse; adds a model's files to the workspace. |
+      | Design | Model (`model`) | Parametric build123d designs, measured and rendered, with a live viewer link. |
+      | Slice | Slice (`slice`) | A hosted OrcaSlicer: presets, plates, supports, multicolour. |
+      | Print | Print (`print`) | The Bambu printers: status, camera, AMS and drying, the print queue, printing. |
+
+      People see the same job at https://studio.adamcoulter.au, one web page for all five apps.
+
+      ## The usual path
+
+      1. **Workspace first.** `workspace_list` to reuse a workspace that fits the job, else `workspace_create`.
+         Keep its ID for the whole job and pass it to every app.
+      2. **Find or design.** Browse's `add_to_workspace` saves a model's files into `sources/`. Model's
+         `model_build` saves a design in `design/<name>/`, and `model_open` opens a found STL or STEP from
+         `sources/` to measure or change it.
+      3. **Slice.** Follow the Slice skill. Choose the printer first (Print's `list_configured_printers`) and
+         slice for hardware and filament the person owns (Print's `get_print_capabilities`).
+      4. **Hand plates to Print.** Slice's `workspace_export_print_plates`, then Print's
+         `workspace_adopt_export` for each receipt, then inspect each plate on Print for the printer it will
+         run on.
+      5. **Queue or print.** Prefer Print's queue (`queue_add`, with `studio_workspace` and `studio_path` so the
+         web page shows the print with its job). Printing is a separate, explicit request from the person.
+
+      ## Rules that hold across apps
+
+      - **Files never pass through the conversation.** Apps read each other's files by workspace ID and path.
+        Don't download a file to move it from one app to another.
+      - **Each app writes only its own folder** (`sources/`, `design/`, `slice/`); nothing overwrites a file.
+      - **Preparing is not printing.** Finding, designing, slicing and queueing end with a report of what is
+        ready. Only Print sends a job to a printer, and only when the person asks for that print.
+      - **Check the bed before a print.** Print's checks and the person's own confirmation that the bed is
+        clear come first. Prepare and send are separate steps.
+      - **Keep the X2D in cloud mode**; never switch a printer to LAN-only.
+      - If a connector is missing or needs sign-in, say which app is missing and ask the person to sign in
+        to it; don't work around it with another app's tools.
