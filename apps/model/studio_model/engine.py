@@ -99,6 +99,16 @@ class Engine:
         name = design_name(name)
         if mode not in ("solid", "mesh"):
             raise BuildError("INVALID_ARGUMENT", "mode must be solid or mesh.")
+        # Read the saved design only while holding the lock, so a queued edit
+        # starts from the latest finished build instead of a stale copy.
+        if not self.lock.acquire(timeout=timeout_s):
+            raise BuildError("BUSY", "Another build is still running; try again shortly.")
+        try:
+            return self._build_saved(ws, name, script, parameters, inputs, mode, timeout_s)
+        finally:
+            self.lock.release()
+
+    def _build_saved(self, ws, name, script, parameters, inputs, mode, timeout_s) -> dict:
         ddir = self.ws.design_dir(ws, name)
         saved_script, saved_params, saved_inputs = ddir / f"{name}.py", ddir / f"{name}.parameters.json", ddir / f"{name}.inputs.json"
         if script is None:
@@ -125,12 +135,7 @@ class Engine:
                 previous = json.loads(saved_params.read_text())
             except ValueError:
                 previous = {}
-        if not self.lock.acquire(timeout=timeout_s):
-            raise BuildError("BUSY", "Another build is still running; try again shortly.")
-        try:
-            return self._build(ws, name, ddir, script, previous, parameters or {}, inputs or {}, resolved, mode, timeout_s)
-        finally:
-            self.lock.release()
+        return self._build(ws, name, ddir, script, previous, parameters or {}, inputs or {}, resolved, mode, timeout_s)
 
     def _build(self, ws, name, ddir, script, previous, overrides, inputs, resolved, mode, timeout_s) -> dict:
         started = time.monotonic()
