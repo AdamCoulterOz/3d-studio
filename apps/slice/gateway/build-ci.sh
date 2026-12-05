@@ -6,6 +6,8 @@ if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hoste
   echo 'This build requires a disposable GitHub-hosted Linux x64 Actions runner.' >&2
   exit 1
 fi
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly here
 readonly orca_main_commit=6b79a61ff323a03f67c5778a00019f6744986389
 readonly orca_mcp_commit=bff0641b288acc115b5ee8cb36e2f5568b855f28
 readonly orca_commit=b1b1fb328d66a3f7f48110dd7612f8592179a6d0
@@ -26,17 +28,18 @@ printf 'Disk after reclaim:\n'
 df -h / "$GITHUB_WORKSPACE"
 free -h
 
-# Verify the exact reviewed source retained by this fork. The source image keeps
-# an actual Git checkout because the upstream dependency CMake logic requires
-# Git and selects dependency patches from repository-aware paths.
-git fetch --no-tags --depth=1 origin "$orca_commit"
+# Verify the exact reviewed source retained by the OrcaSlicer fork. The source
+# image keeps an actual Git checkout because the upstream dependency CMake logic
+# requires Git and selects dependency patches from repository-aware paths. The
+# fork is named explicitly: this script runs from a 3d-studio checkout.
+git fetch --no-tags --depth=1 "$orca_source_repository" "$orca_commit"
 test "$(git rev-parse "$orca_commit")" = "$orca_commit"
 test "$(git rev-parse "$orca_commit^{tree}")" = "$orca_source_tree"
 
 # A minimal build-only Dockerfile avoids coupling CI to runtime image changes.
 docker build --progress=plain --platform linux/amd64 --target build --tag orca-pinned-ci:local \
   --build-arg "ORCA_SOURCE_REPOSITORY=$orca_source_repository" \
-  --file "$GITHUB_WORKSPACE/deploy/orca/build-source.Dockerfile" "$temp_dir"
+  --file "$here/build-source.Dockerfile" "$temp_dir"
 # Check the uncompressed payload before copying or uploading it. The build
 # image and its dependency tree are deliberately excluded from the artifact.
 docker run --rm --entrypoint /bin/bash orca-pinned-ci:local -c '

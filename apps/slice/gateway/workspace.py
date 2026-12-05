@@ -103,12 +103,16 @@ class Workspace:
             for offset,plate in enumerate(plates):
                 filename=f'print-plate-{plate + 1}-{secrets.token_hex(8)}.gcode.3mf'
                 artifact=self.export_store.artifacts/workspace_id/filename
+                def settled(what):
+                    # A probe that fails leaves Orca's state unknown, the same as one
+                    # that sees work still running: stop, keeping earlier receipts.
+                    try: idle=self.backend.publication_idle(gen)
+                    except (OSError, RuntimeError, ValueError) as exc: raise _ExportUnsettled(f'could not check that Orca settled: {exc}') from exc
+                    if not idle: raise _ExportUnsettled(what)
                 try:
-                    if not self.backend.publication_idle(gen):
-                        raise _ExportUnsettled('workspace has jobs or dialogs')
+                    settled('workspace has jobs or dialogs')
                     export(gen,plate,str(artifact))
-                    if not self.backend.publication_idle(gen):
-                        raise _ExportUnsettled('Orca export has jobs or dialogs')
+                    settled('Orca export has jobs or dialogs')
                     self._single_print_plate(artifact,plate)
                     def commit(action):
                         with self.lock:

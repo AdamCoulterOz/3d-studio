@@ -78,5 +78,5 @@ jobs:
           python-version: "3.12"
       - name: Test the gateway
         working-directory: apps/slice/gateway
-        # test_linux_process needs a real desktop session bus; run it by hand.
-        run: python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace
+        # test_linux_process starts and kills real processes and a session bus.
+        run: sudo apt-get install -y --no-install-recommends dbus && python -m unittest test_bundle test_exports test_gateway test_protocol test_storage test_workspace test_linux_process

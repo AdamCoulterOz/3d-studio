@@ -192,6 +192,21 @@ class ExportTests(unittest.TestCase):
         self.assertEqual([entry['source_plate_index'] for entry in result['failures']],[0,1])
         self.assertEqual(calls,[0])
         self.assertIn('not attempted',result['failures'][1]['error'])
+    def test_a_failed_idle_probe_keeps_earlier_receipts(self):
+        self._active_export_workspace(); calls=[]; probes=iter((True,True))
+        def export(generation,plate,path):
+            calls.append(plate)
+            self._write_plate(path,plate)
+        def idle(gen):
+            try: return next(probes)
+            except StopIteration: raise RuntimeError('native error') from None
+        self.backend.publication_idle=idle
+        result=self.w.export_print_plates(self.wid,[0,1],export)
+        self.assertEqual([entry['source_plate_index'] for entry in result['exports']],[0])
+        self.assertEqual([entry['source_plate_index'] for entry in result['failures']],[1])
+        self.assertIn('could not check that Orca settled',result['failures'][0]['error'])
+        self.assertEqual(calls,[0])
+        self.assertEqual(self.w.state,'active')
     def test_export_print_plates_exclusively_owns_workspace_during_publication(self):
         self._active_export_workspace(); entered=threading.Event(); release=threading.Event(); results=[]
         def export(generation,plate,path):

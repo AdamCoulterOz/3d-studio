@@ -38,6 +38,11 @@ class ProcessSnapshotTests(unittest.TestCase):
                     self.assertFalse(backend.stop(1));self.assertTrue(backend.current['unsettled']);kill.assert_not_called()
                     self.assertFalse(backend.stop(1));kill.assert_not_called()
 
+def probed_backend(*args,**kwargs):
+    """A backend whose native tool catalog is already probed, as the gateway's own startup does."""
+    backend=OrcaBackend(*args,**kwargs); backend.set_native_tools({'tools':[{'name':'app_wait'},{'name':'project_save'}]})
+    return backend
+
 @unittest.skipUnless(sys.platform=='linux' and Path('/proc/self/stat').exists(), 'requires Linux procfs')
 class ProcDisappearanceWitnessTests(unittest.TestCase):
     def test_open_stat_then_reap_returns_esrch_and_snapshot_skips_it(self):
@@ -60,7 +65,7 @@ class LinuxProcessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             script=Path(d)/'fake_harness.py'
             script.write_text('''import json,os,subprocess,sys\napp=subprocess.Popen([sys.executable,"-c","import time; time.sleep(300)"],start_new_session=True)\ndisplay=subprocess.Popen([sys.executable,"-c","import time; time.sleep(300)"],start_new_session=True)\nwith open(os.environ["ORCA_MCP_SESSION"],"w") as f: json.dump({"pid":app.pid,"display_server_pid":display.pid},f)\n''')
-            backend=OrcaBackend(d,harness=str(script),binary='/unused')
+            backend=probed_backend(d,harness=str(script),binary='/unused')
             wid='c'*43; backend.create(wid)
             artifact=Path(d)/'workspaces'/wid/'artifacts'/'kept.3mf'; artifact.write_bytes(b'fixture')
             try:
@@ -82,7 +87,7 @@ code=%r
 app=subprocess.Popen([sys.executable,'-c',code],start_new_session=True)
 with open(os.environ['ORCA_MCP_SESSION'],'w') as f: json.dump({'pid':app.pid},f)
 """ % code)
-            backend=OrcaBackend(d,harness=str(script),binary='/unused')
+            backend=probed_backend(d,harness=str(script),binary='/unused')
             wid='g'*43;backend.create(wid)
             try:
                 backend.start(1,'a'*64,wid);pgid=backend.current['pid']
@@ -106,7 +111,7 @@ with open(os.environ['ORCA_MCP_SESSION'],'w') as f: json.dump({'pid':app.pid},f)
 """)
             # Harness arguments are fixed, so use an embedded marker path.
             script.write_text(script.read_text().replace('sys.argv[1]],start_new_session=True)',repr(str(marker))+'],start_new_session=True)'))
-            backend=OrcaBackend(d,harness=str(script),binary='/unused'); wid='h'*43; backend.create(wid)
+            backend=probed_backend(d,harness=str(script),binary='/unused'); wid='h'*43; backend.create(wid)
             detached=None
             try:
                 backend.start(1,'a'*64,wid)
@@ -179,7 +184,7 @@ with open(os.environ['ORCA_MCP_SESSION'],'w') as f: json.dump({'pid':app.pid,'di
         from unittest.mock import patch
         for ignore in (False,True):
             with self.subTest(ignore_term=ignore),tempfile.TemporaryDirectory() as d:
-                wrapper,harness,output=self.fixture(d);backend=OrcaBackend(d,harness=str(harness),binary=str(wrapper));wid='s'*43;backend.create(wid)
+                wrapper,harness,output=self.fixture(d);backend=probed_backend(d,harness=str(harness),binary=str(wrapper));wid='s'*43;backend.create(wid)
                 env={'FIXTURE_OUTPUT':str(output),'DISPLAY':':fixture','FIXTURE_IGNORE_TERM':'1' if ignore else '0'}
                 with patch.dict(os.environ,env):
                     stop_attempted=False
