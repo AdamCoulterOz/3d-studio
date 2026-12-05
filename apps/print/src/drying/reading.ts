@@ -118,6 +118,8 @@ export function dryingPlan(unit: AmsReading): DryingPlan {
     if (!tray.bambu || !tray.filament_id) return { ready: false, reason: `${label} has no Bambu RFID tag, so its safe drying temperature is unknown.` };
     const recipe = DRYING_CATALOG[tray.filament_id];
     if (!recipe) return { ready: false, reason: `${label} has no known drying recipe.` };
+    // The tag's filament id must agree with the material and product the AMS reports, or the recipe may be for another filament.
+    if (tray.type !== recipe.type || tray.name !== recipe.brand) return { ready: false, reason: `${label} reports ${tray.type ?? "no material"} ${tray.name ?? ""}`.trimEnd() + `, which does not match its tag's ${recipe.name}, so its safe drying temperature is unknown.` };
     recipes.push(recipe);
   }
   const distortion = Math.min(...recipes.map(recipe => recipe.distortion));

@@ -16,7 +16,7 @@ const MIN = 60_000;
 const pla = (slot, extra = {}) => ({ id: String(slot), tray_info_idx: "GFA01", tray_type: "PLA", tray_sub_brands: "PLA Matte", tag_uid: "1ADB6FC000000100", ...extra });
 function raw({ state = "IDLE", humidity = 40, temp = 25, dryTime = 0, reasons = [], trays = [pla(0), pla(1), pla(2), pla(3)], ht = null } = {}) {
   const units = [{ id: "0", humidity_raw: String(humidity), temp: String(temp), dry_time: dryTime, dry_sf_reason: reasons, tray: trays }];
-  if (ht) units.push({ id: "128", humidity_raw: String(ht.humidity), temp: String(ht.temp), dry_time: ht.dryTime ?? 0, dry_sf_reason: [], tray: [{ id: "0", tray_info_idx: "GFS05", tray_type: "PLA-S", tray_sub_brands: "Support for PLA", tag_uid: "8A235FC100000100" }] });
+  if (ht) units.push({ id: "128", humidity_raw: String(ht.humidity), temp: String(ht.temp), dry_time: ht.dryTime ?? 0, dry_sf_reason: [], tray: [{ id: "0", tray_info_idx: "GFS05", tray_type: "PLA", tray_sub_brands: "Support For PLA/PETG", tag_uid: "8A235FC100000100" }] });
   return { gcode_state: state, ams_status: 0, ams: { tray_now: "255", ams: units } };
 }
 
@@ -62,9 +62,12 @@ test("the drying plan refuses unknown spools and keeps within the filaments' lim
   assert.equal(plan.keep_dry_max_temp, 45);
   const thirdParty = readPrinter(raw({ trays: [pla(0, { tag_uid: "0000000000000000" }), { id: "1" }, { id: "2" }, { id: "3" }] })).units[0];
   assert.match(dryingPlan(thirdParty).reason, /no Bambu RFID tag/);
-  const abs = readPrinter(raw({ trays: [pla(0, { tray_info_idx: "GFB00", tray_type: "ABS" }), { id: "1" }, { id: "2" }, { id: "3" }] })).units[0];
+  const abs = readPrinter(raw({ trays: [pla(0, { tray_info_idx: "GFB00", tray_type: "ABS", tray_sub_brands: "ABS" }), { id: "1" }, { id: "2" }, { id: "3" }] })).units[0];
   assert.match(dryingPlan(abs).full.refused, /does not list full drying/, "ABS full drying is not listed for the AMS 2 Pro");
   assert.equal(dryingPlan(abs).keep_dry_max_temp, 65, "keep-dry may still run below the ABS recipe temperature");
+  // A tag whose filament id disagrees with the reported material is not trusted.
+  const mismatch = readPrinter(raw({ trays: [pla(0, { tray_info_idx: "GFG02", tray_type: "PLA", tray_sub_brands: "PLA Basic" }), { id: "1" }, { id: "2" }, { id: "3" }] })).units[0];
+  assert.match(dryingPlan(mismatch).reason, /does not match its tag's Bambu PETG HF/);
   // A slot the report leaves out is unknown, not empty: whatever is there could need a cooler temperature.
   const partial = readPrinter(raw({ trays: [pla(0, { tray_info_idx: "GFG02", tray_type: "PETG" })] })).units[0];
   assert.equal(partial.trays[1].empty, false);

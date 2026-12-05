@@ -741,3 +741,21 @@ test("a job's source project is kept apart from its checked plate, whatever the 
   assert.equal(fs.readFileSync(keptPlate.path, "utf8"), "plate");
   assert.equal(keptProject.sha256, createHash("sha256").update("project").digest("hex"));
 });
+
+test("another print started while setup is asked for drops the request and asks again once the printer is free", async t => {
+  const { dispatcher, world, head } = await harness(t, [job("a")]);
+  await dispatcher.tick();
+  assert.equal(head().state, "awaiting_setup");
+  const first = head().setup_token;
+  world.state = "RUNNING";
+  await dispatcher.tick();
+  assert.equal(head().state, "queued");
+  assert.match(head().detail, /started another print/);
+  await assert.rejects(dispatcher.confirm("A1", { token: first }));
+  world.state = "FINISH";
+  await dispatcher.tick();
+  assert.equal(head().state, "awaiting_setup");
+  assert.notEqual(head().setup_token, first);
+  assert.ok(head().steps.some(step => step.kind === "clear_bed"), "the bed is asked to be cleared again");
+  assert.equal(world.prints.length, 0);
+});

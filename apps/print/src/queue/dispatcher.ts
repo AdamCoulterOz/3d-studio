@@ -146,6 +146,15 @@ export class QueueDispatcher {
       await this.attention(printer, head.id, "The server restarted while this print was starting, so it may or may not have begun. Check the printer.");
       return this.publish(printer);
     }
+    // Another print started while the person was preparing for this job: what they did (a clear bed above all)
+    // no longer holds. The request is dropped and asked for again, with fresh steps, once the printer is free.
+    if (head.state === "awaiting_setup" && status?.state && !FREE_STATES.has(status.state)) {
+      await this.store.update(state => {
+        const job = queueFor(state, printer.serial).jobs[0];
+        if (job?.id === head.id && job.state === "awaiting_setup") resetJob(job, `${printer.name} started another print, so it will ask for this one again when it is free.`);
+      });
+      return this.publish(printer);
+    }
     // A paused queue asks for and starts nothing more, but a copy already sent is still watched to its end.
     if (head.state !== "printing" && (queue.paused || head.state !== "queued")) return this.publish(printer);
     if (!status) return this.publish(printer);
