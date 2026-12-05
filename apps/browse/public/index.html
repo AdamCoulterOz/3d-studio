@@ -820,7 +820,8 @@ async function addToWs(state, files) {
   try {
     const r = await api("api/workspace/add", { body: { site: state.site, id: state.id, workspace: pick.value, files } });
     const n = r.added.length;
-    toast(`${n ? `Added ${n} file${n === 1 ? "" : "s"} to ${ws?.name || r.workspace}.` : "Nothing was added."}${r.skipped.length ? ` Skipped ${r.skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.` : ""}`);
+    const had = (r.already || []).length;
+    toast(`${n ? `Added ${n} file${n === 1 ? "" : "s"} to ${ws?.name || r.workspace}.` : had ? "" : "Nothing was added."}${had ? ` ${had === 1 ? "1 file was" : `${had} files were`} already there, so ${had === 1 ? "it wasn't" : "they weren't"} copied again.` : ""}${r.skipped.length ? ` Skipped ${r.skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.` : ""}`);
   } catch (err) { toast(err.message); }
   finally { buttons.forEach((b) => b.disabled = false); }
 }

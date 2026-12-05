@@ -17,6 +17,8 @@ export interface AddResult {
   workspace: string;
   model: { site: SiteId; id: string; title?: string; url?: string; license?: string };
   added: { file_id: string; name: string; path: string; size: number; sha256: string }[];
+  /** Files whose exact bytes were already in sources/: nothing new was written, path is the copy already there. */
+  already: { file_id: string; name: string; path: string; size: number; sha256: string }[];
   skipped: { file_id: string; name: string; reason: string }[];
 }
 
@@ -44,7 +46,7 @@ export async function addToWorkspace(svc: ModelSearch, store: WorkspaceStore, re
   if (chosen.length > MAX_FILES) throw new Error(`That is ${chosen.length} files; add at most ${MAX_FILES} at a time by naming file_ids.`);
 
   const model = { site: req.site, id: req.id, title: detail?.title, url: detail?.url, license: detail?.license };
-  const result: AddResult = { workspace: ws.id, model, added: [], skipped: [] };
+  const result: AddResult = { workspace: ws.id, model, added: [], already: [], skipped: [] };
   for (const f of chosen) {
     try {
       const opened = await svc.openFile(req.site, req.id, f.id, maxBytes);
@@ -58,7 +60,8 @@ export async function addToWorkspace(svc: ModelSearch, store: WorkspaceStore, re
         maxBytes,
         source: { site: req.site, model_id: req.id, file_id: f.id, title: model.title, url: model.url, license: model.license },
       });
-      result.added.push({ file_id: f.id, name, ...saved });
+      const { existing, ...where } = saved;
+      (existing ? result.already : result.added).push({ file_id: f.id, name, ...where });
     } catch (e) {
       result.skipped.push({ file_id: f.id, name: f.name, reason: (e as Error).message });
     }

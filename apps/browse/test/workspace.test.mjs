@@ -60,6 +60,11 @@ test("adds files to sources/ with where they came from, and refuses unknown work
   assert.deepEqual(again.added.map((a) => a.path), ["sources/a1.gcode"]);
   assert.equal(again.skipped[0].file_id, "f1");
   assert.deepEqual(svc.cancelled, ["f1"], "an oversized download is dropped, not read");
+  // Adding the same files again points to the copies already there.
+  const third = await addToWorkspace(fakeSearch(), store, { site: "printables", id: "1", workspace: id }, 1000);
+  assert.deepEqual(third.added, []);
+  assert.deepEqual(third.already.map((a) => a.path), ["sources/body.stl", "sources/plate.3mf"]);
+  assert.equal((await store.files(id, "sources")).length, 3);
   await assert.rejects(addToWorkspace(fakeSearch(), store, { site: "printables", id: "1", workspace: "no-such-ws" }, 1000), /no workspace/);
   await assert.rejects(addToWorkspace(fakeSearch(), store, { site: "printables", id: "1", workspace: id, fileIds: ["zz"] }, 1000), /No file zz/);
 });
