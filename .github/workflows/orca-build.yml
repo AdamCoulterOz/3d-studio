@@ -1,0 +1,62 @@
+name: orca-build
+
+# Builds the Slice app's OrcaSlicer bundle from the upstream commit pinned in
+# apps/slice/gateway/build-ci.sh and publishes it as a prerelease, which
+# apps/slice/gateway/Dockerfile.release turns into the runtime image.
+# Run it by pushing an orca-build-* tag, or by hand (the release is then
+# tagged orca-build-<short commit>). It takes hours, so it never runs on PRs.
+
+on:
+  push:
+    tags: ["orca-build-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-build
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the bundle
+        run: apps/slice/gateway/build-ci.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-dev-linux-amd64
+          path: orca-artifact/
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-dev-linux-amd64
+          path: orca-artifact
+      - name: Publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd orca-artifact
+          sha256sum -c orca-dev-linux-amd64.tar.gz.sha256
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then tag="${GITHUB_REF_NAME}"; else tag="orca-build-${GITHUB_SHA::7}"; fi
+          hash=$(cut -d' ' -f1 orca-dev-linux-amd64.tar.gz.sha256)
+          notes="OrcaSlicer bundle for the Slice app, built from 3D Studio commit ${GITHUB_SHA}.
+
+          Build the runtime image with apps/slice/gateway/Dockerfile.release and build args:
+          BUNDLE_TAG=${tag}
+          BUNDLE_SHA256=${hash}"
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" --notes "$notes" \
+            orca-dev-linux-amd64.tar.gz orca-dev-linux-amd64.tar.gz.sha256

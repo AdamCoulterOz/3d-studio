@@ -16,6 +16,10 @@ that hands plates to Print.
 - `app.yaml`: the lab-app record, including the agent guide (`mcp.guide`).
 - `Dockerfile`: the image lab-app builds. It starts from the `orca-base:a60b71a` image in lab-app's
   registry (a copy of the old slicer image) and adds the gateway files from `REPO` at `REF`, folder
-  `DIR`. The live app still takes them from the fork until it is switched over.
+  `DIR` (this repo, `apps/slice/gateway`).
 
 Next: build the base image from an upstream OrcaSlicer build, since Orca's MCP is now upstream.
+The `orca-build` workflow (`.github/workflows/orca-build.yml`, run by hand or by an `orca-build-*`
+tag) builds the pinned upstream commit with `gateway/build-ci.sh` and publishes the bundle as a
+prerelease; `gateway/Dockerfile.release` turns that into a runtime image. The live app moves to it
+only after that image is qualified.
