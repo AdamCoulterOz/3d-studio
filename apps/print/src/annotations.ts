@@ -11,6 +11,7 @@ export const STUDIO_ANNOTATIONS: Record<string, ToolAnnotations> = {
   get_print_capabilities: hints(true, false, true, true),
   printer_equipment: hints(false, false, true, false),
   printer_maintenance: hints(false, false, false, false),
+  plate_check: hints(true, false, true, true),
   queue_add: hints(false, false, false, false),
   queue_list: hints(true, false, true, false),
   queue_edit: hints(false, true, false, false),
