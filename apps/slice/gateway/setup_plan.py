@@ -173,3 +173,38 @@ def summary(planned):
     """What the agent is told: which filament number is which source and nozzle, and anything left undone."""
     return {'filaments':[{key:f[key] for key in ('filament','source','nozzle','material','product','colour','reel_id')} for f in planned['filaments']],
             **({'not_loaded':planned['skipped']} if planned['skipped'] else {}), **({'notes':planned['notes']} if planned['notes'] else {})}
+
+def _same(a, b): return str(a or '').strip().lower()==str(b or '').strip().lower()
+def _reel_view(reel): return {key:reel.get(key) for key in ('material','product','colour','reel_id')}
+
+def name_filaments(sliced, planned):
+    """A sliced plate's filaments (Print's plate_check `sliced_for.filaments`) with the source and product the workspace's
+    setup planned for each number. A filament whose material or colour is not what the setup holds on that number is left
+    as it is: the project brought its own."""
+    by={f['filament']:f for f in planned}; named=[]
+    for row in sliced if isinstance(sliced,list) else []:
+        if not isinstance(row,dict): continue
+        match=by.get(row.get('filament'))
+        if match and _same(match['material'],row.get('material')) and (not match['colour'] or not row.get('colour') or _same(match['colour'],row['colour'])):
+            row=dict(row,source=match['source'],reel_id=match['reel_id'],**({'name':match['product']} if match['product'] else {}))
+        named.append(row)
+    return named
+
+def reel_differences(named, planned, current):
+    """What must be loaded before a plate prints: each source the plate's filaments were planned on whose reel on the
+    printer now is another one. `named` is name_filaments' result; `current` is the printer's setup as it is now."""
+    by={f['source']:f for f in planned}
+    # A setup that could not be read says nothing about what is loaded, so it gives no differences.
+    if not isinstance(current,dict) or not isinstance(current.get('sources'),list): return []
+    now={s['source']:s.get('reel') for s in current['sources'] if isinstance(s,dict) and isinstance(s.get('source'),str)}
+    differences=[]
+    for row in named:
+        wanted=by.get(row.get('source')) if isinstance(row,dict) else None
+        if wanted is None: continue
+        loaded=now.get(wanted['source']); loaded=loaded if isinstance(loaded,dict) else None
+        if loaded is not None:
+            if wanted['reel_id'] and loaded.get('reel_id'): same=wanted['reel_id']==loaded['reel_id']
+            else: same=all(_same(wanted[key],loaded.get(key)) for key in ('material','product','colour'))
+            if same: continue
+        differences.append({'field':'sources.reel','source':wanted['source'],'current':_reel_view(loaded) if loaded else None,'needed':_reel_view(wanted)})
+    return differences

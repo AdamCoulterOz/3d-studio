@@ -76,5 +76,10 @@ Print's `printer_setup` answers three questions with this shape:
   `queue_edit` merges with what the job has, and refuses once the job is starting or printing.
 - Slice: `slice_set_setup` keeps each still-loaded source on its filament number; a newly loaded
   source takes the lowest number nothing holds.
+- Slice: `slice_ready_plates` adds to Print's `sliced_for.filaments` the `source`, `reel_id` and
+  product `name` the kept setup planned for each filament number (left alone when the file's material
+  or colour is not that setup's), and adds to `differs_from_now` one
+  `{field: "sources.reel", source, current, needed}` for each such source that holds another reel, or
+  none, on the printer now. Print's own `plate_check` reads only the file and reports neither.
 - Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
   holds one workspace at a time.
