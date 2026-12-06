@@ -55,7 +55,9 @@ button.new { font: inherit; cursor: pointer; }
 .problems { margin: 8px 0 0; padding-left: 18px; color: var(--bad); font-size: 14px; display: grid; gap: 4px; }
 .renders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .renders img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 7px; background: var(--stage); cursor: zoom-in; display: block; }
-.dl { display: flex; flex-wrap: wrap; gap: 6px; }
+.dl { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 100%; }
+/* The heading keeps a readable width; download buttons drop below it instead of squeezing it. */
+.head .grow { min-width: min(100%, 300px); }
 
 /* Slice */
 .plates { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
