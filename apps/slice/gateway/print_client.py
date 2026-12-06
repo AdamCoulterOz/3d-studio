@@ -4,6 +4,7 @@ lab-app gives an app that lists `calls: [print]` a LABAPP_TOKEN; Print sees the 
 the app `slice`, with no person signed in. Only reads are made here (printer_setup,
 plate_check); Slice never prints.
 """
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -25,7 +26,7 @@ class PrintClient:
             with self.opener(request,timeout=self.timeout) as response:
                 raw=response.read(8*1024*1024+1); kind=response.headers.get('Content-Type','')
                 sid=response.headers.get('Mcp-Session-Id')
-        except (urllib.error.URLError,OSError,ValueError) as exc: raise PrintUnavailable(f'the Print app could not be reached: {exc}') from exc
+        except (urllib.error.URLError,http.client.HTTPException,OSError,ValueError) as exc: raise PrintUnavailable(f'the Print app could not be reached: {exc}') from exc
         if len(raw)>8*1024*1024: raise PrintUnavailable('the Print app sent too large a reply')
         if not raw.strip(): return None,sid
         text=raw.decode('utf-8','replace')

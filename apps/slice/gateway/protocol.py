@@ -3,6 +3,7 @@ import copy
 import json
 import math
 import os
+import threading
 import time
 import setup_plan
 from print_client import PrintRefused, PrintUnavailable
@@ -94,6 +95,8 @@ class Router:
         self.workspace,self.cache,self.forward,self.clock=workspace,cache,forward,clock
         # The Print app (app-to-app) and the slicer's own filament profiles; both optional, and slice_open says so when a setup needs them.
         self.print_app,self.filaments=print_app,filaments or setup_plan.FilamentIndex()
+        # One setup is applied at a time: two at once would each add the filaments.
+        self.applying=threading.Lock()
         # Orca never reads or writes the shared workspaces directly, only copies.
         self.studio_root=os.path.realpath(studio_root) if studio_root else None
         catalog=cache.get(('tools/list',False),{})
@@ -170,6 +173,10 @@ class Router:
         wanted=args.get('setup')
         if wanted is None: return self.workspace.open_studio(studio,args.get('printer_model'),args.get('nozzle'))
         if args.get('printer_model') is not None or args.get('nozzle') is not None: raise WorkspaceError('pass setup, or printer_model and nozzle, not both')
+        if not self.applying.acquire(blocking=False): raise WorkspaceError('a setup is being applied in the slicer now; wait for that slice_open to answer')
+        try: return self._open_with_setup(request,headers,studio,wanted)
+        finally: self.applying.release()
+    def _open_with_setup(self, request, headers, studio, wanted):
         slot=self.workspace.slot(studio)
         stored=self.workspace.stored_setup(studio)
         pending=self.workspace.setup_pending(studio)

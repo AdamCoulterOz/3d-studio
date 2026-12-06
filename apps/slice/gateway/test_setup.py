@@ -246,6 +246,20 @@ class OpenTests(unittest.TestCase):
         router.print_app=FakePrint(dict(x2d_setup(),nozzles=[dict(n,diameter_mm=0.6) for n in x2d_setup()['nozzles']]))
         _,text=self.open(router,{'setup':'X2D'})
         self.assertIn('did not finish',text); self.assertIsNone(self.w.stored_setup(WS))
+    def test_a_second_setup_waits_its_turn(self):
+        router=self.router(FakePrint(x2d_setup())); answers=[]
+        inner=self.forward
+        def forward(generation,data,headers):
+            if json.loads(data)['params']['name']=='filament_list': answers.append(self.open(router,{'setup':'X2D'}))
+            return inner(generation,data,headers)
+        router.forward=forward
+        result,_=self.open(router,{'setup':'X2D'})
+        self.assertTrue(result['setup_applied']); self.assertEqual(self.filaments,3)
+        self.assertIn('being applied',answers[0][1])
+    def test_a_reply_cut_short_counts_as_print_being_away(self):
+        import http.client
+        def cut(request, timeout=None): raise http.client.IncompleteRead(b'')
+        with self.assertRaises(PrintUnavailable): PrintClient('https://mcp.example/print','t',opener=cut).call('plate_check',{})
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)
