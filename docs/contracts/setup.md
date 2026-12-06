@@ -55,6 +55,9 @@ Print's `printer_setup` answers three questions with this shape:
 
 - Slice: `slice_open {workspace, setup}` takes a printer name or `{printer, change}`, asks Print for
   the setup and puts a new workspace on it. The setup is kept with the slicer workspace.
+  `slice_open` on a workspace opened before, with or without `setup`, replies with the kept `setup`
+  and `filaments` (which number is which source) and changes nothing. `slice_close` replies
+  `closed` and `checkpointed`; `unfinished_outcome: unknown` is there only when no checkpoint was made.
 - Slice: `slice_set_setup {workspace, setup}` moves an open workspace to another setup of the same
   machine (build plate, nozzle material and flow, loaded reels) and replaces the kept setup. Slice
   reads the machine the project is on now; another printer model or nozzle size is a move (below).

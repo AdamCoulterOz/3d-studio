@@ -309,7 +309,10 @@ class Workspace:
             checkpointed=self.backend.checkpoint(gen) if can_checkpoint else False
             stopped=self.backend.stop(gen)
             checkpointed=bool(checkpointed and stopped and self.backend.commit_checkpoint(gen))
-            return {'closed':bool(stopped),'checkpointed':bool(checkpointed),'unfinished_outcome':'unknown'}
+            result={'closed':bool(stopped),'checkpointed':bool(checkpointed)}
+            # Only work that was not checkpointed has an outcome nobody can vouch for.
+            if not checkpointed: result.update(unfinished_outcome='unknown',note='The slicer was closed without a checkpoint, so work since the last one may be lost; check before repeating it.')
+            return result
         finally:
             with self.lock:
                 if self.generation==gen:
