@@ -13,7 +13,7 @@ import { QueueDispatcher, StaleCommandError, queueRevision } from "../dist/queue
 import { assertOwned, bedTypeArgument, hardwareSteps, isDue, maintenanceFor, markMaintenanceDone, recordPrint, samePlate } from "../dist/queue/equipment.js";
 import { HomeAssistantLink, homeAssistantConfig, notificationAction, parseNotificationAction } from "../dist/queue/home-assistant.js";
 import { planSetup, sameColour } from "../dist/queue/setup.js";
-import { QueueStore, queueFor, resetJob } from "../dist/queue/store.js";
+import { QueueStore, printArguments, queueFor, resetJob } from "../dist/queue/store.js";
 import { QueueTools } from "../dist/queue/tools.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -484,7 +484,7 @@ test("the revision follows what a command could act on, not the printer's own st
   assert.equal(base, queueRevision("S", structuredClone(queue), []));
   const changed = change => { const copy = structuredClone(queue); change(copy); return queueRevision("S", copy, []); };
   for (const change of [q => { q.paused = true; }, q => { q.jobs[0].setup_token = "2".repeat(16); }, q => { q.jobs[0].state = "starting"; }, q => { q.jobs.reverse(); },
-    q => { q.jobs.pop(); }, q => { q.jobs[1].quantity = 3; }, q => { q.jobs[0].completed = 1; }]) assert.notEqual(changed(change), base);
+    q => { q.jobs.pop(); }, q => { q.jobs[1].quantity = 3; }, q => { q.jobs[0].completed = 1; }, q => { q.jobs[0].print_options = { flow_calibration: "on" }; }]) assert.notEqual(changed(change), base);
   assert.notEqual(queueRevision("T", queue, []), base);
   assert.notEqual(queueRevision("S", queue, ["Wash the build plate"]), base);
   assert.equal(changed(q => { q.jobs[0].detail = "x"; q.jobs[0].saw_running = true; }), base);
@@ -597,9 +597,11 @@ test("the server offers the queue tools, keeps equipment and refuses a file that
   // A plate is named by its number from 1; the old zero-based name must agree when both are given.
   assert.match((await call("queue_add", { jobs: [{ file_path: sliced, plate: 2, plate_index: 0 }] })).text, /name different plates/);
   assert.match((await call("queue_add", { jobs: [{ file_path: sliced, plate: 0 }] })).text, /plate must be a whole number from 1/);
-  const added = await call("queue_add", { jobs: [{ file_path: sliced, plate: 1, quantity: 3, name: "Bracket", project: "Shelf" }] });
+  assert.match((await call("queue_add", { jobs: [{ file_path: sliced, print_options: { flow_calibration: true } }] })).text, /flow_calibration is auto, on or off/);
+  const added = await call("queue_add", { jobs: [{ file_path: sliced, plate: 1, quantity: 3, name: "Bracket", project: "Shelf", print_options: { flow_calibration: "on" } }] });
   assert.equal(added.error, false, added.text);
   const [queued] = added.body.added;
+  assert.deepEqual(queued.print_options, { flow_calibration: "on" });
   assert.deepEqual([queued.name, queued.quantity, queued.state, queued.setup.nozzle_diameters_mm, queued.setup.materials], ["Bracket", 3, "queued", [0.4], ["PLA"]]);
   assert.deepEqual(queued.setup.filaments.map(filament => [filament.position, filament.filament_id, filament.color]), [[0, "GFA00", "FFFFFF"]]);
   fs.rmSync(sliced);
@@ -611,6 +613,12 @@ test("the server offers the queue tools, keeps equipment and refuses a file that
   assert.match((await call("queue_add", { jobs: [{ file_path: path.join(dir, "wrong.gcode.3mf") }] })).text, /was refused for A1/);
   const edited = await call("queue_edit", { job_id: queued.id, quantity: 5 });
   assert.equal(edited.body.job.quantity, 5);
+  // Naming one option keeps the others the job already has.
+  const options = await call("queue_edit", { job_id: queued.id, print_options: { timelapse: true } });
+  assert.deepEqual(options.body.job.print_options, { flow_calibration: "on", timelapse: true });
+  assert.deepEqual(printArguments({ flow_calibration: "on", bed_leveling: "auto", nozzle_offset_calibration: "off", timelapse: true }),
+    { bed_leveling: false, auto_bed_leveling: 2, flow_calibration: true, auto_flow_cali: 1, auto_offset_cali: 0, timelapse: true });
+  assert.deepEqual(printArguments(undefined), {});
   assert.equal((await call("queue_list")).body.queues[0].copies_remaining, 5);
   const removed = await call("queue_edit", { job_id: queued.id, remove: true });
   assert.equal(removed.body.queue.jobs, 0);

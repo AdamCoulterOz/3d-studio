@@ -47,6 +47,28 @@ export interface SetupStep {
   task_id?: string;
 }
 
+/**
+ * The options a print is sent with, as Bambu Studio's Send dialog offers them. One left out is decided as that dialog would.
+ * The three calibrations are on, off or auto (the printer decides); the others are yes or no.
+ */
+export const PRINT_OPTION_MODES = ["auto", "on", "off"] as const;
+export type PrintOptionMode = typeof PRINT_OPTION_MODES[number];
+export const MODE_OPTIONS = ["bed_leveling", "flow_calibration", "nozzle_offset_calibration"] as const;
+export const FLAG_OPTIONS = ["vibration_calibration", "timelapse"] as const;
+export const PRINT_OPTIONS = [...MODE_OPTIONS, ...FLAG_OPTIONS] as const;
+export type PrintOptions = Partial<Record<typeof MODE_OPTIONS[number], PrintOptionMode>> & Partial<Record<typeof FLAG_OPTIONS[number], boolean>>;
+/** The same choices as print_3mf's arguments: Studio sends each calibration as a yes/no and as a number (off 0, on 1, auto 2). */
+export function printArguments(options: PrintOptions | undefined): Record<string, boolean | number> {
+  const sent: Record<string, boolean | number> = {};
+  const number = (mode: PrintOptionMode) => PRINT_OPTION_MODES.indexOf(mode) === 0 ? 2 : mode === "on" ? 1 : 0;
+  if (options?.bed_leveling) { sent.bed_leveling = options.bed_leveling === "on"; sent.auto_bed_leveling = number(options.bed_leveling); }
+  if (options?.flow_calibration) { sent.flow_calibration = options.flow_calibration === "on"; sent.auto_flow_cali = number(options.flow_calibration); }
+  if (options?.nozzle_offset_calibration) sent.auto_offset_cali = number(options.nozzle_offset_calibration);
+  if (options?.vibration_calibration !== undefined) sent.vibration_calibration = options.vibration_calibration;
+  if (options?.timelapse !== undefined) sent.timelapse = options.timelapse;
+  return sent;
+}
+
 export interface QueueJob {
   id: string;
   name: string;
@@ -72,6 +94,8 @@ export interface QueueJob {
     filaments: QueueFilament[];
     estimate: { minutes: number | null; grams: number | null };
   };
+  /** The send options the person chose for this job (flow calibration, bed levelling and so on). Absent: the printer's usual choices. */
+  print_options?: PrintOptions;
   state: JobState;
   /** Why the job is waiting or stopped, in words a person can act on. */
   detail: string | null;

@@ -19,7 +19,7 @@ import { bedTypeArgument } from "./queue/equipment.js";
 import { HomeAssistantLink, TASK_CHECK_EVENT, homeAssistantConfig } from "./queue/home-assistant.js";
 import { QueueShare } from "./queue/share.js";
 import { rgb as queueRgb, type LoadedTray } from "./queue/setup.js";
-import { QueueError, QueueStore, newId as newQueueId } from "./queue/store.js";
+import { QueueError, QueueStore, newId as newQueueId, printArguments, type PrintOptions } from "./queue/store.js";
 import { QueueTools, isQueueTool, libraryReels, queueTools } from "./queue/tools.js";
 import { DryingController } from "./drying/controller.js";
 import { readPrinter } from "./drying/reading.js";
@@ -215,7 +215,7 @@ export class Studio implements ServerExtension {
     }));
   }
 
-  private async print(printer: PrinterRef, job: { file: { path: string; filename: string }; plate_index: number; setup: { bed_type: string | null } }, amsSlots: number[], signal?: AbortSignal): Promise<PrintResult> {
+  private async print(printer: PrinterRef, job: { file: { path: string; filename: string }; plate_index: number; setup: { bed_type: string | null }; print_options?: PrintOptions }, amsSlots: number[], signal?: AbortSignal): Promise<PrintResult> {
     // Each copy is sent under its own name, so a printer that keeps earlier jobs never sees a clash.
     // The name keeps the file's own ending, because print_3mf chooses how to send a file from it.
     const ending = /\.gcode\.3mf$/i.test(job.file.filename) ? ".gcode.3mf" : ".3mf";
@@ -226,6 +226,8 @@ export class Studio implements ServerExtension {
       const bedType = bedTypeArgument(job.setup.bed_type);
       const result = await this.server.callTool("print_3mf", {
         printer: printer.serial, three_mf_path: copy, plate_index: job.plate_index, ams_slots: amsSlots, ...(bedType ? { bed_type: bedType } : {}),
+        // What the person chose when queueing; anything left out is decided as for a direct print.
+        ...printArguments(job.print_options),
       }, 40 * 60_000, signal);
       if (!result.isError) return { ok: true };
       const outcome = result.structured?.printOutcome;
