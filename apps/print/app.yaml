@@ -13,7 +13,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/3d-studio
-    REF: "6bd63301442101ce9d2584877e2ad238fdcf6a83"
+    REF: "c89abdf75e44bd029fea3b8523a2005fff3a720d"
     DIR: apps/print
 mcp:
   port: 3000
