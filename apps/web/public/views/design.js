@@ -46,7 +46,7 @@ export function showDesign(el, id, wanted) {
     const m = mv.model?.materials?.find((x) => x.name === "edges"); if (!m) return;
     try { await m.ensureLoaded?.(); } catch { return; }
     m.setAlphaMode(showEdges ? "OPAQUE" : "BLEND");
-    m.pbrMetallicRoughness.setBaseColorFactor([0.012, 0.035, 0.045, showEdges ? 1 : 0]);
+    m.pbrMetallicRoughness.setBaseColorFactor([0.004, 0.012, 0.016, showEdges ? 1 : 0]);
   };
   mv.addEventListener("load", applyEdges);
   $("#dReset", el).onclick = () => { mv.cameraOrbit = "35deg 60deg auto"; mv.cameraTarget = "auto auto auto"; mv.fieldOfView = "auto"; mv.jumpCameraToGoal?.(); };
@@ -81,7 +81,9 @@ export function showDesign(el, id, wanted) {
         <p class="small muted" style="margin-top:10px">To change it, ask Claude. Each rebuild shows here by itself.</p></section>
       ${renders.length ? `<section class="card pad"><h3 style="margin-bottom:8px">Views</h3><div class="renders">${renders.map((f, i) => `<img loading="lazy" data-i="${i}" src="${esc(wsFile(id, f.path, true))}&v=${esc(tags[current] || "")}" alt="${esc(f.path.slice(f.path.lastIndexOf("/") + 1, -4))} view">`).join("")}</div></section>` : ""}`;
     $$(".renders img", el).forEach((img) => img.onclick = () => openViewer(renders.map((f) => ({ url: wsFile(id, f.path, true) + "&v=" + (tags[current] || ""), caption: f.path.slice(f.path.lastIndexOf("/") + 1, -4) })), +img.dataset.i));
-    const exports = files.filter((f) => /\.(step|stl|3mf|py)$/i.test(f.path) && !f.path.includes("/renders/"));
+    // Only the design's own current files: earlier scripts kept in versions/ and other subfolders are not offered.
+    const own = new RegExp(`^design/${current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/[^/]+\\.(step|stl|3mf|py)$`, "i"), rank = (f) => ["step", "stl", "3mf", "py"].indexOf(f.path.slice(f.path.lastIndexOf(".") + 1).toLowerCase());
+    const exports = files.filter((f) => own.test(f.path)).sort((a, b) => rank(a) - rank(b));
     $("#dl", el).innerHTML = exports.map((f) => `<a class="btn sm" href="${esc(wsFile(id, f.path))}">${icon("down")}${esc(/\.py$/i.test(f.path) ? "Script" : f.path.slice(f.path.lastIndexOf(".") + 1).toUpperCase())}</a>`).join("");
   };
 

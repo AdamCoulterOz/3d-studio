@@ -47,9 +47,9 @@ def _glbs(engine: Engine, ws: str) -> dict[str, tuple[Path, str]]:
 # A mid-tone teal, the colour of the build's own renders: light enough to show shadow, dark enough to show highlights.
 # (glTF colours are linear: this is sRGB #4f8ea3.) Edge lines are unlit, so they stay dark from every angle.
 FACE = {"name": "faces", "pbrMetallicRoughness": {"baseColorFactor": [0.078, 0.270, 0.367, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.55}, "doubleSided": True}
-EDGE = {"name": "edges", "pbrMetallicRoughness": {"baseColorFactor": [0.012, 0.035, 0.045, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0},
+EDGE = {"name": "edges", "pbrMetallicRoughness": {"baseColorFactor": [0.004, 0.012, 0.016, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0},
         "extensions": {"KHR_materials_unlit": {}}}
-EDGE_WIDTH = 0.0022  # an edge bar's width, as a share of the part's diagonal
+EDGE_WIDTH = 0.0045  # an edge bar's width, as a share of the part's diagonal: about 3 px with the part fitted to the view
 
 
 _DTYPES = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
@@ -85,7 +85,7 @@ def _segments(gltf: dict, binary: bytes, prim: dict) -> np.ndarray:
 
 
 def _tubes(segments: np.ndarray, radius: float) -> tuple[np.ndarray, np.ndarray]:
-    """Each segment as a thin three-sided bar: (points, triangle indices)."""
+    """Each segment as a thin four-sided bar: (points, triangle indices)."""
     a, b = segments[:, 0], segments[:, 1]
     along = b - a
     length = np.linalg.norm(along, axis=1)
@@ -96,10 +96,10 @@ def _tubes(segments: np.ndarray, radius: float) -> tuple[np.ndarray, np.ndarray]
     u = np.cross(along, least)
     u /= np.linalg.norm(u, axis=1)[:, None]
     v = np.cross(along, u)
-    ring = [radius * (np.cos(t) * u + np.sin(t) * v) for t in (0.0, 2.0944, 4.1888)]
+    ring = [radius * (np.cos(t) * u + np.sin(t) * v) for t in (0.0, 1.5708, 3.1416, 4.7124)]
     points = np.stack([a + r for r in ring] + [b + r for r in ring], axis=1).reshape(-1, 3)
-    faces = np.array([[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [2, 0, 3], [2, 3, 5]])
-    index = (np.arange(len(a))[:, None, None] * 6 + faces[None]).reshape(-1)
+    faces = np.array([[i, (i + 1) % 4, (i + 1) % 4 + 4] for i in range(4)] + [[i, (i + 1) % 4 + 4, i + 4] for i in range(4)])
+    index = (np.arange(len(a))[:, None, None] * 8 + faces[None]).reshape(-1)
     return points.astype("<f4"), index.astype("<u4")
 
 

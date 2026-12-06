@@ -50,11 +50,11 @@ def test_tidy_glb_draws_edge_lines_as_bars():
     prim = g["meshes"][0]["primitives"][0]
     assert prim["mode"] == 4 and prim["material"] == 1
     pos, idx = g["accessors"][prim["attributes"]["POSITION"]], g["accessors"][prim["indices"]]
-    # The zero-length segment is dropped; the other is one bar of 6 points and 6 triangles around the line.
-    assert (pos["count"], idx["count"]) == (6, 18)
+    # The zero-length segment is dropped; the other is one bar of 8 points and 8 triangles around the line.
+    assert (pos["count"], idx["count"]) == (8, 24)
     assert pos["min"][0] == 0 and pos["max"][0] == 10 and 0 < pos["max"][1] < 0.1 and -0.1 < pos["min"][1] < 0
     view = g["bufferViews"][idx["bufferView"]]
-    assert max(struct.unpack_from("<18I", binary, view["byteOffset"])) == 5
+    assert max(struct.unpack_from("<24I", binary, view["byteOffset"])) == 7
     assert binary[:44] == points + order
 
 
