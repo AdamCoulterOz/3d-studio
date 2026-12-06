@@ -78,6 +78,14 @@ Print's `printer_setup` answers three questions with this shape:
   dialog: `bed_leveling`, `flow_calibration`, `nozzle_offset_calibration` (`auto`, `on`, `off`) and
   `vibration_calibration`, `timelapse` (true or false). One left out is decided as that dialog would.
   `queue_edit` merges with what the job has, and refuses once the job is starting or printing.
+- Print: a plate of a sliced file is `plate`, counted from 1, in `plate_check`, `queue_add`,
+  `queue_edit` and each job the queue tools return. The old `plate_index` (from 0) is refused with
+  a message that names `plate`.
+- Slice: the slicer's own tools for filament slots and colours, installing printers and filaments,
+  syncing, importing and exporting presets, and saving or exporting to a server path are not in
+  Slice's tool list (`UNLISTED_NATIVE` in `apps/slice/gateway/protocol.py`); `tool_call` still runs
+  one. `preset_select` with `type: printer` is refused and names `slice_set_setup`, which moves a
+  project without losing its filaments.
 - Slice: `slice_set_setup` keeps each still-loaded source on its filament number; a newly loaded
   source takes the lowest number nothing holds.
 - Slice: `slice_ready_plates` adds to Print's `sliced_for.filaments` the `source`, `reel_id` and
