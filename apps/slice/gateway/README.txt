@@ -142,6 +142,7 @@ saves it as slice/<name>-plate-<N>.gcode.3mf. It returns each plate's path and S
 whether the plate fits the printer the workspace was set up for; malformed plates are explicit failures
 and a plate Print could not be asked about comes back with validated false.
 slice_save_project keeps the unsliced project in slice/ the same way, never replacing an earlier save.
+slice_assign gives objects, parts and supports their filament, named by number or by the source it is loaded in.
 The pinned native Orca service caps each wait at 50 seconds; the control exposes that same maximum
 rather than issuing an invalid native wait request. If Orca cannot prove an export settled, or the
 bounded 105-second request deadline is reached, it does not start later requested plates. Print

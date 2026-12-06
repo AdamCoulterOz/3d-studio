@@ -86,6 +86,7 @@ CONTROL = [
  {'name':'slice_status','description':'Whether the slicer is busy and, with workspace, whether that workspace is the open one and has a checkpoint.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'additionalProperties':False}},
  {'name':'slice_take_file','description':'Copy a file of the open workspace (sources/, design/ or slice/; an STL, STEP, 3MF or other model) next to the slicer and return its file path for project_open or project_import. The slicer works on the copy, so the workspace\'s own file never changes.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'path':{'type':'string','maxLength':300,'description':'The file\'s path in the workspace, like design/bracket/bracket.step or sources/stand.3mf.'}},'required':['workspace','path'],'additionalProperties':False}},
  {'name':'slice_ready_plates','description':'Make sliced plates ready for the Print app. Saves each chosen plate (numbered from 1, as the slicer shows them) in the workspace\'s slice/ folder as <name>-plate-<N>.gcode.3mf, then has Print check it against the printer this workspace was set up for. Each plate returns its plate number and path (pass both to Print\'s queue_add as plate and studio_path), accepted (whether Print will queue it), reasons when not, sliced_for (plate, nozzles, filaments, estimate) and differs_from_now (what the person must change on the printer first). validated is false when Print could not be asked: the file is saved, check it later with Print\'s plate_check. A plate saved before is never replaced or removed: a changed plate gets a new file name, the same bytes return the file already there. Plates that could not be saved come back under failures. It never prints.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':1},'uniqueItems':True,'description':'Plate numbers to make ready, from 1.'},'name':{'type':'string','maxLength':80,'description':'Short file name for the plates, like bracket. Default plate.'}},'required':['workspace','plates'],'additionalProperties':False}},
+ {'name':'slice_assign','description':'Say which filament prints what. Each entry names a filament and what it is for: an object (and optionally one part of it), or with role the supports or the support interface (of one object, or of the whole project when no object is named). A filament is its number from slice_open, or the source it is loaded in, like ams1.slot4. Reply: each assignment with the filament number, its source and the nozzle it prints from. All entries are checked before any is applied.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'assign':{'type':'array','minItems':1,'maxItems':64,'items':{'type':'object','additionalProperties':False,'properties':{'filament':{'description':'The filament number from slice_open (from 1), or the source it is loaded in, like ams1.slot4 or external.left.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'object':{'type':'integer','minimum':0,'description':'Object index from object_list.'},'object_id':{'type':'integer','minimum':0,'description':'The object\'s id in object_list, instead of object.'},'part':{'type':'integer','minimum':0,'description':'Part index in the object, to give one part its own filament.'},'part_id':{'type':'integer','minimum':0,'description':'The part\'s id in object_list, instead of part.'},'role':{'type':'string','enum':['model','support','support_interface'],'description':'What the filament prints: the model itself (default), the supports, or the layers where supports touch the model.'}},'required':['filament']}}},'required':['workspace','assign'],'additionalProperties':False}},
  {'name':'slice_save_project','description':'Save the slicer project (models, plates, settings and filaments, not sliced) in the workspace\'s slice/ folder as <name>.3mf, so the job can be opened again with project_open after slice_take_file. An earlier save is never replaced: a changed project gets a new file name.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'name':{'type':'string','maxLength':80,'description':'Short file name, like bracket. Default project.'}},'required':['workspace'],'additionalProperties':False}},
  {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
@@ -258,6 +259,47 @@ class Router:
             ready.append(entry)
         failures=[{'plate':failure['source_plate_index']+1,'error':failure['error']} for failure in exported['failures']]
         return {'workspace':studio,'printer':printer,'plates':ready,'failures':failures}
+    def _assign(self, request, headers, studio, entries):
+        if not isinstance(entries,list) or not entries: raise WorkspaceError('assign is a list of {filament, object or role}')
+        setup=self.workspace.stored_setup(studio); known=[]
+        if isinstance(setup,dict):
+            try: known=setup_plan.plan(setup,self.filaments)['filaments']
+            except setup_plan.SetupError: known=[]
+        calls=[]; done=[]
+        for position,entry in enumerate(entries):
+            label=f'assign[{position}]'
+            if not isinstance(entry,dict): raise WorkspaceError(f'{label} is {{filament, object or role}}')
+            wanted=entry.get('filament'); role=entry.get('role','model')
+            if isinstance(wanted,str):
+                match=next((f for f in known if f['source']==wanted),None)
+                if match is None:
+                    raise WorkspaceError(f'{label}: no filament is loaded from {wanted} in this workspace\'s setup'+(': '+', '.join(f['source'] for f in known) if known else '; pass the filament number instead'))
+                number=match['filament']
+            elif isinstance(wanted,int) and not isinstance(wanted,bool) and wanted>=1:
+                number=wanted; match=next((f for f in known if f['filament']==number),None)
+            else: raise WorkspaceError(f'{label}.filament is a filament number from 1, or a source like ams1.slot4')
+            target={key:entry[key] for key in ('object','object_id','part','part_id') if entry.get(key) is not None}
+            has_object='object' in target or 'object_id' in target; has_part='part' in target or 'part_id' in target
+            if role not in ('model','support','support_interface'): raise WorkspaceError(f'{label}.role is model, support or support_interface')
+            if role=='model':
+                if not has_object: raise WorkspaceError(f'{label} needs the object the filament prints (object or object_id), or a role')
+                if has_part and 'object' not in target and 'part_id' not in target: raise WorkspaceError(f'{label}: a part index needs its object index')
+                arguments=dict(target,target='part' if has_part else 'object',values={'extruder':number})
+            else:
+                if has_part: raise WorkspaceError(f'{label}: supports are set for an object or the whole project, not a part')
+                key='support_filament' if role=='support' else 'support_interface_filament'
+                arguments=dict(target,target='object',values={key:number}) if has_object else {'type':'process','values':{key:number}}
+            calls.append(arguments)
+            done.append({**{k:v for k,v in target.items()},'role':role,'filament':number,
+                         **({'source':match['source'],'nozzle':match['nozzle'],'material':match['material']} if match else {})})
+        generation=self.workspace.authorize(self.workspace.slot(studio))
+        try:
+            for position,arguments in enumerate(calls):
+                try: self._native_call(generation,request,headers,'settings_set',arguments)
+                except WorkspaceError as exc:
+                    raise WorkspaceError(f'assign[{position}]: {exc}'+(f'. The {position} before it were applied.' if position else '')) from exc
+        finally: self.workspace.finish(generation)
+        return {'workspace':studio,'assigned':done}
     def _save_project(self, request, headers, studio, name=None):
         deadline=self.clock()+COMPOSITE_DEADLINE_SECONDS
         def save(generation,path):
@@ -304,6 +346,7 @@ class Router:
                     result['workspace']=studio; result['setup']=self.workspace.stored_setup(studio)
             elif name=='slice_take_file': result=self.workspace.take_file(studio,args.get('path'))
             elif name=='slice_ready_plates': result=self._ready_plates(req,headers,studio,args.get('plates'),args.get('name'))
+            elif name=='slice_assign': result=self._assign(req,headers,studio,args.get('assign'))
             elif name=='slice_save_project': result=self._save_project(req,headers,studio,args.get('name'))
             elif name=='slice_export_plates': raise WorkspaceError('slice_export_plates is now slice_ready_plates, which numbers plates from 1 and has the Print app check each one.')
             elif name=='slice_close': result=self.workspace.close(self.workspace.slot(studio))

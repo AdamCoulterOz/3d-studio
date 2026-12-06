@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
         for p in ({},{'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}):
             tools=self.call('tools/list',p)[1]['result']['tools']
             names=[tool['name'] for tool in tools]
-            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_ready_plates','slice_save_project','slice_close'])
+            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_ready_plates','slice_assign','slice_save_project','slice_close'])
             self.assertIn('workspace',tools[0]['inputSchema']['required'])
             self.assertFalse(any(name.startswith('workspace_') for name in names))
             composite=next(tool for tool in tools if tool['name']=='slice_ready_plates')

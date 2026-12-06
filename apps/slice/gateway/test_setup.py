@@ -260,6 +260,25 @@ class OpenTests(unittest.TestCase):
         import http.client
         def cut(request, timeout=None): raise http.client.IncompleteRead(b'')
         with self.assertRaises(PrintUnavailable): PrintClient('https://mcp.example/print','t',opener=cut).call('plate_check',{})
+    def assign(self, router, entries):
+        status,raw=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_assign','arguments':{'workspace':WS,'assign':entries}}}).encode(),{})
+        result=json.loads(raw)['result']; text=result['content'][0]['text']
+        return (None,text) if result.get('isError') else (json.loads(text),None)
+    def test_filaments_are_assigned_by_source_or_number(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'}); self.sent.clear()
+        result,_=self.assign(router,[{'filament':'ams1.slot4','object':0},{'filament':1,'object':0,'part':2},{'filament':3,'role':'support_interface'},{'filament':3,'role':'support','object_id':7}])
+        self.assertEqual(self.sent,[('settings_set',{'object':0,'target':'object','values':{'extruder':2}}),
+                                    ('settings_set',{'object':0,'part':2,'target':'part','values':{'extruder':1}}),
+                                    ('settings_set',{'type':'process','values':{'support_interface_filament':3}}),
+                                    ('settings_set',{'object_id':7,'target':'object','values':{'support_filament':3}})])
+        self.assertEqual(result['assigned'][0],{'object':0,'role':'model','filament':2,'source':'ams1.slot4','nozzle':'left','material':'PLA'})
+    def test_a_wrong_assignment_changes_nothing(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'}); self.sent.clear()
+        for entries,words in (([{'filament':1,'object':0},{'filament':'ams3.slot1','object':1}],'no filament is loaded from ams3.slot1'),
+                              ([{'filament':1}],'needs the object'),([{'filament':0,'object':0}],'filament number from 1'),
+                              ([{'filament':1,'role':'support','object':0,'part':1}],'not a part')):
+            _,text=self.assign(router,entries); self.assertIn(words,text)
+        self.assertEqual(self.sent,[])
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)
