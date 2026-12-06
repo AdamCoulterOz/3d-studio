@@ -10,6 +10,7 @@
  * printer), `source` is where filament comes from (`ams1.slot4`, `ams_ht1`,
  * `external.left`), and a value Print cannot tell is `unknown`.
  */
+import { amsFeedExtruders, nozzleLayout as engineLayout } from "bambu-printer-mcp/dist/printers/nozzle-layout.js";
 import { DRYING_CATALOG } from "../drying/catalog.js";
 import { plateKey } from "../queue/equipment.js";
 import type { PrinterEquipment } from "../queue/store.js";
@@ -91,29 +92,17 @@ export interface SetupReason {
 }
 
 /**
- * How to read each printer model's report. The printer numbers its nozzles; which
- * side each number is on, which one is the main nozzle and how it is driven are
- * facts of the model, taken from the slicer's own machine preset for it
- * (`extruder_type`, `master_extruder_id` and `physical_extruder_map`). On the X2D
- * the main, direct-drive nozzle is on the left; on the H2D family it is on the
- * right. A model not listed has one nozzle.
+ * Which side each of a model's nozzles is on, which one is the main nozzle and how
+ * it is driven come from the printer engine, which reads every model's report.
+ * Here they only take this app's names: nozzles listed left first, a one-nozzle
+ * printer's nozzle called `main`, and the second nozzle's role `auxiliary`.
  */
 interface NozzleLayout { id: number; nozzle: NozzleName; role: NozzleRole; drive: NozzleDrive }
-const RIGHT_MAIN: NozzleLayout[] = [
-  { id: 1, nozzle: "left", role: "auxiliary", drive: "direct" },
-  { id: 0, nozzle: "right", role: "main", drive: "direct" },
-];
-const LAYOUTS: Readonly<Record<string, NozzleLayout[]>> = {
-  x2d: [
-    { id: 1, nozzle: "left", role: "main", drive: "direct" },
-    { id: 0, nozzle: "right", role: "auxiliary", drive: "bowden" },
-  ],
-  h2d: RIGHT_MAIN, h2dpro: RIGHT_MAIN, h2c: RIGHT_MAIN,
-};
-const ONE_NOZZLE: NozzleLayout[] = [{ id: 0, nozzle: "main", role: "main", drive: "direct" }];
-
 const modelKey = (model: string) => model.trim().toLowerCase().replace(/[\s_-]/g, "");
-export const nozzleLayout = (model: string): NozzleLayout[] => LAYOUTS[modelKey(model)] ?? ONE_NOZZLE;
+export const nozzleLayout = (model: string): NozzleLayout[] => engineLayout(modelKey(model))
+  .map(entry => ({ id: entry.index, nozzle: entry.position === "single" ? "main" as const : entry.position,
+    role: entry.role === "main" ? "main" as const : "auxiliary" as const, drive: entry.drive }))
+  .sort((a, b) => Number(a.nozzle === "right") - Number(b.nozzle === "right"));
 /** The printer's own number for a nozzle, for the tools that talk to the printer. */
 export function nozzleId(model: string, nozzle: NozzleName): number | undefined {
   return nozzleLayout(model).find(entry => entry.nozzle === nozzle)?.id;
@@ -151,22 +140,7 @@ export function sourceName(model: string, amsId: number | null, trayId: number):
  * The one nozzle each AMS tray can feed on a two-nozzle printer, as the printer's own nozzle number by tray
  * number. Empty for a one-nozzle printer and for a unit whose report does not say where it is plugged in.
  */
-export function trayFeeds(model: string, report: Record<string, any>): Map<number, number> {
-  const feeds = new Map<number, number>();
-  const layout = nozzleLayout(model);
-  if (layout.length < 2) return feeds;
-  for (const unit of Array.isArray(report.ams?.ams) ? report.ams.ams : []) {
-    const unitId = Number(unit?.id);
-    // Bits 8 to 11 of the unit's info word are the nozzle it is plugged into.
-    const info = Number.parseInt(String(unit?.info ?? ""), 16);
-    if (!Number.isInteger(unitId) || !Number.isFinite(info)) continue;
-    const nozzle = (info >> 8) & 0xf;
-    if (!layout.some(entry => entry.id === nozzle)) continue;
-    if (unitId >= 128) feeds.set(unitId, nozzle);
-    else if (unitId >= 0 && unitId < 4) for (let tray = 0; tray < 4; tray += 1) feeds.set(unitId * 4 + tray, nozzle);
-  }
-  return feeds;
-}
+export const trayFeeds = (model: string, report: Record<string, any>): Map<number, number> => amsFeedExtruders(modelKey(model), report);
 
 /** The tray number the print tools take for a source; undefined for a name that is not a source. */
 export function sourceTray(model: string, source: string): number | undefined {
@@ -261,12 +235,11 @@ export function currentSetup(inputs: CurrentInputs): Setup {
   };
 
   const sources: SetupSource[] = [];
+  const plugged = trayFeeds(printer.model, report);
   for (const unit of Array.isArray(report.ams?.ams) ? report.ams.ams : []) {
     const unitId = number(unit?.id);
     if (unitId === undefined) continue;
-    // Bits 8 to 11 of the unit's info word are the nozzle it is plugged into.
-    const info = Number.parseInt(String(unit.info ?? ""), 16);
-    const fed = Number.isFinite(info) ? nozzleNamed(printer.model, (info >> 8) & 0xf) : undefined;
+    const fed = nozzleNamed(printer.model, plugged.get(unitId >= 128 ? unitId : unitId * 4) ?? -1);
     const feeds = layout.length === 1 ? names : fed ? [fed] : [];
     const drying = (number(unit.dry_time) ?? 0) > 0;
     for (const [index, tray] of (Array.isArray(unit.tray) ? unit.tray : []).entries()) {
