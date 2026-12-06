@@ -76,7 +76,8 @@ function readChange(value: unknown): SetupChange {
 export function libraryReel(spool: Record<string, any>): Reel {
   const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
   const name = text(spool.name), brand = text(spool.brand);
-  const grams = spool.quantities?.printer?.remaining_weight_g ?? spool.net_weight_g;
+  // Only what is left counts: a reel's full weight when new says nothing about what remains.
+  const grams = spool.quantities?.printer?.remaining_weight_g;
   return { reel_id: text(spool.id), material: text(spool.material),
     product: name && brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name ?? brand,
     colour: colour(spool.color), remaining_g: typeof grams === "number" && Number.isFinite(grams) ? Math.round(grams) : null };

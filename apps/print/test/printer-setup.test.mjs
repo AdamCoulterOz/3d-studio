@@ -110,7 +110,7 @@ test("a planned setup changes only what was asked", () => {
   assert.deepEqual(setup.nozzles[0], { nozzle: "left", role: "main", drive: "direct", diameter_mm: 0.6, material: "unknown", flow: "unknown" });
   assert.deepEqual(setup.nozzles[1], current.nozzles[1]);
   assert.deepEqual(source(setup, "external.right"), { source: "external.right", feeds: ["right"], state: "ready",
-    reel: { reel_id: "reel-green", material: "PETG", product: "Bambu PETG HF", colour: "#00AE42", remaining_g: 1000 } });
+    reel: { reel_id: "reel-green", material: "PETG", product: "Bambu PETG HF", colour: "#00AE42", remaining_g: null } });
   assert.deepEqual(source(setup, "ams1.slot1"), source(current, "ams1.slot1"));
   // The current setup is not touched.
   assert.equal(current.build_plate, "textured_pei");
@@ -137,6 +137,26 @@ test("a planned setup the person cannot make is refused with the field, the valu
   assert.deepEqual(refused({ sources: [{ source: "external.left", reel_id: "reel-green" }, { source: "external.right", reel_id: "reel-green" }] }), [["sources.reel_id", "reel-green"]]);
   const [reason] = targetSetup(current, possible, equipment, { build_plate: "supertack" }).reasons;
   assert.deepEqual(reason.expected, ["textured_pei", "engineering"]);
+});
+
+test("a changed nozzle cannot take the hotend another nozzle is using", () => {
+  const owned = { ...equipment, hotends_mm: [0.4, 0.6] };
+  const report = fixture("x2d-report");
+  report.device.nozzle.info[0].diameter = 0.6; // the right nozzle
+  const current = currentSetup({ printer: { name: "X2D", model: "x2d" }, report, nozzles: nozzles(report), equipment: owned, observedAt: "now" });
+  const planned = targetSetup(current, possibleSetup(current, owned, []), owned, { nozzles: [{ nozzle: "left", diameter_mm: 0.6 }] });
+  assert.deepEqual(planned.reasons.map(reason => [reason.field, reason.value]), [["nozzles.diameter_mm", 0.6]]);
+  // Swapping the two sizes over needs nothing more than is owned.
+  assert.ok("setup" in targetSetup(current, possibleSetup(current, owned, []), owned, { nozzles: [{ nozzle: "left", diameter_mm: 0.6 }, { nozzle: "right", diameter_mm: 0.4 }] }));
+});
+
+test("a reel's weight when new is never given as what remains", () => {
+  const report = fixture("x2d-report");
+  const abs = "AAAA0000000000000000000000000005";
+  const rows = [{ id: "reel-abs", rfid: abs, material: "ABS", brand: "Bambu", name: "ABS", color: "87909AFF", net_weight_g: 1000 }];
+  const setup = currentSetup({ printer: { name: "X2D", model: "x2d" }, report, nozzles: nozzles(report), library: rows.map(libraryReel), reelIds: new Map([[abs, "reel-abs"]]), observedAt: "now" });
+  // The printer says 15 % of 1000 g is left; the account has no figure of its own.
+  assert.equal(source(setup, "ams_ht1").reel.remaining_g, 150);
 });
 
 test("printer_setup answers current, possible and a change from one reading", async () => {

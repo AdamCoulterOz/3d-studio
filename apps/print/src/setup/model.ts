@@ -313,18 +313,19 @@ export function targetSetup(current: Setup, possible: PossibleSetup, equipment: 
     if (wanted.material !== undefined) nozzle.material = wanted.material;
     if (wanted.flow !== undefined) nozzle.flow = wanted.flow;
   }
-  // Each fitted size needs its own hotend: two 0.6 mm nozzles need two 0.6 mm hotends.
+  // Each fitted size needs its own hotend: two 0.6 mm nozzles need two 0.6 mm hotends. Nozzles the change leaves
+  // alone take theirs first, so a changed nozzle cannot be given the hotend another nozzle is already using.
   const spare = equipment?.hotends_mm.length ? [...equipment.hotends_mm] : null;
-  for (const nozzle of target.nozzles) {
+  const unchanged = (nozzle: SetupNozzle) => current.nozzles.find(entry => entry.nozzle === nozzle.nozzle)?.diameter_mm === nozzle.diameter_mm;
+  for (const nozzle of [...target.nozzles.filter(unchanged), ...target.nozzles.filter(nozzle => !unchanged(nozzle))]) {
     if (nozzle.diameter_mm === "unknown") continue;
     const sizes = possible.nozzles.find(entry => entry.nozzle === nozzle.nozzle)?.diameters_mm ?? [];
     const at = spare ? spare.indexOf(nozzle.diameter_mm) : sizes.indexOf(nozzle.diameter_mm);
-    if (at < 0) {
-      // What is fitted now is never refused, whatever the record says.
-      if (current.nozzles.find(entry => entry.nozzle === nozzle.nozzle)?.diameter_mm === nozzle.diameter_mm) continue;
-      reasons.push({ field: "nozzles.diameter_mm", value: nozzle.diameter_mm, expected: sizes,
-        message: `${current.printer} has no ${sizes.includes(nozzle.diameter_mm) ? "second " : ""}${nozzle.diameter_mm} mm hotend recorded as owned for the ${nozzle.nozzle} nozzle.` });
-    } else spare?.splice(at, 1);
+    if (at >= 0) { spare?.splice(at, 1); continue; }
+    // What is fitted now is never refused, whatever the record says.
+    if (unchanged(nozzle)) continue;
+    reasons.push({ field: "nozzles.diameter_mm", value: nozzle.diameter_mm, expected: sizes,
+      message: `${current.printer} has no ${sizes.includes(nozzle.diameter_mm) ? "spare " : ""}${nozzle.diameter_mm} mm hotend recorded as owned for the ${nozzle.nozzle} nozzle.` });
   }
 
   const placed = new Set<string>();
