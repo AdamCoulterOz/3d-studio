@@ -173,7 +173,7 @@ class OpenTests(unittest.TestCase):
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
         self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.metas=[]; self.reject_bare=False; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
-        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None
+        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None; self.slow_switch=False; self.pending_switch=None
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments'])); self.metas.append(call.get('_meta'))
@@ -181,6 +181,11 @@ class OpenTests(unittest.TestCase):
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
         if call['name']=='filament_add': self.rows.append({'filament_slot':len(self.rows)+1,'mixed':False,'preset':None,'type':'PLA'})
         args=call['arguments']
+        if call['name']=='preset_select' and args.get('type')=='printer' and self.slow_switch:
+            self.pending_switch=args['name']
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'running','job':'j9'})}]}}).encode()
+        if call['name']=='app_wait' and self.pending_switch:
+            name=self.pending_switch; self.pending_switch=None; self.machine=(name.rsplit(' ',2)[0],name.rsplit(' ',2)[1]); self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Default filament','type':'PLA'}]
         if call['name']=='preset_select' and args.get('type')=='printer':
             # As the slicer does: another printer drops the project's filaments to one of its own, and may ask about unsaved changes.
             self.machine=(args['name'].rsplit(' ',2)[0],','.join([args['name'].rsplit(' ',2)[1]]*(2 if 'X2D' in args['name'] else 1)))
@@ -391,7 +396,7 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(result['reassigned'][0]['used_by'],['object 0','support interface'])
         self.assertEqual([(u['was'],u['material'],u['used_by']) for u in result['unmatched']],[(abs_,'ABS',['object 0 part 1','object 1'])])
         sets=[arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('type')!='printer']
-        self.assertEqual(sets,[{'target':'object','object':0,'values':{'extruder':now}},{'type':'process','values':{'support_interface_filament':now}}])
+        self.assertEqual(sets,[{'target':'object','object':0,'values':{'extruder':now}},{'target':'part','object':0,'part':0,'values':{'extruder':now}},{'type':'process','values':{'support_interface_filament':now}}])
         self.assertEqual(result['outside_bed'],[1]); self.assertEqual(result['process_preset'],'0.20mm Standard @BBL A1')
         self.assertTrue(any('painted' in note for note in result['move_notes'])); self.assertTrue(any('its own support_filament' in note for note in result['move_notes']))
         self.assertEqual(self.w.stored_setup(WS),a1); self.assertIsNone(self.w.stored_move(WS))
@@ -424,6 +429,24 @@ class OpenTests(unittest.TestCase):
         self.assertIsNone(text); self.assertEqual(result['moved']['from'],{'machine':'Bambu Lab A1','nozzle_mm':'0.4'})
         now=next(f['filament'] for f in result['filaments'] if f['material']=='ABS')
         self.assertEqual([(r['was'],r['now'],r['source']) for r in result['reassigned']],[(1,now,'ams_ht1')])
+    def test_a_slow_printer_switch_is_waited_for(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        router.print_app=FakePrint(self.a1_setup()); self.slow_switch=True; self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertEqual(self.machine[0],'Bambu Lab A1')
+        names=[name for name,_ in self.sent]
+        self.assertLess(names.index('app_wait'),names.index('filament_add'))
+    def test_a_part_on_its_objects_filament_follows_it_too(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla['filament'],'parts':[{'index':0,'type':'part','filament':pla['filament']},{'index':1,'type':'part','filament':pla['filament']}]}]
+        a1=self.a1_setup(); a1['sources'][0]['reel']['colour']=pla['colour']
+        router.print_app=FakePrint(a1); self.sent.clear()
+        result,_=self.set_setup(router,'A1')
+        now=result['reassigned'][0]['now']
+        sets=[arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('type')!='printer']
+        self.assertEqual(sets,[{'target':'object','object':0,'values':{'extruder':now}},{'target':'part','object':0,'part':0,'values':{'extruder':now}},{'target':'part','object':0,'part':1,'values':{'extruder':now}}])
+        self.assertEqual(result['reassigned'][0]['used_by'],['object 0'])
     def test_a_recoloured_filament_is_not_taken_for_the_plans_reel(self):
         before=[{'filament':1,'preset':'P','material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red','source':'ams1.slot1'}]
         same=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#ff0000'}],before)

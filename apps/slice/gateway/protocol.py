@@ -348,15 +348,21 @@ class Router:
                     record={'from':[model,size],'old':setup_plan.identities(rows,before['filaments']),'usage':self._filament_usage(generation,request,headers)}
                     self.workspace.store_move(studio,record)
                 if moving:
-                    try: self._native_call(generation,request,headers,'preset_select',{'type':'printer','name':planned['printer_preset']},
-                                           answers={'Transfer or discard changes':['Transfer','Discard']})
+                    try:
+                        switched=self._native_call(generation,request,headers,'preset_select',{'type':'printer','name':planned['printer_preset']},
+                                                   answers={'Transfer or discard changes':['Transfer','Discard']})
+                        # A switch still running is waited for: filaments loaded before it ends would be dropped by it.
+                        if switched.get('status')=='running' and isinstance(switched.get('job'),str):
+                            self._native_call(generation,request,headers,'app_wait',{'for':'job','job':switched['job'],'timeout_s':30},blocked_ok=True)
                     except WorkspaceError:
                         # A switch the slicer refused left the project as it was: there is nothing to carry over.
                         try: unchanged=self._project_machine(generation,request,headers)[:2]==(model,size)
                         except WorkspaceError: unchanged=False
                         if unchanged: self.workspace.clear_move(studio)
                         raise
-                    item=self._project_machine(generation,request,headers)[2]
+                    model_now,size_now,item=self._project_machine(generation,request,headers)
+                    if (model_now,size_now)!=tuple(planned['machine']):
+                        raise WorkspaceError(f'the slicer has not finished switching to {planned["printer_preset"]} (it is on {model_now or "an unknown printer"}); read app_state')
                 project=self._project_filaments(generation,request,headers)
                 for name,arguments in setup_plan.steps(planned,item,max(1,len(project))): self._native_call(generation,request,headers,name,arguments)
                 if record is not None: moved=self._carry_over(generation,request,headers,record,planned)
@@ -400,8 +406,11 @@ class Router:
         objects=[]; notes=[]
         for o in self._all_objects(generation,request,headers,'slice_set_setup'):
             if not isinstance(o.get('index'),int): continue
+            # The list does not say whether a part's filament is its own or its object's, so in an object of several parts
+            # each part's is kept: a part set to the same number as its object must follow that filament too.
             parts=[{'part':p.get('index',position),'filament':p['filament']} for position,p in enumerate(o.get('parts') or [])
-                   if isinstance(p,dict) and p.get('type') in (None,'part','model_part') and number(p.get('filament')) and p['filament']!=o.get('filament')]
+                   if isinstance(p,dict) and p.get('type') in (None,'part','model_part') and number(p.get('filament'))]
+            if len(parts)<2 and all(p['filament']==o.get('filament') for p in parts): parts=[]
             if number(o.get('filament')): objects.append({'object':o['index'],'name':o.get('name'),'filament':o['filament'],'parts':parts})
             if any(isinstance(p,dict) and isinstance(p.get('painted'),dict) and p['painted'].get('mmu') for p in o.get('parts') or []):
                 notes.append(f'Object {o["index"]} has painted colours; paint keeps its filament numbers, so check them.')
@@ -422,12 +431,12 @@ class Router:
         mapping=setup_plan.carry(old,planned['filaments'])
         used={}; calls=[]
         def use(was, label, arguments):
-            used.setdefault(was,[]).append(label)
+            if label: used.setdefault(was,[]).append(label)
             if mapping.get(was) is not None: calls.append(arguments(mapping[was]))
         for o in usage.get('objects') or []:
             use(o['filament'],f'object {o["object"]}',lambda now,o=o: {'target':'object','object':o['object'],'values':{'extruder':now}})
             for p in o.get('parts') or []:
-                use(p['filament'],f'object {o["object"]} part {p["part"]}',lambda now,o=o,p=p: {'target':'part','object':o['object'],'part':p['part'],'values':{'extruder':now}})
+                use(p['filament'],f'object {o["object"]} part {p["part"]}' if p['filament']!=o['filament'] else None,lambda now,o=o,p=p: {'target':'part','object':o['object'],'part':p['part'],'values':{'extruder':now}})
         for key,was in sorted((usage.get('supports') or {}).items()):
             use(was,'supports' if key=='support_filament' else 'support interface',lambda now,key=key: {'type':'process','values':{key:now}})
         for arguments in calls: self._native_call(generation,request,headers,'settings_set',arguments)
