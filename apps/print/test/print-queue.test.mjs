@@ -484,7 +484,7 @@ test("the revision follows what a command could act on, not the printer's own st
   assert.equal(base, queueRevision("S", structuredClone(queue), []));
   const changed = change => { const copy = structuredClone(queue); change(copy); return queueRevision("S", copy, []); };
   for (const change of [q => { q.paused = true; }, q => { q.jobs[0].setup_token = "2".repeat(16); }, q => { q.jobs[0].state = "starting"; }, q => { q.jobs.reverse(); },
-    q => { q.jobs.pop(); }, q => { q.jobs[1].quantity = 3; }, q => { q.jobs[0].completed = 1; }]) assert.notEqual(changed(change), base);
+    q => { q.jobs.pop(); }, q => { q.jobs[1].quantity = 3; }, q => { q.jobs[0].completed = 1; }, q => { q.jobs[0].print_options = { flow_calibration: "on" }; }]) assert.notEqual(changed(change), base);
   assert.notEqual(queueRevision("T", queue, []), base);
   assert.notEqual(queueRevision("S", queue, ["Wash the build plate"]), base);
   assert.equal(changed(q => { q.jobs[0].detail = "x"; q.jobs[0].saw_running = true; }), base);

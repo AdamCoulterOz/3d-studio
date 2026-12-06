@@ -64,7 +64,8 @@ const short = (text: string, max = 400) => text.length > max ? `${text.slice(0, 
 export function queueRevision(serial: string, queue: PrinterQueue, maintenanceDue: string[]): string {
   const head = queue.jobs[0];
   return createHash("sha256").update(JSON.stringify([
-    serial, queue.paused, queue.jobs.map(job => [job.id, job.quantity, job.completed]),
+    serial, queue.paused, // A job's chosen print options count: a confirmation made before they changed must not start the print with the old ones.
+    queue.jobs.map(job => [job.id, job.quantity, job.completed, ...(job.print_options ? [job.print_options] : [])]),
     head ? [head.state, head.setup_token] : null, maintenanceDue,
   ])).digest("hex").slice(0, 32);
 }
@@ -351,7 +352,9 @@ export class QueueDispatcher {
         const entered = await this.store.update(state => {
           const queue = queueFor(state, printer.serial);
           const job = queue.jobs[0];
-          if (queue.paused || job?.id !== head.id || job.state !== "awaiting_setup" || job.setup_token !== shown || this.movedOn(printer, state, accepted)) return false;
+          if (queue.paused || job?.id !== head.id || job.state !== "awaiting_setup" || job.setup_token !== shown || this.movedOn(printer, state, accepted)
+            // The print is sent from the copy read before the checks, so options changed since must stop it rather than be ignored.
+            || JSON.stringify(job.print_options ?? null) !== JSON.stringify(head.print_options ?? null)) return false;
           job.state = "starting"; job.detail = null;
           return true;
         });
