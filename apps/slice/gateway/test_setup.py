@@ -167,10 +167,11 @@ class OpenTests(unittest.TestCase):
         (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
-        self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
+        self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.metas=[]; self.reject_bare=False; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
-        call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments']))
+        call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments'])); self.metas.append(call.get('_meta'))
+        if self.reject_bare and '_meta' not in call: return 400,json.dumps({'jsonrpc':'2.0','id':1,'error':{'code':-32600,'message':'protocol version missing'}}).encode()
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
         if call['name']=='filament_add': self.rows.append({'filament_slot':len(self.rows)+1,'mixed':False,'preset':None,'type':'PLA'})
         if call['name']=='preset_select': self.rows[call['arguments']['filament_slot']-1]['preset']=call['arguments']['name']
@@ -181,6 +182,19 @@ class OpenTests(unittest.TestCase):
         status,raw=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_open','arguments':dict(arguments,workspace=WS)}}).encode(),{})
         result=json.loads(raw)['result']; text=result['content'][0]['text']
         return (None,text) if result.get('isError') else (json.loads(text),None)
+    def test_slicer_calls_carry_the_callers_protocol_version(self):
+        # The slicer refuses a call whose body does not name the protocol version its headers do.
+        self.reject_bare=True; meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28'}
+        router=self.router(FakePrint(x2d_setup()))
+        request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_open','arguments':{'workspace':WS,'setup':'X2D'},'_meta':meta}}
+        status,raw=router.handle(json.dumps(request).encode(),{})
+        result=json.loads(raw)['result']
+        self.assertFalse(result.get('isError'),result['content'][0]['text'])
+        self.assertTrue(self.metas and all(sent==meta for sent in self.metas))
+    def test_a_call_the_slicer_rejects_outright_says_why(self):
+        self.reject_bare=True
+        _,text=self.open(self.router(FakePrint(x2d_setup())),{'setup':'X2D'})
+        self.assertIn('the slicer refused settings_get: protocol version missing',text)
     def test_a_new_workspace_is_put_on_the_setup_print_gives(self):
         print_app=FakePrint(x2d_setup())
         result,_=self.open(self.router(print_app),{'setup':'X2D'})
