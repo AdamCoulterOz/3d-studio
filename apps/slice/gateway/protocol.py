@@ -6,6 +6,7 @@ import os
 import threading
 import time
 import setup_plan
+import recipes
 from print_client import PrintRefused, PrintUnavailable
 from setup_plan import NOZZLES, ORCA_MODELS
 from workspace import WorkspaceError, _ExportUnsettled
@@ -89,6 +90,8 @@ CONTROL = [
  {'name':'slice_ready_plates','description':'Make sliced plates ready for the Print app. Saves each chosen plate (numbered from 1, as the slicer shows them) in the workspace\'s slice/ folder as <name>-plate-<N>.gcode.3mf, then has Print check it against the printer this workspace was set up for. Each plate returns its plate number and path (pass both to Print\'s queue_add as plate and studio_path), accepted (whether Print will queue it), reasons when not, sliced_for (plate, nozzles, estimate, and each filament with the source and product this workspace\'s setup planned it on) and differs_from_now (what the person must change on the printer first: build plate, nozzle size, and each source that now holds another reel). validated is false when Print could not be asked: the file is saved, check it later with Print\'s plate_check. A plate saved before is never replaced or removed: a changed plate gets a new file name, the same bytes return the file already there. Plates that could not be saved come back under failures. It never prints.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':1},'uniqueItems':True,'description':'Plate numbers to make ready, from 1.'},'name':{'type':'string','maxLength':80,'description':'Short file name for the plates, like bracket. Default plate.'}},'required':['workspace','plates'],'additionalProperties':False}},
  {'name':'slice_set_setup','description':'Change what an open workspace is sliced for, without starting again: another build plate, another nozzle material or flow, or other filaments loaded. setup is a printer name (its setup as it is now) or {printer, change} for a planned one, as slice_open takes it. Objects, plates and process settings stay. Each filament number is put on what the new setup loads; changed_filaments lists the numbers that now hold something else, and objects assigned to those numbers print with the new filament. Filaments the new setup no longer loads stay in the project and are listed as unused. Another printer model or nozzle size is refused: start a new workspace for that.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'setup':SETUP},'required':['workspace','setup'],'additionalProperties':False}},
  {'name':'slice_assign','description':'Say which filament prints what. Each entry names a filament and what it is for: an object (and optionally one part of it), or with role the supports or the support interface (of one object, or of the whole project when no object is named). A filament is its number from slice_open, or the source it is loaded in, like ams1.slot4. Reply: each assignment with the filament number, its source and the nozzle it prints from. All entries are checked before any is applied.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'assign':{'type':'array','minItems':1,'maxItems':64,'items':{'type':'object','additionalProperties':False,'properties':{'filament':{'description':'The filament number from slice_open (from 1), or the source it is loaded in, like ams1.slot4 or external.left.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'object':{'type':'integer','minimum':0,'description':'Object index from object_list.'},'object_id':{'type':'integer','minimum':0,'description':'The object\'s id in object_list, instead of object.'},'part':{'type':'integer','minimum':0,'description':'Part index in the object, to give one part its own filament.'},'part_id':{'type':'integer','minimum':0,'description':'The part\'s id in object_list, instead of part.'},'role':{'type':'string','enum':['model','support','support_interface'],'description':'What the filament prints: the model itself (default), the supports, or the layers where supports touch the model.'}},'required':['filament']}}},'required':['workspace','assign'],'additionalProperties':False}},
+ {'name':'slice_recipes','description':'List the recipes slice_recipe takes: each one\'s name, what it is for, what it needs, its options and the settings it sets.', 'inputSchema':{'type':'object','properties':{},'additionalProperties':False}},
+ {'name':'slice_recipe','description':'Apply a recipe: a named intent that sets a group of process settings together, with values that suit the materials in the project (slice_recipes lists them). It reads the project first and refuses when the materials do not suit the recipe. If the project already changed a setting the recipe sets, nothing is changed and the conflicts are returned: call again with options.on_conflict overwrite or keep_existing. Reply: applied, the settings it set (set), those it left as the project had them (kept), and any dialog the slicer raised with the answer given.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'recipe':{'type':'string','enum':sorted(recipes.RECIPES),'description':'The recipe\'s name.'},'options':{'type':'object','properties':{'interface':{'description':'support_interface_contact: the support interface filament, by number (from 1) or by the source it is loaded in, like external.right. Default: the one already set.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'on_conflict':{'type':'string','enum':['overwrite','keep_existing'],'description':'What to do with a setting the project already changed: take the recipe\'s value, or keep the project\'s.'}},'additionalProperties':False}},'required':['workspace','recipe'],'additionalProperties':False}},
  {'name':'slice_save_project','description':'Save the slicer project (models, plates, settings and filaments, not sliced) in the workspace\'s slice/ folder as <name>.3mf, so the job can be opened again with project_open after slice_take_file. An earlier save is never replaced: a changed project gets a new file name.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'name':{'type':'string','maxLength':80,'description':'Short file name, like bracket. Default project.'}},'required':['workspace'],'additionalProperties':False}},
  {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
@@ -161,8 +164,11 @@ class Router:
             raise _ExportUnsettled('Orca did not confirm the export operation') from exc
         if not isinstance(value,dict): raise _ExportUnsettled('Orca returned an invalid export result')
         return value
-    def _native_call(self, generation, request, headers, name, arguments):
-        """One slicer call made on the agent's behalf; returns its JSON result or raises with the slicer's own words."""
+    def _native_call(self, generation, request, headers, name, arguments, answers=None):
+        """One slicer call made on the agent's behalf; returns its JSON result or raises with the slicer's own words.
+        `answers` is {dialog title: button} for dialogs the caller expects; each one raised is answered and appended to
+        answers['given'], and the call's own result is returned once it finishes."""
+        native=name
         name,arguments=native_tool_call(self.native_tools,name,arguments)
         params={'name':name,'arguments':arguments}
         # The slicer checks the protocol version in the call against the one in the headers, so the caller's own goes along.
@@ -179,7 +185,16 @@ class Router:
         if status!=200 or result.get('isError'): raise WorkspaceError(f'the slicer refused {name}: {text}')
         try: value=json.loads(text)
         except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
-        if isinstance(value,dict) and value.get('status')=='blocked_by_dialog': raise WorkspaceError(f'the slicer opened a dialog during {name}; answer it with dialog_answer')
+        if isinstance(value,dict) and value.get('status')=='blocked_by_dialog':
+            dialogs=[d for d in value.get('dialogs') or [] if isinstance(d,dict)]
+            if not answers or not dialogs or not isinstance(value.get('job'),str) or any(d.get('title') not in answers for d in dialogs):
+                raise WorkspaceError(f'the slicer opened a dialog during {native}; answer it with dialog_answer')
+            for dialog in dialogs:
+                self._native_call(generation,request,headers,'dialog_answer',{'button':answers[dialog['title']],'dialog':{'title':dialog['title']}})
+                answers.setdefault('given',[]).append({'dialog':dialog['title'],'message':dialog.get('message'),'answer':answers[dialog['title']]})
+            value=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':value['job'],'timeout_s':30})
+            if isinstance(value,dict) and value.get('status') in ('running','blocked_by_dialog'):
+                raise WorkspaceError(f'the slicer did not finish {native} after its dialog was answered; read app_state')
         return value if isinstance(value,dict) else {}
     def _open(self, request, headers, studio, args):
         wanted=args.get('setup')
@@ -335,6 +350,49 @@ class Router:
         listed=self._native_call(generation,request,headers,'filament_list',{})
         rows=[row for row in listed.get('filaments') or [] if isinstance(row,dict) and not row.get('mixed')]
         return [{'filament':row.get('filament_slot',index+1),'preset':row.get('preset'),'material':row.get('type')} for index,row in enumerate(rows)]
+    def _recipe(self, request, headers, studio, name, options):
+        if name not in recipes.RECIPES: raise WorkspaceError('recipe is one of: '+', '.join(sorted(recipes.RECIPES))+' (slice_recipes describes them)')
+        options={} if options is None else options
+        if not isinstance(options,dict) or set(options)-{'interface','on_conflict'}: raise WorkspaceError('options takes interface and on_conflict')
+        setup=self.workspace.stored_setup(studio); known=[]
+        if isinstance(setup,dict):
+            try: known=setup_plan.plan(setup,self.filaments,self.workspace.stored_numbers(studio))['filaments']
+            except setup_plan.SetupError: known=[]
+        generation=self.workspace.authorize(self.workspace.slot(studio))
+        try:
+            project={row['filament']:row for row in self._project_filaments(generation,request,headers)}
+            keys=recipes.RECIPES[name]['sets']
+            read=self._native_call(generation,request,headers,'settings_get',{'type':'process','keys':keys,'include_meta':False})
+            current={item['key']:item.get('value') for item in read.get('items') or [] if isinstance(item,dict) and isinstance(item.get('key'),str)}
+            differs=self._native_call(generation,request,headers,'settings_get',{'type':'process','compare':':saved','limit':500})
+            changed={item['key'] for item in differs.get('items') or [] if isinstance(item,dict) and isinstance(item.get('key'),str)}
+            interface=options.get('interface')
+            if isinstance(interface,str):
+                match=next((f for f in known if f['source']==interface),None)
+                if match is None or (project.get(match['filament']) or {}).get('preset')!=match['preset']:
+                    raise WorkspaceError(f'options.interface: no filament of this project is loaded from {interface}; pass the filament number')
+                interface=match['filament']
+            elif interface is None:
+                try: interface=int(str(current.get('support_interface_filament') or 0))
+                except ValueError: interface=0
+                if interface<1: raise WorkspaceError('say which filament prints the support interface: options.interface is its number or its source, like external.right')
+            elif not isinstance(interface,int) or isinstance(interface,bool) or interface<1: raise WorkspaceError('options.interface is a filament number from 1, or a source like external.right')
+            listed=self._native_call(generation,request,headers,'object_list',{'limit':500})
+            rows=[o for group in (listed.get('plates') or [])+[{'objects':listed.get('outside') or []}] if isinstance(group,dict) for o in group.get('objects') or [] if isinstance(o,dict)]
+            parts={o['filament'] for o in rows if isinstance(o.get('filament'),int) and not isinstance(o.get('filament'),bool)}
+            try:
+                values=recipes.support_interface_contact({number:row['material'] for number,row in project.items()},parts,interface)
+                to_set,conflicts,kept=recipes.resolve(values,current,changed,options.get('on_conflict'))
+            except recipes.RecipeError as exc: raise WorkspaceError(f'{name}: {exc}') from exc
+            source=next((f['source'] for f in known if f['filament']==interface and (project.get(interface) or {}).get('preset')==f['preset']),None)
+            result={'workspace':studio,'recipe':name,'interface':{'filament':interface,'material':project[interface]['material'],**({'source':source} if source else {})}}
+            if conflicts and options.get('on_conflict') is None:
+                return dict(result,applied=False,conflicts=conflicts,note='Nothing was changed. The project already changed these settings; call again with options.on_conflict overwrite (take the recipe\'s values) or keep_existing (keep the project\'s).')
+            answers={'Suggestion':'no'}
+            # The slicer offers to set the same group itself when a support material becomes the interface; the recipe sets it.
+            if to_set: self._native_call(generation,request,headers,'settings_set',{'type':'process','values':to_set},answers)
+            return dict(result,applied=True,set=to_set,kept=kept,**({'dialogs_answered':answers['given']} if answers.get('given') else {}))
+        finally: self.workspace.finish(generation)
     def _assign(self, request, headers, studio, entries):
         if not isinstance(entries,list) or not entries: raise WorkspaceError('assign is a list of {filament, object or role}')
         setup=self.workspace.stored_setup(studio); known=[]
@@ -430,6 +488,8 @@ class Router:
             elif name=='slice_ready_plates': result=self._ready_plates(req,headers,studio,args.get('plates'),args.get('name'))
             elif name=='slice_set_setup': result=self._set_setup(req,headers,studio,args.get('setup'))
             elif name=='slice_assign': result=self._assign(req,headers,studio,args.get('assign'))
+            elif name=='slice_recipes': result={'recipes':recipes.listing()}
+            elif name=='slice_recipe': result=self._recipe(req,headers,studio,args.get('recipe'),args.get('options'))
             elif name=='slice_save_project': result=self._save_project(req,headers,studio,args.get('name'))
             elif name=='slice_export_plates': raise WorkspaceError('slice_export_plates is now slice_ready_plates, which numbers plates from 1 and has the Print app check each one.')
             elif name=='slice_close': result=self.workspace.close(self.workspace.slot(studio))
