@@ -17,11 +17,7 @@ import zipfile
 from pathlib import Path
 from studio_store import StudioError, safe_name
 
-# The Print app's model ids (list_configured_printers) and the Orca BBL models they slice for.
-ORCA_MODELS={'a1':'Bambu Lab A1','a1mini':'Bambu Lab A1 mini','h2c':'Bambu Lab H2C','h2d':'Bambu Lab H2D','h2dpro':'Bambu Lab H2D Pro',
-             'h2s':'Bambu Lab H2S','p1p':'Bambu Lab P1P','p1s':'Bambu Lab P1S','p2s':'Bambu Lab P2S','x1c':'Bambu Lab X1 Carbon',
-             'x1e':'Bambu Lab X1E','x2d':'Bambu Lab X2D'}
-NOZZLES=('0.2','0.4','0.6','0.8')
+from setup_plan import NOZZLES, ORCA_MODELS
 def orca_printer(printer_model, nozzle):
     """The (model, nozzle) a workspace starts on, from the target printer, or None for the default."""
     if printer_model is None and nozzle is None: return None
@@ -69,6 +65,21 @@ class Workspace:
         self.attach(workspace_id)
         result=self.open(workspace_id,printer_model,nozzle)
         return {'workspace':studio_workspace,'idle_expires_in':result['idle_expires_in'],'hard_expires_in':result['hard_expires_in']}
+    def _setup_file(self, studio_workspace):
+        return self.backend.artifact_dir(self.slot(studio_workspace))/'setup.json'
+    def stored_setup(self, studio_workspace):
+        """The setup this workspace is sliced for, as slice_open recorded it; None when it has none."""
+        try: value=json.loads(self._setup_file(studio_workspace).read_text())
+        except (OSError,ValueError): return None
+        return value if isinstance(value,dict) else None
+    def store_setup(self, studio_workspace, setup):
+        path=self._setup_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        temporary=path.with_name('setup.'+secrets.token_hex(8)+'.tmp')
+        temporary.write_text(json.dumps(setup)); os.replace(temporary,path)
+    def is_fresh(self, studio_workspace):
+        """True for a workspace the slicer has never checkpointed and that has no setup yet."""
+        workspace_id=self.slot(studio_workspace)
+        return self.stored_setup(studio_workspace) is None and not (self.backend.exists(workspace_id) and self.backend.describe(workspace_id).get('has_checkpoint'))
     def take_file(self, studio_workspace, path):
         """Copies a workspace file next to the open slicer workspace for Orca to open or import."""
         workspace_id=self.slot(studio_workspace)

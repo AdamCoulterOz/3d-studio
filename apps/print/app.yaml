@@ -79,7 +79,7 @@ env:
   MCP_HTTP_PATH: /mcp
   MCP_HTTP_JSON_RESPONSE: "true"
   MCP_HTTP_PLATFORM_AUTH: "1"
-  MCP_HTTP_PLATFORM_USERS: adam
+  MCP_HTTP_PLATFORM_USERS: "adam,app:slice"   # app:slice is the Slice app, which reads printer_setup and plate_check
   HOME: /data/home
   XDG_CONFIG_HOME: /data/home/.config
   BAMBU_PRINTER_NAME: X2D

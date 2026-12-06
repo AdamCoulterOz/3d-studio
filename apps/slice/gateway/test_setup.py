@@ -1,0 +1,221 @@
+"""slice_open with a setup: the plan from a Print setup, the slicer steps, and the call to Print."""
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+import setup_plan
+from print_client import PrintClient, PrintRefused, PrintUnavailable
+from protocol import Router
+from setup_plan import FilamentIndex, SetupError
+from studio_store import StudioStore
+from test_protocol import Backend, WS
+from test_studio import make_workspace
+from workspace import Workspace
+
+def profile(folder, name, **fields):
+    (Path(folder)/f'{name}.json').write_text(json.dumps(dict(fields,name=name,type='filament')))
+
+def profiles(folder):
+    profile(folder,'Bambu PLA Matte @base',filament_id='GFA01',filament_type=['PLA'],instantiation='false')
+    for printer in ('X2D 0.4','X2D 0.6','A1 0.4'):
+        profile(folder,f'Bambu PLA Matte @BBL {printer} nozzle',inherits='Bambu PLA Matte @base',instantiation='true',compatible_printers=[f'Bambu Lab {printer} nozzle'])
+    profile(folder,'Bambu ABS @base',filament_id='GFB00',filament_type=['ABS'],instantiation='false')
+    profile(folder,'Bambu ABS @BBL X2D 0.4 nozzle',inherits='Bambu ABS @base',instantiation='true',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
+    profile(folder,'Generic PETG @base',filament_id='GFG99',filament_type=['PETG'],instantiation='false')
+    profile(folder,'Generic PETG @BBL X2D 0.4 nozzle',inherits='Generic PETG @base',instantiation='true',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
+    profile(folder,'Generic PETG HF @BBL X2D 0.4 nozzle',inherits='Generic PETG @base',instantiation='true',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
+    (Path(folder)/'broken.json').write_text('{')
+    return FilamentIndex.load(folder)
+
+def reel(material, product, product_id, colour, reel_id=None):
+    return {'reel_id':reel_id,'material':material,'product':product,'product_id':product_id,'colour':colour,'remaining_g':500}
+
+def x2d_setup():
+    """The X2D as Print describes it: PLA on the left through the AMS, ABS on the right through the AMS HT."""
+    return {'printer':'X2D','model':'x2d','build_plate':'textured_pei',
+            'nozzles':[{'nozzle':'left','role':'main','drive':'direct','diameter_mm':0.4,'material':'hardened_steel','flow':'standard'},
+                       {'nozzle':'right','role':'auxiliary','drive':'bowden','diameter_mm':0.4,'material':'hardened_steel','flow':'standard'}],
+            'sources':[{'source':'ams1.slot1','feeds':['left'],'state':'ready','reel':reel('PETG','PETG Matte','GFG03','#FFFFFF')},
+                       {'source':'ams1.slot4','feeds':['left'],'state':'ready','reel':reel('PLA','PLA Matte','GFA01','#F99963','reel-orange')},
+                       {'source':'ams_ht1','feeds':['right'],'state':'busy','reel':reel('ABS','ABS','GFB00','#87909A')},
+                       {'source':'external.left','feeds':['left'],'state':'unknown','reel':None},
+                       {'source':'external.right','feeds':['right'],'state':'unknown','reel':reel('PA','PA-CF','GFN03','#000000')}],
+            'observed_at':'2026-12-06T05:31:00.000Z'}
+
+NOZZLE_TYPE={'key':'nozzle_type','value':'undefine,undefine,undefine,undefine,undefine,undefine',
+             'meta':{'variants':['extruder 1: Direct Drive Standard','extruder 1: Direct Drive High Flow','extruder 1: Direct Drive E3D High Flow',
+                                 'extruder 2: Bowden Standard','extruder 2: Bowden High Flow','extruder 2: Bowden E3D High Flow']}}
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.index=profiles(self.temp.name)
+    def tearDown(self): self.temp.cleanup()
+    def test_filament_presets_are_found_by_product_and_printer(self):
+        self.assertEqual(self.index.for_product('GFA01','Bambu Lab X2D 0.4 nozzle'),'Bambu PLA Matte @BBL X2D 0.4 nozzle')
+        self.assertEqual(self.index.for_product('GFA01','Bambu Lab X2D 0.6 nozzle'),'Bambu PLA Matte @BBL X2D 0.6 nozzle')
+        self.assertIsNone(self.index.for_product('GFB00','Bambu Lab A1 0.4 nozzle'))
+        self.assertIsNone(self.index.for_product(None,'Bambu Lab X2D 0.4 nozzle'))
+        self.assertEqual(self.index.generic('petg','Bambu Lab X2D 0.4 nozzle'),'Generic PETG @BBL X2D 0.4 nozzle')
+        self.assertEqual(FilamentIndex.load('/nonexistent').presets,{})
+    def test_a_setup_becomes_a_machine_a_plate_and_one_filament_per_reel(self):
+        planned=setup_plan.plan(x2d_setup(),self.index)
+        self.assertEqual(planned['machine'],('Bambu Lab X2D','0.4'))
+        self.assertEqual(planned['build_plate'],'Textured PEI Plate')
+        self.assertEqual([(f['filament'],f['source'],f['nozzle'],f['extruder'],f['preset'],f['exact_preset']) for f in planned['filaments']],[
+            (1,'ams1.slot1','left',1,'Generic PETG @BBL X2D 0.4 nozzle',False),
+            (2,'ams1.slot4','left',1,'Bambu PLA Matte @BBL X2D 0.4 nozzle',True),
+            (3,'ams_ht1','right',2,'Bambu ABS @BBL X2D 0.4 nozzle',True)])
+        self.assertEqual([s['source'] for s in planned['skipped']],['external.right'])
+        self.assertEqual(planned['notes'],[])
+    def test_the_slicer_steps_are_in_order_and_name_every_extruder_variant(self):
+        calls=setup_plan.steps(setup_plan.plan(x2d_setup(),self.index),NOZZLE_TYPE)
+        self.assertEqual(calls,[
+            ('project_set_settings',{'values':{'curr_bed_type':'Textured PEI Plate'}}),
+            ('settings_set',{'type':'printer','values':{'nozzle_type':','.join(['hardened_steel']*6),'nozzle_volume_type':'Standard,Standard'}}),
+            ('preset_select',{'type':'filament','name':'Generic PETG @BBL X2D 0.4 nozzle','filament_slot':1}),
+            ('filament_set_colour',{'filament_slot':1,'colour':'#FFFFFF'}),
+            ('filament_add',{}),
+            ('preset_select',{'type':'filament','name':'Bambu PLA Matte @BBL X2D 0.4 nozzle','filament_slot':2}),
+            ('filament_set_colour',{'filament_slot':2,'colour':'#F99963'}),
+            ('filament_add',{}),
+            ('preset_select',{'type':'filament','name':'Bambu ABS @BBL X2D 0.4 nozzle','filament_slot':3}),
+            ('filament_set_colour',{'filament_slot':3,'colour':'#87909A'}),
+            ('plate_set_settings',{'values':{'filament_map_mode':'Manual','filament_map':[1,1,2]}})])
+    def test_what_the_setup_does_not_know_is_left_alone_and_said(self):
+        setup=x2d_setup(); setup['build_plate']='unknown'; setup['nozzles'][1].update(material='unknown',flow='unknown'); setup['sources']=[]
+        planned=setup_plan.plan(setup,self.index)
+        self.assertEqual(len(planned['notes']),3)
+        calls=setup_plan.steps(planned,NOZZLE_TYPE)
+        # Only the left nozzle's three variants are written; the right keeps the slicer's own.
+        self.assertEqual(calls,[('settings_set',{'type':'printer','values':{'nozzle_type':'hardened_steel,hardened_steel,hardened_steel,undefine,undefine,undefine'}})])
+    def test_a_planned_size_picks_that_machine_preset(self):
+        setup=x2d_setup()
+        for nozzle in setup['nozzles']: nozzle['diameter_mm']=0.6
+        planned=setup_plan.plan(setup,self.index)
+        self.assertEqual(planned['printer_preset'],'Bambu Lab X2D 0.6 nozzle')
+        self.assertEqual([f['preset'] for f in planned['filaments']],['Bambu PLA Matte @BBL X2D 0.6 nozzle'])
+    def test_setups_the_slicer_cannot_take_are_refused_in_plain_words(self):
+        for change,words in [(lambda s: s.update(model='ender3'),'no machine'),
+                             (lambda s: s['nozzles'][0].update(diameter_mm='unknown'),'size in the setup is unknown'),
+                             (lambda s: s['nozzles'][1].update(diameter_mm=0.6),'two nozzle sizes'),
+                             (lambda s: s.update(nozzles=[]),'names no nozzles')]:
+            setup=x2d_setup(); change(setup)
+            with self.assertRaisesRegex(SetupError,words): setup_plan.plan(setup,self.index)
+    def test_a_one_nozzle_printer_needs_no_nozzle_map(self):
+        setup={'printer':'A1','model':'a1','build_plate':'textured_pei','nozzles':[{'nozzle':'main','diameter_mm':0.4,'material':'stainless_steel','flow':'standard'}],
+               'sources':[{'source':'external','feeds':['main'],'state':'ready','reel':reel('PLA','PLA Matte','GFA01','#FFFFFF')}]}
+        calls=setup_plan.steps(setup_plan.plan(setup,self.index),{'value':'undefine','meta':{'variants':['extruder 1']}})
+        self.assertEqual([name for name,_ in calls],['project_set_settings','settings_set','preset_select','filament_set_colour'])
+        self.assertEqual(calls[1][1]['values'],{'nozzle_type':'stainless_steel','nozzle_volume_type':'Standard'})
+
+class Reply(io.BytesIO):
+    def __init__(self, body, kind='application/json', session='s1'):
+        super().__init__(body if isinstance(body,bytes) else json.dumps(body).encode()); self.headers={'Content-Type':kind,'Mcp-Session-Id':session}
+    def __enter__(self): return self
+    def __exit__(self,*a): return False
+
+def print_server(tool_result, seen, sse=False):
+    def opener(request, timeout=None):
+        body=json.loads(request.data); seen.append((body,dict(request.header_items())))
+        if body['method']=='initialize': return Reply({'jsonrpc':'2.0','id':body['id'],'result':{'protocolVersion':'2025-06-18'}})
+        if body['method']=='notifications/initialized': return Reply(b'')
+        answer={'jsonrpc':'2.0','id':body['id'],'result':tool_result}
+        return Reply(('event: message\ndata: '+json.dumps(answer)+'\n\n').encode(),'text/event-stream') if sse else Reply(answer)
+    return opener
+
+def tool_text(value, error=False): return {'content':[{'type':'text','text':value if isinstance(value,str) else json.dumps(value)}],**({'isError':True} if error else {})}
+
+class PrintClientTests(unittest.TestCase):
+    def test_it_signs_in_as_the_app_and_reads_the_setup(self):
+        for sse in (False,True):
+            seen=[]
+            client=PrintClient('https://mcp.example/print','tok',opener=print_server(tool_text({'setup':x2d_setup()}),seen,sse))
+            self.assertEqual(client.setup('X2D')['model'],'x2d')
+            self.assertEqual([body['method'] for body,_ in seen],['initialize','notifications/initialized','tools/call'])
+            self.assertEqual(seen[2][0]['params'],{'name':'printer_setup','arguments':{'printer':'X2D'}})
+            self.assertTrue(all(headers['Authorization']=='Bearer tok' for _,headers in seen))
+            self.assertEqual(seen[2][1]['Mcp-session-id'],'s1')
+    def test_a_planned_setup_passes_the_change_through(self):
+        seen=[]
+        change={'build_plate':'engineering','nozzles':[{'nozzle':'left','diameter_mm':0.6}]}
+        client=PrintClient('https://mcp.example/print','t',opener=print_server(tool_text({'possible_setup':True,'setup':x2d_setup()}),seen))
+        client.setup({'printer':'X2D','change':change})
+        self.assertEqual(seen[2][0]['params']['arguments'],{'printer':'X2D','change':change})
+    def test_print_saying_no_is_told_in_its_words(self):
+        refused=tool_text({'possible_setup':False,'reasons':[{'field':'build_plate','message':'X2D has no cool build plate recorded as owned.'}]})
+        with self.assertRaisesRegex(PrintRefused,'cannot be made: X2D has no cool build plate'): PrintClient('https://mcp.example/print','t',opener=print_server(refused,[])).setup({'printer':'X2D','change':{'build_plate':'cool'}})
+        with self.assertRaisesRegex(PrintRefused,'Say which printer'): PrintClient('https://mcp.example/print','t',opener=print_server(tool_text('Error: Say which printer: X2D, A1.',True),[])).setup('nope')
+        with self.assertRaises(PrintRefused): PrintClient('https://mcp.example/print','t',opener=print_server(tool_text({}),[])).setup({'printer':'X2D','view':'possible'})
+    def test_print_being_away_is_not_a_refusal(self):
+        def down(request, timeout=None): raise OSError('connection refused')
+        with self.assertRaisesRegex(PrintUnavailable,'could not be reached'): PrintClient('https://mcp.example/print','t',opener=down).setup('X2D')
+        with self.assertRaises(PrintUnavailable): PrintClient('https://mcp.example/print','t',opener=print_server(tool_text('not json'),[])).setup('X2D')
+        with self.assertRaises(ValueError): PrintClient('','t')
+
+class FakePrint:
+    def __init__(self, setup=None, error=None): self.value,self.error,self.asked=setup,error,[]
+    def setup(self, wanted):
+        self.asked.append(wanted)
+        if self.error: raise self.error
+        return self.value
+
+class OpenTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); base=Path(self.temp.name)
+        self.studio_root=base/'workspaces'; make_workspace(self.studio_root,WS)
+        (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
+        self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
+        self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
+        self.fail_on=None
+    def tearDown(self): self.temp.cleanup()
+    def forward(self, generation, data, headers):
+        call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments']))
+        if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
+        value={'items':[NOZZLE_TYPE]} if call['name']=='settings_get' else {'ok':True}
+        return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
+    def router(self, print_app): return Router(self.w,self.cache,self.forward,studio_root=self.studio_root,print_app=print_app,filaments=self.index)
+    def open(self, router, arguments):
+        status,raw=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_open','arguments':dict(arguments,workspace=WS)}}).encode(),{})
+        result=json.loads(raw)['result']; text=result['content'][0]['text']
+        return (None,text) if result.get('isError') else (json.loads(text),None)
+    def test_a_new_workspace_is_put_on_the_setup_print_gives(self):
+        print_app=FakePrint(x2d_setup())
+        result,_=self.open(self.router(print_app),{'setup':'X2D'})
+        self.assertEqual(print_app.asked,['X2D'])
+        self.assertEqual(self.backend.printer,('Bambu Lab X2D','0.4'))
+        self.assertEqual([name for name,_ in self.sent],['settings_get','project_set_settings','settings_set','preset_select','filament_set_colour','filament_add','preset_select','filament_set_colour','filament_add','preset_select','filament_set_colour','plate_set_settings'])
+        self.assertTrue(result['setup_applied'])
+        self.assertEqual(result['setup'],x2d_setup())
+        self.assertEqual(result['filaments'][1],{'filament':2,'source':'ams1.slot4','nozzle':'left','material':'PLA','product':'PLA Matte','colour':'#F99963','reel_id':'reel-orange'})
+        self.assertEqual(result['not_loaded'][0]['source'],'external.right')
+        self.assertNotIn('preset',json.dumps(result['filaments']))
+        self.assertEqual(self.w.stored_setup(WS),x2d_setup())
+    def test_a_workspace_with_a_setup_keeps_it(self):
+        router=self.router(FakePrint(x2d_setup()))
+        self.open(router,{'setup':'X2D'}); self.w.close(self.w.slot(WS)); self.sent.clear()
+        other=dict(x2d_setup(),build_plate='engineering')
+        router.print_app=FakePrint(other)
+        result,_=self.open(router,{'setup':{'printer':'X2D','change':{'build_plate':'engineering'}}})
+        self.assertFalse(result['setup_applied'])
+        self.assertEqual(result['setup']['build_plate'],'textured_pei')
+        self.assertEqual(self.sent,[]); self.assertEqual(router.print_app.asked,[])
+    def test_print_refusing_or_being_away_opens_nothing(self):
+        for error,words in [(PrintRefused('that setup cannot be made: X2D has no cool build plate recorded as owned.'),'no cool build plate'),
+                            (PrintUnavailable('the Print app could not be reached: timed out'),'Nothing was opened')]:
+            _,text=self.open(self.router(FakePrint(error=error)),{'setup':'X2D'})
+            self.assertIn(words,text); self.assertEqual(self.w.state,'idle'); self.assertIsNone(self.w.stored_setup(WS))
+        _,text=self.open(self.router(None),{'setup':'X2D'})
+        self.assertIn('not connected to the Print app',text)
+        _,text=self.open(self.router(FakePrint(x2d_setup())),{'setup':'X2D','nozzle':'0.4'})
+        self.assertIn('not both',text)
+    def test_a_slicer_step_that_fails_is_reported_and_no_setup_is_recorded(self):
+        self.fail_on='preset_select'
+        _,text=self.open(self.router(FakePrint(x2d_setup())),{'setup':'X2D'})
+        self.assertIn('the slicer refused preset_select: no such preset',text)
+        self.assertIsNone(self.w.stored_setup(WS))
+    def test_opening_without_a_setup_still_works(self):
+        result,_=self.open(self.router(None),{'printer_model':'a1'})
+        self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)
+
+if __name__=='__main__': unittest.main()
