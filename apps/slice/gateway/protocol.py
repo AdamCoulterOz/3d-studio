@@ -164,11 +164,18 @@ class Router:
     def _native_call(self, generation, request, headers, name, arguments):
         """One slicer call made on the agent's behalf; returns its JSON result or raises with the slicer's own words."""
         name,arguments=native_tool_call(self.native_tools,name,arguments)
-        call={'jsonrpc':'2.0','id':request.get('id'),'method':'tools/call','params':{'name':name,'arguments':arguments}}
+        params={'name':name,'arguments':arguments}
+        # The slicer checks the protocol version in the call against the one in the headers, so the caller's own goes along.
+        outer=request.get('params')
+        if isinstance(outer,dict) and isinstance(outer.get('_meta'),dict): params['_meta']=copy.deepcopy(outer['_meta'])
+        call={'jsonrpc':'2.0','id':request.get('id'),'method':'tools/call','params':params}
         status,raw=self.forward(generation,json.dumps(call,separators=(',',':')).encode(),self._native_headers(headers,name,120))
-        try:
-            reply=json.loads(raw); result=reply['result']; text=result['content'][0]['text']
-        except (ValueError,KeyError,IndexError,TypeError) as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
+        try: reply=json.loads(raw)
+        except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
+        refused=reply.get('error') if isinstance(reply,dict) else None
+        if isinstance(refused,dict): raise WorkspaceError(f'the slicer refused {name}: {refused.get("message") or "no reason given"}')
+        try: result=reply['result']; text=result['content'][0]['text']
+        except (KeyError,IndexError,TypeError) as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
         if status!=200 or result.get('isError'): raise WorkspaceError(f'the slicer refused {name}: {text}')
         try: value=json.loads(text)
         except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
