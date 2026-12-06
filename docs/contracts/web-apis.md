@@ -79,7 +79,7 @@ The shapes are in [`apps/browse/src/web.ts`](../../apps/browse/src/web.ts).
 | `GET /api/queue[?workspace=<id>]` | Every queued job in order: `id`, `printer_id`, `printer`, `name`, `workspace`, `path`, `copy`, `quantity`, `minutes`, `state` (`waiting`, `held`, `needs_setup`, `starting`, `printing`, `failed`), `detail`, `needs` (what to do at the printer first), `percent`, `can` (which of `confirm`, `pause`, `resume` the page may offer) and `revision`. |
 | `POST /api/printers/<serial>/queue/confirm` `{revision}` | "The printer is ready": starts the job at the front. |
 | `POST /api/printers/<serial>/queue/pause` or `/resume` `{revision}` | Holds or releases that printer's queue. A print already running carries on. |
-| `GET /api/printers/<serial>/camera.jpg` | The camera's latest picture (only when `PRINT_WEB_CAMERA=1`). |
+| `GET /api/printers/<serial>/camera.jpg` | The camera's latest picture as a JPEG, at most 10 seconds old. Read through the Bambu account first (works in cloud mode), then over the home network. `404 no_picture` when the printer gives none. `PRINT_WEB_CAMERA=0` turns the camera off. |
 
 The three presses go through the same queue dispatcher as Home Assistant's buttons, with the
 `revision` the page was showing. If the queue has changed since, the press is refused with `409` and

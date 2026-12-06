@@ -135,6 +135,18 @@ test("the camera gives a picture only when the printer has one", async t => {
   assert.equal((await fetch(`${none.base}/api/printers/SERIAL1/camera.jpg`)).status, 404);
 });
 
+test("a slow camera read is shared, never started twice", async t => {
+  let reads = 0, finish;
+  const { base } = await serve(t, { camera: () => { reads += 1; return new Promise(resolve => { finish = resolve; }); } });
+  const first = fetch(`${base}/api/printers/SERIAL1/camera.jpg`);
+  const second = fetch(`${base}/api/printers/SERIAL1/camera.jpg`);
+  while (!finish) await new Promise(resolve => setTimeout(resolve, 5));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  finish(Buffer.from([0xff, 0xd8, 0xff]));
+  assert.deepEqual([(await first).status, (await second).status], [200, 200]);
+  assert.equal(reads, 1);
+});
+
 test("a job is tied to a 3D Studio workspace only by a well-formed studio_workspace", async () => {
   const { studioWorkspace } = await import("../dist/queue/tools.js");
   assert.equal(studioWorkspace("headphone-stand-7k2p"), "headphone-stand-7k2p");
