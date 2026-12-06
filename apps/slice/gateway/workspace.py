@@ -17,11 +17,7 @@ import zipfile
 from pathlib import Path
 from studio_store import StudioError, safe_name
 
-# The Print app's model ids (list_configured_printers) and the Orca BBL models they slice for.
-ORCA_MODELS={'a1':'Bambu Lab A1','a1mini':'Bambu Lab A1 mini','h2c':'Bambu Lab H2C','h2d':'Bambu Lab H2D','h2dpro':'Bambu Lab H2D Pro',
-             'h2s':'Bambu Lab H2S','p1p':'Bambu Lab P1P','p1s':'Bambu Lab P1S','p2s':'Bambu Lab P2S','x1c':'Bambu Lab X1 Carbon',
-             'x1e':'Bambu Lab X1E','x2d':'Bambu Lab X2D'}
-NOZZLES=('0.2','0.4','0.6','0.8')
+from setup_plan import NOZZLES, ORCA_MODELS
 def orca_printer(printer_model, nozzle):
     """The (model, nozzle) a workspace starts on, from the target printer, or None for the default."""
     if printer_model is None and nozzle is None: return None
@@ -69,6 +65,39 @@ class Workspace:
         self.attach(workspace_id)
         result=self.open(workspace_id,printer_model,nozzle)
         return {'workspace':studio_workspace,'idle_expires_in':result['idle_expires_in'],'hard_expires_in':result['hard_expires_in']}
+    def _setup_file(self, studio_workspace):
+        return self.backend.artifact_dir(self.slot(studio_workspace))/'setup.json'
+    def stored_setup(self, studio_workspace):
+        """The setup this workspace is sliced for, as slice_open recorded it; None when it has none."""
+        try: value=json.loads(self._setup_file(studio_workspace).read_text())
+        except (OSError,ValueError): return None
+        return value if isinstance(value,dict) else None
+    def store_setup(self, studio_workspace, setup):
+        path=self._setup_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        temporary=path.with_name('setup.'+secrets.token_hex(8)+'.tmp')
+        temporary.write_text(json.dumps(setup)); os.replace(temporary,path)
+        try: os.unlink(self._pending_file(studio_workspace))
+        except FileNotFoundError: pass
+    def _pending_file(self, studio_workspace):
+        return self._setup_file(studio_workspace).with_name('setup.pending')
+    def setup_pending(self, studio_workspace):
+        """The machine (preset, nozzle) of a setup that was started on this workspace and did not finish; None otherwise."""
+        try: value=json.loads(self._pending_file(studio_workspace).read_text())
+        except (OSError,ValueError): return None
+        return value if isinstance(value,list) else None
+    def mark_setup_pending(self, studio_workspace, machine):
+        path=self._pending_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700); path.write_text(json.dumps(list(machine)))
+    def has_checkpoint(self, studio_workspace):
+        workspace_id=self.slot(studio_workspace)
+        return bool(self.backend.exists(workspace_id) and self.backend.describe(workspace_id).get('has_checkpoint'))
+    def is_open(self, studio_workspace):
+        """True when the slicer is running on this workspace now."""
+        workspace_id=self.slot(studio_workspace)
+        with self.lock: return self.state=='active' and self.workspace_id is not None and secrets.compare_digest(workspace_id,self.workspace_id)
+    def is_fresh(self, studio_workspace):
+        """True for a workspace with no setup yet that the slicer has never checkpointed, or whose first setup did not finish."""
+        if self.stored_setup(studio_workspace) is not None: return False
+        return self.setup_pending(studio_workspace) is not None or not self.has_checkpoint(studio_workspace)
     def take_file(self, studio_workspace, path):
         """Copies a workspace file next to the open slicer workspace for Orca to open or import."""
         workspace_id=self.slot(studio_workspace)
@@ -161,6 +190,35 @@ class Workspace:
                     failures.append({'source_plate_index':plate,'error':str(exc)})
             return {'workspace':studio_workspace,'plates':published,'failures':failures}
         finally:
+            with self.lock:
+                if self.generation==gen and self.state=='exporting': self.state='active'
+    def save_project(self, studio_workspace, save, name=None):
+        """Save the open project and keep a copy in the 3D Studio workspace's slice/ folder.
+
+        ``save`` owns the native save-and-wait interaction, as ``export`` does for plates."""
+        studio=self._studio()
+        if name is not None and (not isinstance(name,str) or not name.strip()): raise WorkspaceError('name must be a short project name, like bracket')
+        stem=safe_name(name.strip() if name else 'project')
+        try: studio.resolve(studio_workspace,'slice/'+stem+'.3mf')
+        except StudioError as exc: raise WorkspaceError(str(exc)) from exc
+        workspace_id=self.slot(studio_workspace)
+        with self.lock:
+            if self.shutting_down or self.state!='active' or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace unavailable or expired')
+            if not secrets.compare_digest(workspace_id,self.workspace_id): raise WorkspaceError('that workspace is not open in the slicer; call slice_open first')
+            if self.active: raise WorkspaceError('workspace has in-flight calls')
+            gen=self.generation; self.state='exporting'
+        artifact=self.backend.artifact_dir(workspace_id)/f'project-{secrets.token_hex(8)}.3mf'
+        try:
+            try: save(gen,str(artifact))
+            except _ExportUnsettled as exc: raise WorkspaceError(f'the project was not saved: {exc}') from exc
+            with self.lock:
+                if self.shutting_down or self.state!='exporting' or self.generation!=gen or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace expired or revoked during the save')
+                try: saved=studio.add_slice(studio_workspace,stem+'.3mf',str(artifact),{'app':'slice','project':True})
+                except (StudioError,OSError) as exc: raise WorkspaceError(f'the project was not saved: {exc}') from exc
+            return dict(saved,workspace=studio_workspace)
+        finally:
+            try: os.unlink(artifact)
+            except FileNotFoundError: pass
             with self.lock:
                 if self.generation==gen and self.state=='exporting': self.state='active'
     def open(self, workspace_id, printer_model=None, nozzle=None):

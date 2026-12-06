@@ -4,7 +4,7 @@
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 USER root
-COPY gateway.py supervisor.py workspace.py protocol.py orca_backend.py studio_store.py /opt/orca-runtime/
+COPY gateway.py supervisor.py workspace.py protocol.py orca_backend.py studio_store.py setup_plan.py print_client.py /opt/orca-runtime/
 COPY orca-session /opt/orca-runtime/orca-session
 COPY LICENSE.gateway.txt /opt/orca-runtime/LICENSE.gateway.txt
 RUN chmod 755 /opt/orca-runtime/orca-session

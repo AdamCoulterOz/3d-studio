@@ -32,12 +32,12 @@ mcp:
 
       ## Slicing a workspace
 
-      1. `slice_open {workspace}`. The first time a workspace is sliced, pass `printer_model` and `nozzle` for the target printer (from the Print app's `list_configured_printers`); without them it starts on the X2D 0.4. Every Orca tool then takes the same `workspace`. The slicer holds one workspace at a time and closes it after 15 minutes without a call; `slice_status` says what is open.
+      1. `slice_open {workspace, setup}`. `setup` is the printer's name to slice for the printer as it is now (`setup: "X2D"`), or `{printer, change}` for a planned setup, exactly as the Print app's `printer_setup` takes them (another hotend size, another build plate, a library reel on a source). Slice reads the setup from Print itself and, the first time a workspace is opened, puts the slicer on it: the machine, the build plate, each nozzle's material and flow, and one filament for every reel in the setup with its preset, colour and nozzle. The reply's `filaments` says which filament number is which source and nozzle, and `setup` is what the workspace is sliced for. Every Orca tool then takes the same `workspace`. The slicer holds one workspace at a time and closes it after 15 minutes without a call. A workspace opened before keeps its own setup.
       2. Bring in a model with `slice_take_file {workspace, path}`: a file from `sources/` (found by Browse), `design/` (made by Model, for example `design/bracket/bracket.step`) or `slice/`. It copies the file next to the slicer and returns `file`: pass that to `project_open` (a `.3mf` project) or `project_import` (STL, STEP, OBJ). Orca works on the copy; never pass a path inside the shared workspaces, and never invent a server path.
-      3. Select the printer's machine preset, then process and filament presets (`preset_select`; `preset_list` with `include_uninstalled` finds hidden ones). Use hardware and filaments the person owns: the Print app's `get_print_capabilities` lists them.
+      3. The machine, build plate and filaments are already set from the setup. Choose the process preset (`preset_select`) and assign filaments to objects and parts by the filament numbers `slice_open` returned. Change a filament preset or the build plate by hand only when the person asks for something the setup does not have.
       4. Slice (`plate_slice`) and check the reply, warnings and `plate_slice_stats`. Any edit invalidates the slice: slice again before reading numbers or exporting.
-      5. Save the plates: `slice_export_plates {workspace, plates:[...], name}` (zero-based plates; `name` like `bracket`). Each plate is exported, checked to hold only its own G-code and filament IDs, and saved as `slice/<name>-plate-<N>.gcode.3mf` with its SHA-256 in the workspace log. Report the paths: the Print app queues them with `queue_add {studio_workspace, studio_path}`, or checks one first with `studio_take_file` and `inspect_print_file`.
-      6. Save the project (`project_save`) if the person may come back to it, wait for jobs, then `slice_close`. Closing checkpoints the slicer workspace; `slice_open` on the same workspace later picks up from there. After an unclean stop, report unknown outcomes and don't replay them.
+      5. Make the plates ready: `slice_ready_plates {workspace, plates:[...], name}` (plates numbered from 1; `name` like `bracket`). Each plate is saved as `slice/<name>-plate-<N>.gcode.3mf` and checked by the Print app against the printer this workspace was set up for. Read each plate's reply: `accepted` says whether Print will queue it, `reasons` say what to fix in the slicer when it will not, and `differs_from_now` lists what the person changes on the printer first. `validated: false` means Print could not be asked; the file is saved, so check it with Print's `plate_check`. Report the paths: the Print app queues them with `queue_add {studio_workspace, studio_path, plate}`, with the same `plate` number each reply gives.
+      6. Keep the project with `slice_save_project {workspace, name}` if the person may come back to it, wait for jobs, then `slice_close`. Closing checkpoints the slicer workspace; `slice_open` on the same workspace later picks up from there. After an unclean stop, report unknown outcomes and don't replay them.
 
       ## Working well
 
@@ -53,7 +53,7 @@ mcp:
       ## Traps that decide tasks
 
       - **Unsaved preset edits outlive the project.** `project_new` keeps them unless `preset_changes: "discard"`. `preset_select` with edits opens a prompt unless `preset_changes` says transfer or discard.
-      - **A sliced file is not a project.** A "plate sliced file" or `.gcode.3mf` is `project_export {format: "sliced_3mf"}` after slicing. Saving the project writes no G-code. For the printer, use `slice_export_plates`.
+      - **A sliced file is not a project.** A "plate sliced file" or `.gcode.3mf` is `project_export {format: "sliced_3mf"}` after slicing. Saving the project writes no G-code. For the printer, use `slice_ready_plates`.
       - **"Slicing is in progress"** right after an edit or plate switch: `app_wait {for: "idle"}`, then repeat.
       - **Slice numbers:** filament grams include flushing; the per-slot split shows model, support, flush and tower. Feature and per-layer times are in `plate_slice_stats`.
       - **Values whose label hides their meaning:**
@@ -82,7 +82,10 @@ shares:
 data: true
 egress: []              # needs no network; recorded, not enforced yet
 resources: { memory: 4GiB, cpus: 2 }
+# Slice reads the setup to slice for from Print (printer_setup), app to app.
+calls: [print]
 env:
+  SLICE_PRINT_URL: https://mcp.adamcoulter.au/print
   ORCA_GATEWAY_PLATFORM_AUTH: "1"
   ORCA_GATEWAY_LISTEN: 0.0.0.0:3000
   ORCA_GATEWAY_PATH: /mcp

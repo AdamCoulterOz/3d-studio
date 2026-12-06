@@ -64,7 +64,7 @@ upstream credentials and discovery metadata: do not expose it to the proxy.
 A startup probe starts and stops Orca to cache metadata. During a job, call
 slice_open with the 3D Studio workspace ID (ORCA_STUDIO_ROOT holds the shared workspaces), pass the
 same workspace to every native tool, bring files in with slice_take_file (a private copy Orca opens),
-save plates with slice_export_plates and call slice_close. Each Studio workspace has its own private
+save plates with slice_ready_plates and call slice_close. Each Studio workspace has its own private
 slicer workspace, whose ID is derived from the Studio ID and never shown. On a workspace opened for
 the first time, slice_open's optional printer_model (the Print app's model id, such as x2d or a1) and
 nozzle (default 0.4) pick the printer preset the profile starts on; without them it starts on the X2D
@@ -135,11 +135,13 @@ in a workspace's slice/ folder (hidden temporary name, then a link into place, n
 deduplicated by SHA-256), logging each one to log.jsonl. Orca itself never gets a path inside the
 shared root: a native call that names one is refused.
 
-For a selected set of printable plates, slice_export_plates invokes Orca export separately for each
-zero-based source plate into the slicer's private artifacts, waits for idle after every export,
+For a selected set of printable plates (numbered from 1), slice_ready_plates invokes Orca export separately for each
+source plate into the slicer's private artifacts, waits for idle after every export,
 verifies the archive has exactly that source plate's G-code and matching nonempty filament IDs, and
-saves it as slice/<name>-plate-<N>.gcode.3mf. It returns each plate's path, SHA-256 and the same
-zero-based artifact plate index for Print's inspection; malformed plates are explicit failures.
+saves it as slice/<name>-plate-<N>.gcode.3mf. It returns each plate's path and SHA-256, then asks the Print app's plate_check
+whether the plate fits the printer the workspace was set up for; malformed plates are explicit failures
+and a plate Print could not be asked about comes back with validated false.
+slice_save_project keeps the unsliced project in slice/ the same way, never replacing an earlier save.
 The pinned native Orca service caps each wait at 50 seconds; the control exposes that same maximum
 rather than issuing an invalid native wait request. If Orca cannot prove an export settled, or the
 bounded 105-second request deadline is reached, it does not start later requested plates. Print

@@ -11,6 +11,6 @@ ARG REPO=AdamCoulterOz/3d-studio
 ARG REF
 ARG DIR=apps/slice/gateway
 USER root
-RUN test -n "$REF" && python3 -c 'import sys, urllib.request; [open("/opt/orca-runtime/" + n, "wb").write(urllib.request.urlopen(f"https://raw.githubusercontent.com/{sys.argv[1]}/{sys.argv[2]}/{sys.argv[3]}/{n}", timeout=60).read()) for n in ("gateway.py", "supervisor.py", "workspace.py", "protocol.py", "orca_backend.py", "studio_store.py")]' "$REPO" "$REF" "$DIR" \
+RUN test -n "$REF" && python3 -c 'import sys, urllib.request; [open("/opt/orca-runtime/" + n, "wb").write(urllib.request.urlopen(f"https://raw.githubusercontent.com/{sys.argv[1]}/{sys.argv[2]}/{sys.argv[3]}/{n}", timeout=60).read()) for n in ("gateway.py", "supervisor.py", "workspace.py", "protocol.py", "orca_backend.py", "studio_store.py", "setup_plan.py", "print_client.py")]' "$REPO" "$REF" "$DIR" \
  && rm -rf /artifacts && ln -s /data/artifacts /artifacts
 USER 10001:10001

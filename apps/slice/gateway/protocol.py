@@ -3,13 +3,19 @@ import copy
 import json
 import math
 import os
+import threading
 import time
-from workspace import NOZZLES, ORCA_MODELS, WorkspaceError, _ExportUnsettled
+import setup_plan
+from print_client import PrintRefused, PrintUnavailable
+from setup_plan import NOZZLES, ORCA_MODELS
+from workspace import WorkspaceError, _ExportUnsettled
 
 # The private native gateway has a 120-second socket deadline.  A composite
 # handoff must leave time to turn a bounded native timeout into a response with
 # already-published receipts, rather than losing the whole request at the edge.
 COMPOSITE_DEADLINE_SECONDS=105
+# The Print app answers a plate check well inside this; a check that would start later is left for the agent.
+PRINT_CHECK_SECONDS=35
 # The pinned Orca MCP build rejects native `wait` requests over 50 seconds.
 # Keep the public control schema honest so the composite never turns a caller's
 # otherwise valid request into a native validation error.
@@ -67,25 +73,30 @@ def native_tool_call(native_tools, name, arguments):
     return name,arguments
 
 INSTRUCTIONS = ('3D Studio\'s Slice app: a hosted OrcaSlicer. It works on a 3D Studio workspace by its ID (like bracket-7k2p, from the Workspace app). '
-                'slice_open opens the slicer on that workspace for the target printer; pass the same workspace to every Orca tool. '
+                'slice_open opens the slicer on that workspace for a setup (a printer as it is now, or a planned one), which Slice reads from the Print app and applies itself; pass the same workspace to every Orca tool. '
                 'slice_take_file copies a workspace file (sources/, design/ or slice/) next to the slicer and returns the file path to open with project_open or project_import. '
-                'When the plates are sliced, slice_export_plates saves each chosen plate in the workspace\'s slice/ folder, where the Print app takes it from. '
+                'When the plates are sliced, slice_ready_plates saves each chosen plate in the workspace\'s slice/ folder and has the Print app check it; slice_save_project keeps the project there too. '
                 'Save the project and wait for jobs before slice_close. Slice never prints: printing is the Print app\'s job.')
 
 WORKSPACE={'type':'string','maxLength':48,'description':'The 3D Studio workspace ID, from the Workspace app (like bracket-7k2p).'}
 # Orca's own printing commands. Printing belongs to the Print app, so the slicer offers none of them.
 HIDDEN_NATIVE={'print_start','printer_send','printer_test_host','printer_status','print_pause','print_resume','print_stop'}
 CONTROL = [
- {'name':'slice_open','description':'Open the slicer on a 3D Studio workspace, from its last checkpoint if it was sliced before. The slicer holds one workspace at a time and closes it after 15 minutes without a call. On a workspace opened for the first time, printer_model and nozzle pick the printer preset it starts on: pass the target printer\'s model from the Print app (list_configured_printers). Without them it starts on the X2D 0.4 nozzle; a workspace opened before keeps its own printer.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'printer_model':{'type':'string','enum':sorted(ORCA_MODELS),'description':'The target printer\'s model, as the Print app names it (x2d, a1, ...).'},'nozzle':{'type':'string','enum':list(NOZZLES),'description':'Nozzle diameter in mm. Default 0.4.'}},'required':['workspace'],'additionalProperties':False}},
+ {'name':'slice_open','description':'Open the slicer on a 3D Studio workspace, from its last checkpoint if it was sliced before. The slicer holds one workspace at a time and closes it after 15 minutes without a call. setup says what to slice for: a printer\'s name for the printer as it is now, or {printer, change} for a planned setup, exactly as the Print app\'s printer_setup takes them. Slice asks Print for that setup itself and, on a workspace opened for the first time, puts the slicer on it: the machine, the build plate, each nozzle\'s material and flow, and one filament for every reel in the setup, with its preset, colour and nozzle. The reply lists which filament number is which source, and the setup the workspace is sliced for. A workspace opened before keeps its own setup.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'setup':{'description':'A printer name (its current setup), or {printer, change} for a planned one.','oneOf':[{'type':'string','maxLength':80},{'type':'object','properties':{'printer':{'type':'string','maxLength':80},'change':{'type':'object'}},'required':['printer'],'additionalProperties':False}]},'printer_model':{'type':'string','enum':sorted(ORCA_MODELS),'description':'Without setup: the target printer\'s model, to start a new workspace on that machine with nothing else set.'},'nozzle':{'type':'string','enum':list(NOZZLES),'description':'Without setup: nozzle diameter in mm. Default 0.4.'}},'required':['workspace'],'additionalProperties':False}},
  {'name':'slice_status','description':'Whether the slicer is busy and, with workspace, whether that workspace is the open one and has a checkpoint.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'additionalProperties':False}},
  {'name':'slice_take_file','description':'Copy a file of the open workspace (sources/, design/ or slice/; an STL, STEP, 3MF or other model) next to the slicer and return its file path for project_open or project_import. The slicer works on the copy, so the workspace\'s own file never changes.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'path':{'type':'string','maxLength':300,'description':'The file\'s path in the workspace, like design/bracket/bracket.step or sources/stand.3mf.'}},'required':['workspace','path'],'additionalProperties':False}},
- {'name':'slice_export_plates','description':'Export the chosen zero-based plates one at a time as sliced 3MF, wait for Orca to settle after each, check that each file holds only that plate\'s G-code with its filament IDs, and save it in the workspace\'s slice/ folder as <name>-plate-<N>.gcode.3mf (a plate with the same bytes as one already there is not saved twice). Each saved plate returns its path and SHA-256 for the Print app (queue_add with studio_workspace and studio_path). The whole request has a 105-second deadline; plates it could not reach come back as failures. It never prints.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':0},'uniqueItems':True,'description':'Zero-based plate indexes to export.'},'name':{'type':'string','maxLength':80,'description':'Short file name for the plates, like bracket. Default plate.'},'timeout_s':{'type':'integer','minimum':1,'maximum':NATIVE_WAIT_MAX_SECONDS,'default':NATIVE_WAIT_MAX_SECONDS,'description':'Longest wait for each Orca export to settle, within the request deadline.'}},'required':['workspace','plates'],'additionalProperties':False}},
+ {'name':'slice_ready_plates','description':'Make sliced plates ready for the Print app. Saves each chosen plate (numbered from 1, as the slicer shows them) in the workspace\'s slice/ folder as <name>-plate-<N>.gcode.3mf, then has Print check it against the printer this workspace was set up for. Each plate returns its plate number and path (pass both to Print\'s queue_add as plate and studio_path), accepted (whether Print will queue it), reasons when not, sliced_for (plate, nozzles, filaments, estimate) and differs_from_now (what the person must change on the printer first). validated is false when Print could not be asked: the file is saved, check it later with Print\'s plate_check. A plate saved before is never replaced or removed: a changed plate gets a new file name, the same bytes return the file already there. Plates that could not be saved come back under failures. It never prints.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':1},'uniqueItems':True,'description':'Plate numbers to make ready, from 1.'},'name':{'type':'string','maxLength':80,'description':'Short file name for the plates, like bracket. Default plate.'}},'required':['workspace','plates'],'additionalProperties':False}},
+ {'name':'slice_save_project','description':'Save the slicer project (models, plates, settings and filaments, not sliced) in the workspace\'s slice/ folder as <name>.3mf, so the job can be opened again with project_open after slice_take_file. An earlier save is never replaced: a changed project gets a new file name.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'name':{'type':'string','maxLength':80,'description':'Short file name, like bracket. Default project.'}},'required':['workspace'],'additionalProperties':False}},
  {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
 
 class Router:
-    def __init__(self, workspace, cache, forward, clock=time.monotonic, studio_root=None):
+    def __init__(self, workspace, cache, forward, clock=time.monotonic, studio_root=None, print_app=None, filaments=None):
         self.workspace,self.cache,self.forward,self.clock=workspace,cache,forward,clock
+        # The Print app (app-to-app) and the slicer's own filament profiles; both optional, and slice_open says so when a setup needs them.
+        self.print_app,self.filaments=print_app,filaments or setup_plan.FilamentIndex()
+        # One setup is applied at a time: two at once would each add the filaments.
+        self.applying=threading.Lock()
         # Orca never reads or writes the shared workspaces directly, only copies.
         self.studio_root=os.path.realpath(studio_root) if studio_root else None
         catalog=cache.get(('tools/list',False),{})
@@ -145,6 +156,64 @@ class Router:
             raise _ExportUnsettled('Orca did not confirm the export operation') from exc
         if not isinstance(value,dict): raise _ExportUnsettled('Orca returned an invalid export result')
         return value
+    def _native_call(self, generation, request, headers, name, arguments):
+        """One slicer call made on the agent's behalf; returns its JSON result or raises with the slicer's own words."""
+        name,arguments=native_tool_call(self.native_tools,name,arguments)
+        call={'jsonrpc':'2.0','id':request.get('id'),'method':'tools/call','params':{'name':name,'arguments':arguments}}
+        status,raw=self.forward(generation,json.dumps(call,separators=(',',':')).encode(),self._native_headers(headers,name,120))
+        try:
+            reply=json.loads(raw); result=reply['result']; text=result['content'][0]['text']
+        except (ValueError,KeyError,IndexError,TypeError) as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
+        if status!=200 or result.get('isError'): raise WorkspaceError(f'the slicer refused {name}: {text}')
+        try: value=json.loads(text)
+        except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
+        if isinstance(value,dict) and value.get('status')=='blocked_by_dialog': raise WorkspaceError(f'the slicer opened a dialog during {name}; answer it with dialog_answer')
+        return value if isinstance(value,dict) else {}
+    def _open(self, request, headers, studio, args):
+        wanted=args.get('setup')
+        if wanted is None: return self.workspace.open_studio(studio,args.get('printer_model'),args.get('nozzle'))
+        if args.get('printer_model') is not None or args.get('nozzle') is not None: raise WorkspaceError('pass setup, or printer_model and nozzle, not both')
+        if not self.applying.acquire(blocking=False): raise WorkspaceError('a setup is being applied in the slicer now; wait for that slice_open to answer')
+        try: return self._open_with_setup(request,headers,studio,wanted)
+        finally: self.applying.release()
+    def _open_with_setup(self, request, headers, studio, wanted):
+        slot=self.workspace.slot(studio)
+        stored=self.workspace.stored_setup(studio)
+        pending=self.workspace.setup_pending(studio)
+        running=self.workspace.is_open(studio)
+        if stored is not None or not self.workspace.is_fresh(studio) or (running and pending is None):
+            # A workspace that has been worked on keeps what it was set up for: re-applying would drop its filament choices,
+            # and one opened by hand may be on another machine.
+            result={'workspace':studio} if running else self.workspace.open_studio(studio)
+            return dict(result,setup=stored,setup_applied=False,
+                        note='This workspace was opened before and keeps its own setup and filaments.' if stored is not None
+                        else 'This workspace was opened before without a setup; its printer and filaments are as it was left.')
+        if self.print_app is None: raise WorkspaceError('Slice is not connected to the Print app, so it cannot read a setup; open with printer_model and nozzle instead')
+        try: setup=self.print_app.setup(wanted)
+        except PrintRefused as exc: raise WorkspaceError(str(exc)) from exc
+        except PrintUnavailable as exc: raise WorkspaceError(f'{exc}. Nothing was opened; try again, or open with printer_model and nozzle.') from exc
+        try: planned=setup_plan.plan(setup,self.filaments)
+        except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
+        model=next(key for key,name in ORCA_MODELS.items() if name==planned['machine'][0])
+        if pending is not None and pending!=list(planned['machine']):
+            raise WorkspaceError(f'this workspace was started for {pending[0]} with a {pending[1]} mm nozzle and that setup did not finish; call slice_open with that setup again, or use a new workspace for another printer')
+        # A setup that stopped part way is finished on the slicer as it stands: still running, or from its checkpoint.
+        if running: result={'workspace':studio}
+        elif self.workspace.has_checkpoint(studio): result=self.workspace.open_studio(studio)
+        else: result=self.workspace.open_studio(studio,model,planned['machine'][1])
+        self.workspace.mark_setup_pending(studio,planned['machine'])
+        generation=self.workspace.authorize(slot)
+        try:
+            read=self._native_call(generation,request,headers,'settings_get',{'keys':['nozzle_type']})
+            item=next((i for i in read.get('items') or [] if isinstance(i,dict) and i.get('key')=='nozzle_type'),None)
+            listed=self._native_call(generation,request,headers,'filament_list',{})
+            have=listed.get('total') if isinstance(listed.get('total'),int) else len(listed['items']) if isinstance(listed.get('items'),list) else 1
+            for name,arguments in setup_plan.steps(planned,item,have): self._native_call(generation,request,headers,name,arguments)
+        except WorkspaceError as exc:
+            raise WorkspaceError(f'{exc}. The setup is not finished: once that is sorted out, call slice_open with the same setup again.') from exc
+        finally: self.workspace.finish(generation)
+        self.workspace.store_setup(studio,setup)
+        return dict(result,setup=setup,setup_applied=True,**setup_plan.summary(planned))
     def _export_print_plates(self, request, headers, studio_workspace, plates, timeout_s, name=None):
         if timeout_s is None: timeout_s=NATIVE_WAIT_MAX_SECONDS
         # Keep below the private gateway's 120-second HTTP deadline; a timeout
@@ -162,6 +231,41 @@ class Router:
             if idle.get('satisfied') is not True:
                 raise _ExportUnsettled('Orca did not settle before the export timeout')
         return self.workspace.export_print_plates(studio_workspace,plates,export,remaining=lambda: deadline-self.clock(),name=name)
+    def _ready_plates(self, request, headers, studio, plates, name=None):
+        if not isinstance(plates,list) or any(not isinstance(plate,int) or isinstance(plate,bool) or plate<1 for plate in plates):
+            raise WorkspaceError('plates is a list of plate numbers, from 1')
+        started=self.clock()
+        exported=self._export_print_plates(request,headers,studio,[plate-1 for plate in plates],None,name)
+        setup=self.workspace.stored_setup(studio)
+        printer=setup.get('printer') if isinstance(setup,dict) else None
+        unchecked=None if self.print_app is not None and isinstance(printer,str) else (
+            'Slice is not connected to the Print app.' if self.print_app is None else 'This workspace was opened without a setup, so Slice does not know which printer it is for.')
+        ready=[]
+        for saved in exported['plates']:
+            number=saved['source_plate_index']+1
+            entry={'plate':number,'path':saved['path'],'sha256':saved['sha256'],'size_bytes':saved['size_bytes']}
+            if saved.get('existing'): entry['existing']=True
+            # The whole request must answer inside the gateway's deadline; a check that cannot fit is left for later.
+            if unchecked is None and self.clock()-started>COMPOSITE_DEADLINE_SECONDS-PRINT_CHECK_SECONDS: unchecked='There was no time left to ask the Print app.'
+            if unchecked is None:
+                try:
+                    check=self.print_app.call('plate_check',{'printer':printer,'studio_workspace':studio,'studio_path':saved['path'],'plate':number})
+                    entry.update(validated=True,accepted=check.get('accepted') is True,reasons=check.get('reasons') or [],
+                                 sliced_for=check.get('sliced_for'),differs_from_now=check.get('differs_from_now') or [])
+                except PrintRefused as exc: entry.update(validated=False,note=f'The Print app could not check this plate: {exc}')
+                except PrintUnavailable as exc: unchecked=f'{exc}.'
+            if 'validated' not in entry: entry.update(validated=False,note=unchecked+' The plate is saved; check it with the Print app\'s plate_check.')
+            ready.append(entry)
+        failures=[{'plate':failure['source_plate_index']+1,'error':failure['error']} for failure in exported['failures']]
+        return {'workspace':studio,'printer':printer,'plates':ready,'failures':failures}
+    def _save_project(self, request, headers, studio, name=None):
+        deadline=self.clock()+COMPOSITE_DEADLINE_SECONDS
+        def save(generation,path):
+            result=self._native_result(generation,request,headers,'save_project',{'path':path,'overwrite':False},deadline)
+            if result.get('path') not in (None,path): raise _ExportUnsettled('Orca did not confirm the requested project path')
+            idle=self._native_result(generation,request,headers,'wait',{'for':'idle','timeout_s':max(1,min(NATIVE_WAIT_MAX_SECONDS,math.ceil(deadline-self.clock())))},deadline)
+            if idle.get('satisfied') is not True: raise _ExportUnsettled('Orca did not settle after saving the project')
+        return self.workspace.save_project(studio,save,name=name)
     def handle(self, data, headers):
         try: req=json.loads(data)
         except (ValueError,UnicodeDecodeError): return 400,b''
@@ -193,17 +297,20 @@ class Router:
         if not isinstance(name,str) or not isinstance(args,dict): return 400,b''
         try:
             studio=args.get('workspace')
-            if name=='slice_open': result=self.workspace.open_studio(studio,args.get('printer_model'),args.get('nozzle'))
+            if name=='slice_open': result=self._open(req,headers,studio,args)
             elif name=='slice_status':
                 result=self.workspace.status(None if studio is None else self.workspace.slot(studio))
-                if studio is not None: result['workspace']=studio
+                if studio is not None:
+                    result['workspace']=studio; result['setup']=self.workspace.stored_setup(studio)
             elif name=='slice_take_file': result=self.workspace.take_file(studio,args.get('path'))
-            elif name=='slice_export_plates': result=self._export_print_plates(req,headers,studio,args.get('plates'),args.get('timeout_s'),args.get('name'))
+            elif name=='slice_ready_plates': result=self._ready_plates(req,headers,studio,args.get('plates'),args.get('name'))
+            elif name=='slice_save_project': result=self._save_project(req,headers,studio,args.get('name'))
+            elif name=='slice_export_plates': raise WorkspaceError('slice_export_plates is now slice_ready_plates, which numbers plates from 1 and has the Print app check each one.')
             elif name=='slice_close': result=self.workspace.close(self.workspace.slot(studio))
             else:
                 hidden=name if name in HIDDEN_NATIVE else args.get('tool') if name in ('tool_call','tool_describe') and args.get('tool') in HIDDEN_NATIVE else None
-                if hidden: raise WorkspaceError(f'{hidden} prints or talks to a printer, which the slicer does not do. Hand the plates to the Print app with slice_export_plates.')
-                if self._names_shared_path(args): raise WorkspaceError('Orca works on copies: use slice_take_file for a workspace file, and slice_export_plates to save plates in the workspace.')
+                if hidden: raise WorkspaceError(f'{hidden} prints or talks to a printer, which the slicer does not do. Hand the plates to the Print app with slice_ready_plates.')
+                if self._names_shared_path(args): raise WorkspaceError('Orca works on copies: use slice_take_file for a workspace file, and slice_ready_plates to save plates in the workspace.')
                 generation=self.workspace.authorize(self.workspace.slot(studio))
                 try:
                     args=dict(args); args.pop('workspace',None)

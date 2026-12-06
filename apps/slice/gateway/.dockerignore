@@ -12,6 +12,8 @@
 !protocol.py
 !orca_backend.py
 !studio_store.py
+!setup_plan.py
+!print_client.py
 !orca-session
 !verify_bundle.py
 !LICENSE.gateway.txt

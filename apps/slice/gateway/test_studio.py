@@ -118,6 +118,17 @@ class SlicerTests(unittest.TestCase):
         self.assertEqual(Path(copy['file']).read_bytes(),b'solid stand')
         self.assertEqual(self.w.active,0)
         with self.assertRaises(WorkspaceError): self.w.take_file('other-1234','sources/stand.stl')
+    def test_save_project_adds_a_new_file_and_never_replaces_one(self):
+        self._active(); body=[b'project one']
+        def save(generation,path): Path(path).write_bytes(body[0])
+        first=self.w.save_project('bracket-7k2p',save,name='bracket')
+        self.assertEqual(first['path'],'slice/bracket.3mf')
+        self.assertTrue(self.w.save_project('bracket-7k2p',save,name='bracket')['existing'])
+        body[0]=b'project two'
+        self.assertEqual(self.w.save_project('bracket-7k2p',save,name='bracket')['path'],'slice/bracket-2.3mf')
+        self.assertEqual((self.folder/'slice'/'bracket.3mf').read_bytes(),b'project one')
+        self.assertEqual([p.name for p in (self.art/self.wid).iterdir()],[]); self.assertEqual(self.w.state,'active')
+        with self.assertRaises(WorkspaceError): self.w.save_project('other-1234',save)
     def test_export_saves_each_plate_in_slice_and_logs_it(self):
         self._active(); calls=[]
         def export(generation,plate,path):

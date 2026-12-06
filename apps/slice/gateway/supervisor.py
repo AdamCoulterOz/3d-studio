@@ -11,6 +11,8 @@ from orca_backend import OrcaBackend
 from protocol import Router
 from workspace import Workspace, shutdown_or_exit
 from studio_store import StudioStore
+from print_client import PrintClient
+from setup_plan import FilamentIndex
 
 # ORCA_GATEWAY_PLATFORM_AUTH=1: listen on ORCA_GATEWAY_LISTEN (host:port) for a
 # platform that signs callers in; otherwise the private Unix socket and bearer.
@@ -96,7 +98,12 @@ try:
     else: server=Server('/run/orca-gateway/mcp.sock',token,host)
     cache=probe()
     backend.set_native_tools(cache[('tools/list',False)])
-    server.router=Router(workspace,cache,forward,studio_root=studio_root)
+    # The Print app, called app to app for the setup to slice for. lab-app sets LABAPP_TOKEN when app.yaml lists `calls: [print]`.
+    print_app=None
+    print_url=os.environ.get('SLICE_PRINT_URL'); labapp_token=os.environ.get('LABAPP_TOKEN')
+    if print_url and labapp_token: print_app=PrintClient(print_url,labapp_token)
+    filaments=FilamentIndex.load(os.environ.get('ORCA_FILAMENT_PROFILES','/opt/orca/resources/profiles/BBL/filament'))
+    server.router=Router(workspace,cache,forward,studio_root=studio_root,print_app=print_app,filaments=filaments)
     server.timeout=1
     running=True
     def stop(*_):

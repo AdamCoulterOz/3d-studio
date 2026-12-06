@@ -107,7 +107,8 @@ export const queueTools: Tool[] = [
         studio_workspace: { type: "string", maxLength: 48, description: "The 3D Studio workspace the plate is in (its ID from the Workspace app, like bracket-7k2p)." },
         studio_path: { type: "string", maxLength: 300, description: "The sliced plate's path in that workspace, like slice/bracket-plate-1.gcode.3mf. Print copies it and checks the copy against the SHA-256 the workspace log recorded." },
         file_path: { type: "string", description: "Instead of studio_path: a copy Print already holds, as studio_take_file returned it. Still pass studio_workspace and studio_path so the web app shows the print with its job." },
-        plate_index: { type: "integer", minimum: 0, description: "Zero-based plate inside the sliced file (the export receipt's artifact_plate_index). Default 0." },
+        plate: { type: "integer", minimum: 1, maximum: 1000, description: "Which plate of the file, counted from 1, as slice_ready_plates and plate_check name it. Default 1." },
+        plate_index: { type: "integer", minimum: 0, description: "The old way to name the plate, counted from 0. Use plate instead." },
         quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "How many copies of this plate to print. Default 1." },
         name: { type: "string", maxLength: 120, description: "What the person will see, such as Bracket plate 2." },
         project: { type: "string", maxLength: 120, description: "The project this plate belongs to." },
@@ -132,7 +133,8 @@ export const queueTools: Tool[] = [
       position: { type: "integer", minimum: 0, description: "New zero-based place in its printer's queue." },
       remove: { type: "boolean", description: "Take the job out of the queue." },
       studio_path: { type: "string", maxLength: 300, description: "A replacement sliced plate in the job's own 3D Studio workspace, like slice/bracket-plate-1-petg.gcode.3mf." },
-      plate_index: { type: "integer", minimum: 0, description: "Plate inside the replacement file. Default 0." },
+      plate: { type: "integer", minimum: 1, maximum: 1000, description: "Which plate of the replacement file, counted from 1. Default 1." },
+      plate_index: { type: "integer", minimum: 0, description: "The old way to name the plate, counted from 0. Use plate instead." },
     } },
   },
   {
@@ -166,6 +168,15 @@ const integer = (value: unknown, fallback: number, min: number, max: number, lab
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) throw new QueueError(`${label} must be a whole number from ${min} to ${max}.`);
   return value;
+};
+
+/** The zero-based plate a call names: `plate` counts from 1, the older `plate_index` from 0; given both, they must agree. */
+const plateIndexOf = (entry: { plate?: unknown; plate_index?: unknown }, label: string): number => {
+  const index = integer(entry.plate_index, 0, 0, 999, `${label}plate_index`);
+  if (entry.plate === undefined) return index;
+  const plate = integer(entry.plate, 1, 1, 1000, `${label}plate`);
+  if (entry.plate_index !== undefined && index !== plate - 1) throw new QueueError(`${label}plate ${plate} and ${label}plate_index ${index} name different plates; pass plate only.`);
+  return plate - 1;
 };
 
 function jobView(job: QueueJob) {
@@ -418,7 +429,7 @@ export class QueueTools {
           if (file.includes("\0") || !fs.existsSync(file)) throw new QueueError(`${label}.file_path is not a file Print holds; take it with studio_take_file, or pass studio_path instead.`);
           source = { file_path: file, filename: file.split(/[\\/]/).pop() ?? "plate.gcode.3mf" };
         } else source = await this.fromStudio(entry.studio_workspace, entry.studio_path, label);
-        const plateIndex = integer(entry.plate_index, 0, 0, 999, `${label}.plate_index`);
+        const plateIndex = plateIndexOf(entry, `${label}.`);
         const quantity = integer(entry.quantity, 1, 1, MAX_QUANTITY, `${label}.quantity`);
         let checked;
         try { checked = await this.check(printer, source, plateIndex); }
@@ -474,7 +485,7 @@ export class QueueTools {
     const replacement = text(args.studio_path) ? await this.fromStudio(located.job.workspace, args.studio_path, "studio_path") : undefined;
     if (active && (args.remove === true || args.position !== undefined || replacement)) throw new QueueError(`${located.job.name} is ${located.job.state}; only its quantity can change now. Cancel the print on the printer first if it must stop.`);
     let checked: Awaited<ReturnType<QueueTools["check"]>> | undefined;
-    const plateIndex = integer(args.plate_index, 0, 0, 999, "plate_index");
+    const plateIndex = plateIndexOf(args, "");
     if (replacement) checked = await this.check(printer, replacement, plateIndex);
     const kept = replacement && checked ? store.keepFile(located.job.id, replacement.file_path, `r${newId(2)}-${replacement.filename}`, checked.sha256) : undefined;
     let removed = false, finished = false;
