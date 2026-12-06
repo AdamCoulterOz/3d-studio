@@ -106,6 +106,12 @@ class SlicerTests(unittest.TestCase):
         with self.assertRaises(WorkspaceError): self.w.open_studio('nope-1234')
         self.assertFalse((self.root/'workspaces'/Workspace.slot('nope-1234')).exists())
         self.assertIsNone(self.backend.current)
+    def test_a_busy_slicer_says_which_workspace_it_holds(self):
+        make_workspace(self.studio_root,'other-1234'); self._active()
+        with self.assertRaisesRegex(WorkspaceError,'another workspace is open now'): self.w.open_studio('other-1234')
+        self.w.open_name='bracket-7k2p'
+        with self.assertRaises(WorkspaceError) as caught: self.w.open_studio('other-1234')
+        self.assertIn('bracket-7k2p is open now',str(caught.exception)); self.assertIn('slice_close',str(caught.exception))
     def test_attach_is_cold_idempotent(self):
         self.assertFalse(self.w.attach(self.wid)['created']); self.assertIsNone(self.backend.current)
         self.assertEqual(self.w.status(self.wid)['state'],'idle')

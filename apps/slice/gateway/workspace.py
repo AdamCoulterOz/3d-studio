@@ -36,7 +36,7 @@ class Workspace:
         if not 1 <= idle_seconds <= hard_seconds <= 86400: raise ValueError('invalid workspace deadlines')
         self.backend, self.idle_seconds, self.hard_seconds, self.clock = backend, idle_seconds, hard_seconds, clock
         self.studio=studio
-        self.lock=threading.RLock(); self.state='idle'; self.generation=0; self.workspace_id=None; self.active=0; self.shutting_down=False; self.storage_active=0
+        self.lock=threading.RLock(); self.state='idle'; self.generation=0; self.workspace_id=None; self.active=0; self.shutting_down=False; self.storage_active=0; self.open_name=None
     def create(self):
         with self.lock:
             if self.shutting_down: raise WorkspaceError('server shutting down')
@@ -62,8 +62,17 @@ class Workspace:
         try: self._studio().check(studio_workspace)
         except StudioError as exc: raise WorkspaceError(str(exc)) from exc
         workspace_id=self.slot(studio_workspace)
+        with self.lock:
+            # Say what the slicer is busy with, so the caller can close it or wait, instead of a bare refusal.
+            if not self.shutting_down and self.state!='idle':
+                held=self.open_name if self.workspace_id is not None and self.workspace_id==self.slot(self.open_name or '-') else None
+                if self.state!='active': raise WorkspaceError('the slicer is starting or closing a workspace; try again in a moment')
+                raise WorkspaceError(f'the slicer holds one workspace at a time and {held or "another workspace"} is open now. If that work is yours, save it and call slice_close'
+                                     +(f' {{workspace: "{held}"}}' if held else '')+'; otherwise wait: it closes after 15 minutes without a call')
         self.attach(workspace_id)
         result=self.open(workspace_id,printer_model,nozzle)
+        with self.lock:
+            if self.workspace_id==workspace_id: self.open_name=studio_workspace
         return {'workspace':studio_workspace,'idle_expires_in':result['idle_expires_in'],'hard_expires_in':result['hard_expires_in']}
     def _setup_file(self, studio_workspace):
         return self.backend.artifact_dir(self.slot(studio_workspace))/'setup.json'
