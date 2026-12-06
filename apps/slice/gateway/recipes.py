@@ -18,7 +18,7 @@ RECIPES={
         'needs':'An interface filament that does not bond to the part: a support material (such as Bambu Support for PLA/PETG), or PETG under PLA, or PLA under PETG.',
         'options':{'interface':'The filament for the support interface: its number, or the source it is loaded in (like external.right). Left out, the one already set as the support interface filament.',
                    'on_conflict':'overwrite or keep_existing, when the project already changed a setting the recipe sets.'},
-        'sets':['enable_support','support_interface_filament','support_interface_not_for_body','support_top_z_distance','support_interface_spacing','support_interface_pattern','independent_support_layer_height'],
+        'sets':['enable_support','support_interface_filament','support_interface_not_for_body','support_top_z_distance','support_interface_spacing','support_interface_pattern','independent_support_layer_height','support_interface_top_layers'],
     },
 }
 
@@ -32,9 +32,14 @@ def base_material(material):
     """PLA for PLA, PLA-CF or PLA-S: the plastic a filament type is made of."""
     return str(material or '').upper().split('-')[0].split(' ')[0]
 
-def support_interface_contact(filaments, part_filaments, interface):
+# Top interface layers the recipe turns on when the project has none: with no interface layers there is nothing in the
+# interface filament between the support and the part.
+INTERFACE_LAYERS='2'
+
+def support_interface_contact(filaments, part_filaments, interface, top_layers=None):
     """The settings for a zero-gap support interface. `filaments` is {number: material}, `part_filaments` the numbers
-    the objects print with, `interface` the interface filament's number."""
+    the objects print with, `interface` the interface filament's number, `top_layers` the project's
+    support_interface_top_layers now: 0 turns the interface off, so the recipe turns it back on."""
     if interface not in filaments: raise RecipeError(f'this project has no filament {interface}; it has {len(filaments)}')
     material=filaments[interface]
     if interface in part_filaments:
@@ -45,8 +50,15 @@ def support_interface_contact(filaments, part_filaments, interface):
         bonding=[part for part in parts if (part,base_material(material)) not in NON_BONDING]
         if bonding:
             raise RecipeError(f'filament {interface} is {material}, which bonds to {" and ".join(bonding)}: with no gap the support would not come off. '+RECIPES['support_interface_contact']['needs'])
-    return {'enable_support':'1','support_interface_filament':str(interface),'support_interface_not_for_body':'1','support_top_z_distance':'0',
+    values={'enable_support':'1','support_interface_filament':str(interface),'support_interface_not_for_body':'1','support_top_z_distance':'0',
             'support_interface_spacing':'0','support_interface_pattern':'rectilinear_interlaced','independent_support_layer_height':'0'}
+    if top_layers is not None and layer_count(top_layers)<1: values['support_interface_top_layers']=INTERFACE_LAYERS
+    return values
+
+def layer_count(value):
+    """A layer count as the slicer writes it; unreadable counts as none."""
+    try: return int(float(str(value).strip()))
+    except ValueError: return 0
 
 def same(a, b):
     """Whether two setting values, as the slicer writes them, are the same value."""

@@ -13,14 +13,17 @@ from test_studio import make_workspace
 from workspace import Workspace
 
 DEFAULTS={'enable_support':'0','support_interface_filament':'0','support_interface_not_for_body':'1','support_top_z_distance':'0.2',
-          'support_interface_spacing':'0.5','support_interface_pattern':'auto','independent_support_layer_height':'1'}
+          'support_interface_spacing':'0.5','support_interface_pattern':'auto','independent_support_layer_height':'1','support_interface_top_layers':'2'}
 
 class RecipeTests(unittest.TestCase):
     def test_a_support_material_or_a_non_bonding_pair_gets_a_zero_gap(self):
         for filaments in ({1:'PLA',2:'PLA-S'},{1:'PLA',2:'PETG'},{1:'PETG',2:'PLA'},{1:'ABS',2:'HIPS'},{1:'PLA-CF',2:'PETG'}):
             values=recipes.support_interface_contact(filaments,{1},2)
             self.assertEqual((values['support_top_z_distance'],values['support_interface_spacing'],values['support_interface_filament']),('0','0','2'))
-            self.assertEqual(set(values),set(recipes.RECIPES['support_interface_contact']['sets']))
+            self.assertEqual(set(values),set(recipes.RECIPES['support_interface_contact']['sets'])-{'support_interface_top_layers'})
+    def test_interface_layers_turned_off_are_turned_back_on(self):
+        for now,expected in (('0','2'),(0,'2'),('',"2"),('2',None),('3',None),(None,None)):
+            self.assertEqual(recipes.support_interface_contact({1:'PLA',2:'PLA-S'},{1},2,now).get('support_interface_top_layers'),expected,now)
     def test_materials_that_bond_are_refused(self):
         for filaments,parts,interface,words in (({1:'PLA',2:'PLA'},{1},2,'bonds to PLA'),({1:'ABS',2:'PETG'},{1},2,'bonds to ABS'),({1:'PLA',2:'PLA-S'},{1,2},2,'also prints a part'),
                                                 ({1:'PLA'},{1},3,'no filament 3'),({1:'PLA',2:'PLA-S'},set(),2,'no objects yet'),({1:'PLA',2:'ABS',3:'PETG'},{1,2},3,'bonds to ABS')):
@@ -79,6 +82,11 @@ class RecipeToolTests(unittest.TestCase):
         self.assertEqual(names[-3:],['settings_set','dialog_answer','app_wait'])
         self.assertEqual(self.sent[-2][1],{'button':'no','dialog':{'title':'Suggestion'}})
         self.assertEqual(self.current['support_interface_filament'],'2')
+    def test_no_interface_layers_is_never_kept(self):
+        self.current['support_interface_top_layers']='0'; self.changed=['support_interface_top_layers']
+        result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2,'on_conflict':'keep_existing'}})
+        self.assertTrue(result['applied']); self.assertEqual(result['set']['support_interface_top_layers'],'2'); self.assertEqual(result['kept'],[])
+        self.assertEqual(self.current['support_interface_top_layers'],'2')
     def test_a_conflict_changes_nothing_until_told(self):
         self.current['support_interface_pattern']='concentric'; self.changed=['support_interface_pattern']
         result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
