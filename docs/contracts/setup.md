@@ -80,6 +80,7 @@ Print's `printer_setup` answers three questions with this shape:
   product `name` the kept setup planned for each filament number (left alone when the file's material
   or colour is not that setup's), and adds to `differs_from_now` one
   `{field: "sources.reel", source, current, needed}` for each such source that holds another reel, or
-  none, on the printer now. Print's own `plate_check` reads only the file and reports neither.
+  none, on the printer now; when the printer's reels could not be read in time, the plate carries a
+  `note` saying so instead. Print's own `plate_check` reads only the file and reports neither.
 - Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
   holds one workspace at a time.

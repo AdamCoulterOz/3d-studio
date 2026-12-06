@@ -270,10 +270,12 @@ class Router:
                         # Print reads the file; Slice knows which source and reel each filament number was planned on.
                         named=setup_plan.name_filaments(sliced_for['filaments'],planned)
                         sliced_for=dict(sliced_for,filaments=named)
-                        if current is None:
+                        # One more call to Print, made once and only while it still fits in the request's deadline.
+                        if current is None and self.clock()-started<=COMPOSITE_DEADLINE_SECONDS-PRINT_CHECK_SECONDS:
                             try: current=self.print_app.call('printer_setup',{'printer':printer}).get('setup') or {}
                             except (PrintRefused,PrintUnavailable): current={}
-                        differs+=setup_plan.reel_differences(named,planned,current)
+                        if isinstance((current or {}).get('sources'),list): differs+=setup_plan.reel_differences(named,planned,current)
+                        else: entry['note']='The reels loaded on the printer now could not be read, so differs_from_now does not cover them; compare with the Print app\'s printer_setup.'
                     entry.update(validated=True,accepted=check.get('accepted') is True,reasons=check.get('reasons') or [],
                                  sliced_for=sliced_for,differs_from_now=differs)
                 except PrintRefused as exc: entry.update(validated=False,note=f'The Print app could not check this plate: {exc}')

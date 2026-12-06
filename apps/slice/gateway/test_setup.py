@@ -423,5 +423,16 @@ class ReadyPlateTests(unittest.TestCase):
         self.assertEqual([f['source'] for f in plate['sliced_for']['filaments']],[f['source'] for f in self.planned])
         self.assertEqual([d['field'] for d in plate['differs_from_now']],['build_plate','sources.reel'])
         self.assertEqual(plate['differs_from_now'][1]['source'],'ams1.slot4')
+        # With no time left for another call to Print, the reels are not compared and the plate says so.
+        Print.calls=[]; now_s=[0]
+        class Late(Print):
+            def call(self,tool,arguments):
+                now_s[0]=90; return super().call(tool,arguments)
+        router=Router(ExportWorkspace(x2d_setup()),{},forward,print_app=Late(),filaments=self.index,clock=lambda: now_s[0])
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_ready_plates','arguments':{'workspace':WS,'plates':[3]}}}).encode(),{})
+        plate=json.loads(json.loads(body)['result']['content'][0]['text'])['plates'][0]
+        self.assertEqual(Print.calls,['plate_check'])
+        self.assertEqual([d['field'] for d in plate['differs_from_now']],['build_plate']); self.assertIn('could not be read',plate['note'])
+        self.assertEqual(plate['sliced_for']['filaments'][0]['source'],self.planned[0]['source'])
 
 if __name__=='__main__': unittest.main()
