@@ -10,6 +10,7 @@
  * printer), `source` is where filament comes from (`ams1.slot4`, `ams_ht1`,
  * `external.left`), and a value Print cannot tell is `unknown`.
  */
+import { DRYING_CATALOG } from "../drying/catalog.js";
 import { plateKey } from "../queue/equipment.js";
 import type { PrinterEquipment } from "../queue/store.js";
 
@@ -250,8 +251,12 @@ export function currentSetup(inputs: CurrentInputs): Setup {
     const row = known ? inputs.library?.find(entry => entry.reel_id === known) : undefined;
     const weight = number(tray.tray_weight), percent = number(tray.remain);
     const estimate = weight !== undefined && weight > 0 && percent !== undefined && percent >= 0 && percent <= 100 ? Math.round(weight * percent / 100) : null;
-    return { reel_id: known, material: material ?? row?.material ?? null, product: row?.product ?? product ?? material,
-      product_id: words(tray.tray_info_idx) ?? row?.product_id ?? null,
+    const code = words(tray.tray_info_idx) ?? row?.product_id ?? null;
+    // The printer names a reel only by its material when it has no tag; the maker's product code says which product it is.
+    const catalogued = code ? DRYING_CATALOG[code] : undefined;
+    return { reel_id: known, material: material ?? row?.material ?? null,
+      product: row?.product ?? (catalogued ? `Bambu Lab ${catalogued.brand}` : product ?? material),
+      product_id: code,
       colour: colour(tray.tray_color) ?? row?.colour ?? null, remaining_g: row?.remaining_g ?? estimate };
   };
 
