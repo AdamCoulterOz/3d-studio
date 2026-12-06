@@ -116,7 +116,6 @@ export const queueTools: Tool[] = [
         studio_path: { type: "string", maxLength: 300, description: "The sliced plate's path in that workspace, like slice/bracket-plate-1.gcode.3mf. Print copies it and checks the copy against the SHA-256 the workspace log recorded." },
         file_path: { type: "string", description: "Instead of studio_path: a copy Print already holds, as studio_take_file returned it. Still pass studio_workspace and studio_path so the web app shows the print with its job." },
         plate: { type: "integer", minimum: 1, maximum: 1000, description: "Which plate of the file, counted from 1, as slice_ready_plates and plate_check name it. Default 1." },
-        plate_index: { type: "integer", minimum: 0, description: "The old way to name the plate, counted from 0. Use plate instead." },
         quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "How many copies of this plate to print. Default 1." },
         name: { type: "string", maxLength: 120, description: "What the person will see, such as Bracket plate 2." },
         project: { type: "string", maxLength: 120, description: "The project this plate belongs to." },
@@ -143,7 +142,6 @@ export const queueTools: Tool[] = [
       remove: { type: "boolean", description: "Take the job out of the queue." },
       studio_path: { type: "string", maxLength: 300, description: "A replacement sliced plate in the job's own 3D Studio workspace, like slice/bracket-plate-1-petg.gcode.3mf." },
       plate: { type: "integer", minimum: 1, maximum: 1000, description: "Which plate of the replacement file, counted from 1. Default 1." },
-      plate_index: { type: "integer", minimum: 0, description: "The old way to name the plate, counted from 0. Use plate instead." },
       print_options: PRINT_OPTIONS_ARG,
     } },
   },
@@ -197,18 +195,15 @@ const integer = (value: unknown, fallback: number, min: number, max: number, lab
   return value;
 };
 
-/** The zero-based plate a call names: `plate` counts from 1, the older `plate_index` from 0; given both, they must agree. */
+/** The zero-based plate a call names with `plate`, which counts from 1. The old `plate_index` (from 0) is refused by name. */
 const plateIndexOf = (entry: { plate?: unknown; plate_index?: unknown }, label: string): number => {
-  const index = integer(entry.plate_index, 0, 0, 999, `${label}plate_index`);
-  if (entry.plate === undefined) return index;
-  const plate = integer(entry.plate, 1, 1, 1000, `${label}plate`);
-  if (entry.plate_index !== undefined && index !== plate - 1) throw new QueueError(`${label}plate ${plate} and ${label}plate_index ${index} name different plates; pass plate only.`);
-  return plate - 1;
+  if (entry.plate_index !== undefined) throw new QueueError(`${label}plate_index is now ${label}plate, counted from 1: pass plate ${typeof entry.plate_index === "number" ? entry.plate_index + 1 : "N"} for plate_index ${String(entry.plate_index)}.`);
+  return integer(entry.plate, 1, 1, 1000, `${label}plate`) - 1;
 };
 
 function jobView(job: QueueJob) {
   return {
-    id: job.id, name: job.name, project: job.project, plate_index: job.plate_index, state: job.state, detail: job.detail,
+    id: job.id, name: job.name, project: job.project, plate: job.plate_index + 1, state: job.state, detail: job.detail,
     quantity: job.quantity, printed: job.completed, ...(job.print_options ? { print_options: job.print_options } : {}),
     setup: { nozzle_diameters_mm: job.setup.nozzle_diameters, ...(job.setup.nozzles ? { nozzles: job.setup.nozzles } : {}),
       bed_type: job.setup.bed_type, build_plate: buildPlate(job.setup.bed_type) ?? "unknown", materials: job.setup.materials,

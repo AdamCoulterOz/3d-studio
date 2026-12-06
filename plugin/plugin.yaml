@@ -40,13 +40,16 @@ skills:
          Workspace's `workspace_import_url` (a public link) or `workspace_upload_link` (a file on the
          person's computer) also land in `sources/`. Model's `model_build` saves a design in `design/<name>/`,
          and `model_open` opens a found STL or STEP from `sources/` to measure or change it.
-      3. **Slice.** Slice's `slice_open` with the workspace ID and the target printer (Print's
-         `list_configured_printers`), then `slice_take_file` with the model's path (for example
-         `design/bracket/bracket.step` or `sources/stand.3mf`) and open the returned file in Orca. Slice
-         for hardware and filament the person owns (Print's `get_print_capabilities`), then
-         `slice_ready_plates` saves each plate as `slice/<name>-plate-<N>.gcode.3mf` and has Print check it.
-      4. **Check plates on Print.** `studio_take_file` with the workspace ID and plate path gives Print's
-         checked copy; inspect it with `inspect_print_file` for the printer it will run on.
+      3. **Choose the setup.** Print's `printer_setup` says what a printer has now (nozzles, build plate,
+         and the reel on each filament source) and, with `change`, plans a setup it is not in yet from
+         what the person owns. Plan from that reply, never from remembered facts about a printer.
+      4. **Slice.** Slice's `slice_open` with the workspace ID and that setup (the printer's name, or
+         `{printer, change}`): Slice reads it from Print and sets the slicer up itself. Then
+         `slice_take_file` with the model's path (for example `design/bracket/bracket.step` or
+         `sources/stand.3mf`) and open the returned file, `slice_assign` to say which filament prints
+         what, slice, and `slice_ready_plates`: it saves each plate as
+         `slice/<name>-plate-<N>.gcode.3mf` and has Print check it, so the reply already says whether
+         the queue will take it and what the person changes on the printer first.
       5. **Queue or print.** Prefer Print's queue: `queue_add` with `studio_workspace`, `studio_path` and `plate`.
          Print copies the plate itself and checks it against the workspace log. Printing is a separate,
          explicit request from the person.

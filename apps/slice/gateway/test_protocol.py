@@ -64,6 +64,18 @@ class Tests(unittest.TestCase):
             composite=next(tool for tool in tools if tool['name']=='slice_ready_plates')
             self.assertEqual(composite['inputSchema']['properties']['plates']['items']['minimum'],1)
         self.assertTrue({'print_start','printer_send','print_stop'}<=HIDDEN_NATIVE)
+    def test_raw_setup_tools_leave_the_list_but_still_run(self):
+        native=[{'name':name,'inputSchema':{'type':'object','properties':{}}} for name in ('filament_add','filament_list','preset_select','project_export','project_save','tool_call')]
+        self.r.cache[('tools/list',False)]={'tools':native}
+        names=[tool['name'] for tool in self.call('tools/list')[1]['result']['tools']]
+        self.assertEqual(names[:3],['filament_list','preset_select','tool_call'])
+        self.text('slice_open',{'workspace':WS})
+        self.call('tools/call',{'name':'tool_call','arguments':{'workspace':WS,'tool':'filament_add','args':{}}})
+        self.call('tools/call',{'name':'filament_add','arguments':{'workspace':WS}})
+        self.call('tools/call',{'name':'preset_select','arguments':{'workspace':WS,'type':'process','name':'0.20mm Standard'}})
+        self.assertEqual([item[1]['params']['name'] for item in self.sent],['tool_call','filament_add','preset_select'])
+        result,message=self.text('preset_select',{'workspace':WS,'type':'printer','name':'Bambu Lab A1 0.4 nozzle'})
+        self.assertTrue(result['isError']); self.assertIn('slice_set_setup',message); self.assertEqual(len(self.sent),3)
     def test_native_runs_only_on_the_open_studio_workspace(self):
         self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace':WS}})[1]['result']['isError'])
         result,opened=self.text('slice_open',{'workspace':WS,'printer_model':'a1'})

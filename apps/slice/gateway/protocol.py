@@ -89,6 +89,12 @@ INSTRUCTIONS = ('3D Studio\'s Slice app: a hosted OrcaSlicer. It works on a 3D S
 WORKSPACE={'type':'string','maxLength':48,'description':'The 3D Studio workspace ID, from the Workspace app (like bracket-7k2p).'}
 # Orca's own printing commands. Printing belongs to the Print app, so the slicer offers none of them.
 HIDDEN_NATIVE={'print_start','printer_send','printer_test_host','printer_status','print_pause','print_resume','print_stop'}
+# Raw slicer tools whose jobs the intent tools do (slice_open, slice_set_setup, slice_assign,
+# slice_ready_plates, slice_save_project). They stay off the tool list so a caller reasons about
+# the setup and not about slots, presets and server paths; tool_call still reaches each one.
+UNLISTED_NATIVE={'filament_add','filament_delete','filament_set_colour','filament_sync_ams','filament_install','filament_uninstall',
+                 'printer_install','printer_uninstall','preset_migrate_filaments','preset_sync','preset_export','preset_import',
+                 'project_export','project_save'}
 SETUP={'description':'A printer name (its current setup), or {printer, change} for a planned one.','oneOf':[{'type':'string','maxLength':80},{'type':'object','properties':{'printer':{'type':'string','maxLength':80},'change':{'type':'object'}},'required':['printer'],'additionalProperties':False}]}
 CONTROL = [
  {'name':'slice_open','description':'Open the slicer on a 3D Studio workspace, from its last checkpoint if it was sliced before. The slicer holds one workspace at a time and closes it after 15 minutes without a call. setup says what to slice for: a printer\'s name for the printer as it is now, or {printer, change} for a planned setup, exactly as the Print app\'s printer_setup takes them. Slice asks Print for that setup itself and, on a workspace opened for the first time, puts the slicer on it: the machine, the build plate, each nozzle\'s material and flow, and one filament for every reel in the setup, with its preset, colour and nozzle. The reply lists which filament number is which source, and the setup the workspace is sliced for. A workspace opened before keeps its own setup, and the reply gives that setup and its filament numbers again.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'setup':SETUP,'printer_model':{'type':'string','enum':sorted(ORCA_MODELS),'description':'Without setup: the target printer\'s model, to start a new workspace on that machine with nothing else set.'},'nozzle':{'type':'string','enum':list(NOZZLES),'description':'Without setup: nozzle diameter in mm. Default 0.4.'}},'required':['workspace'],'additionalProperties':False}},
@@ -631,7 +637,7 @@ class Router:
                     schema['properties']['workspace']['description']='The 3D Studio workspace open in the slicer (slice_open).'
                     required=schema.setdefault('required',[])
                     if 'workspace' not in required: required.append('workspace')
-                result['tools']=[tool for tool in result['tools'] if tool.get('name') not in HIDDEN_NATIVE]+copy.deepcopy(CONTROL)
+                result['tools']=[tool for tool in result['tools'] if tool.get('name') not in HIDDEN_NATIVE|UNLISTED_NATIVE]+copy.deepcopy(CONTROL)
             return 200,json.dumps(self.result(req,result,modern),separators=(',',':')).encode()
         if method!='tools/call': return 200,json.dumps(self.error(req,'Unsupported method')).encode()
         name=params.get('name'); args=params.get('arguments',{})
@@ -655,6 +661,7 @@ class Router:
             else:
                 hidden=name if name in HIDDEN_NATIVE else args.get('tool') if name in ('tool_call','tool_describe') and args.get('tool') in HIDDEN_NATIVE else None
                 if hidden: raise WorkspaceError(f'{hidden} prints or talks to a printer, which the slicer does not do. Hand the plates to the Print app with slice_ready_plates.')
+                if name=='preset_select' and args.get('type')=='printer': raise WorkspaceError('Switching the printer preset by hand drops the project\'s filaments. Use slice_set_setup {workspace, setup} to move the project to another printer or nozzle size.')
                 if self._names_shared_path(args): raise WorkspaceError('Orca works on copies: use slice_take_file for a workspace file, and slice_ready_plates to save plates in the workspace.')
                 generation=self.workspace.authorize(self.workspace.slot(studio))
                 try:

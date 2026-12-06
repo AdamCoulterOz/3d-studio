@@ -594,14 +594,15 @@ test("the server offers the queue tools, keeps equipment and refuses a file that
   zip.file("Metadata/slice_info.config", `<?xml version="1.0"?><config><plate><metadata key="index" value="1"/><filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF"/></plate></config>`);
   const sliced = path.join(dir, "bracket.gcode.3mf");
   fs.writeFileSync(sliced, await zip.generateAsync({ type: "nodebuffer" }));
-  // A plate is named by its number from 1; the old zero-based name must agree when both are given.
-  assert.match((await call("queue_add", { jobs: [{ file_path: sliced, plate: 2, plate_index: 0 }] })).text, /name different plates/);
+  // A plate is named by its number from 1; the old zero-based name is refused with the new one.
+  assert.match((await call("queue_add", { jobs: [{ file_path: sliced, plate_index: 0 }] })).text, /plate_index is now jobs\[0\]\.plate, counted from 1: pass plate 1/);
   assert.match((await call("queue_add", { jobs: [{ file_path: sliced, plate: 0 }] })).text, /plate must be a whole number from 1/);
   assert.match((await call("queue_add", { jobs: [{ file_path: sliced, print_options: { flow_calibration: true } }] })).text, /flow_calibration is auto, on or off/);
   const added = await call("queue_add", { jobs: [{ file_path: sliced, plate: 1, quantity: 3, name: "Bracket", project: "Shelf", print_options: { flow_calibration: "on" } }] });
   assert.equal(added.error, false, added.text);
   const [queued] = added.body.added;
   assert.deepEqual(queued.print_options, { flow_calibration: "on" });
+  assert.deepEqual([queued.plate, "plate_index" in queued], [1, false]);
   assert.deepEqual([queued.name, queued.quantity, queued.state, queued.setup.nozzle_diameters_mm, queued.setup.materials], ["Bracket", 3, "queued", [0.4], ["PLA"]]);
   assert.deepEqual(queued.setup.filaments.map(filament => [filament.position, filament.filament_id, filament.color]), [[0, "GFA00", "FFFFFF"]]);
   fs.rmSync(sliced);
