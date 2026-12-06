@@ -57,7 +57,7 @@ Print's `printer_setup` answers three questions with this shape:
   the setup and puts a new workspace on it. The setup is kept with the slicer workspace.
 - Slice: `slice_set_setup {workspace, setup}` moves an open workspace to another setup of the same
   machine (build plate, nozzle material and flow, loaded reels) and replaces the kept setup. Slice
-  reads the machine the project is on now and refuses another printer model or nozzle size.
+  reads the machine the project is on now; another printer model or nozzle size is a move (below).
   `changed_filaments` are the filament numbers whose product, colour, reel, source or nozzle is now
   different; `unused_filaments` are numbers the new setup no longer loads, which stay in the project.
 - Slice: `slice_assign` names a filament by its number or by its `source`, using the kept setup, and
@@ -82,6 +82,14 @@ Print's `printer_setup` answers three questions with this shape:
   `{field: "sources.reel", source, current, needed}` for each such source that holds another reel, or
   none, on the printer now; when the printer's reels could not be read in time, the plate carries a
   `note` saying so instead. Print's own `plate_check` reads only the file and reports neither.
+- Slice: `slice_set_setup` with a setup for another printer model or nozzle size moves the project: it
+  records what each object, part and the project's supports print with, switches the slicer's printer
+  (printer changes dropped, process changes transferred), loads the new setup's filaments and puts each
+  use back on the matching filament (same reel, else product and colour, else material and colour, else
+  material). The reply has `moved {from, to}`, `process_preset`, `reassigned`, `unmatched`,
+  `outside_bed` and `move_notes` in place of `changed_filaments` and `unused_filaments`. A move that
+  stops part way keeps its record and is finished by the same call. The same holds for a project
+  opened from a file made for another machine.
 - Slice: `slice_recipes` lists recipes; `slice_recipe {workspace, recipe, options}` sets the group of
   process settings a recipe stands for (`apps/slice/gateway/recipes.py`). It refuses when the
   project's materials do not suit the recipe. A setting the project already changed to another value is

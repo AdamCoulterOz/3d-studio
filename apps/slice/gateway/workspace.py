@@ -96,6 +96,22 @@ class Workspace:
         temporary.write_text(json.dumps(setup)); os.replace(temporary,path)
         try: os.unlink(self._pending_file(studio_workspace))
         except FileNotFoundError: pass
+        self.clear_move(studio_workspace)
+    def _move_file(self, studio_workspace):
+        return self._setup_file(studio_workspace).with_name('setup.move')
+    def stored_move(self, studio_workspace):
+        """What a move to another printer that did not finish must still carry over: which filament each object used and
+        what those filaments were. None when no move is under way."""
+        try: value=json.loads(self._move_file(studio_workspace).read_text())
+        except (OSError,ValueError): return None
+        return value if isinstance(value,dict) else None
+    def store_move(self, studio_workspace, record):
+        path=self._move_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        temporary=path.with_name('move.'+secrets.token_hex(8)+'.tmp')
+        temporary.write_text(json.dumps(record)); os.replace(temporary,path)
+    def clear_move(self, studio_workspace):
+        try: os.unlink(self._move_file(studio_workspace))
+        except FileNotFoundError: pass
     def _pending_file(self, studio_workspace):
         return self._setup_file(studio_workspace).with_name('setup.pending')
     def setup_pending(self, studio_workspace):

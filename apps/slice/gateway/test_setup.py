@@ -173,13 +173,34 @@ class OpenTests(unittest.TestCase):
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
         self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.metas=[]; self.reject_bare=False; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
+        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None; self.slow_switch=False; self.pending_switch=None
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments'])); self.metas.append(call.get('_meta'))
         if self.reject_bare and '_meta' not in call: return 400,json.dumps({'jsonrpc':'2.0','id':1,'error':{'code':-32600,'message':'protocol version missing'}}).encode()
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
         if call['name']=='filament_add': self.rows.append({'filament_slot':len(self.rows)+1,'mixed':False,'preset':None,'type':'PLA'})
-        if call['name']=='preset_select': self.rows[call['arguments']['filament_slot']-1]['preset']=call['arguments']['name']
+        args=call['arguments']
+        if call['name']=='preset_select' and args.get('type')=='printer' and self.slow_switch:
+            self.pending_switch=args['name']
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'running','job':'j9'})}]}}).encode()
+        if call['name']=='app_wait' and self.pending_switch:
+            name=self.pending_switch; self.pending_switch=None; self.machine=(name.rsplit(' ',2)[0],name.rsplit(' ',2)[1]); self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Default filament','type':'PLA'}]
+        if call['name']=='preset_select' and args.get('type')=='printer':
+            # As the slicer does: another printer drops the project's filaments to one of its own, and may ask about unsaved changes.
+            self.machine=(args['name'].rsplit(' ',2)[0],','.join([args['name'].rsplit(' ',2)[1]]*(2 if 'X2D' in args['name'] else 1)))
+            self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Default filament','type':'PLA'}]
+            if self.asks: return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'blocked_by_dialog','job':'j1','dialogs':[self.asks.pop(0)]})}]}}).encode()
+        elif call['name']=='preset_select': self.rows[args['filament_slot']-1]['preset']=args['name']
+        if call['name']=='app_wait' and self.asks:
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'blocked_by_dialog','job':'j1','dialogs':[self.asks.pop(0)]})}]}}).encode()
+        if call['name']=='object_list':
+            page=self.outside_pages[args.get('offset',0)] if self.outside_pages and not args.get('detail') else (self.outside,None)
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'plates':[{'index':0,'objects':self.objects}],'outside':page[0],**({'next_offset':page[1]} if page[1] else {})})}]}}).encode()
+        if call['name']=='app_state':
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'presets':{'process':'0.20mm Standard @BBL A1'},'dialogs':[]})}]}}).encode()
+        if call['name']=='settings_get' and args.get('type')=='process':
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'items':[{'key':key,'value':self.supports.get(key,'0')} for key in args['keys']]})}]}}).encode()
         value={'items':[NOZZLE_TYPE,{'key':'printer_model','value':self.machine[0]},{'key':'nozzle_diameter','value':self.machine[1]}]} if call['name']=='settings_get' else {'filaments':self.rows} if call['name']=='filament_list' else {'ok':True}
         return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
     def router(self, print_app): return Router(self.w,self.cache,self.forward,studio_root=self.studio_root,print_app=print_app,filaments=self.index)
@@ -350,26 +371,137 @@ class OpenTests(unittest.TestCase):
         router.print_app=FakePrint(planned)
         result,_=self.set_setup(router,'X2D')
         self.assertEqual(result['changed_filaments'],[2])
-    def test_set_setup_reads_the_machine_the_project_is_on_now(self):
+    def a1_setup(self):
+        return {'printer':'A1','model':'a1','build_plate':'textured_pei','nozzles':[{'nozzle':'left','diameter_mm':0.4,'material':'stainless_steel','flow':'standard'}],
+                'sources':[{'source':'external','feeds':['left'],'reel':reel('PLA','Bambu Lab PLA Matte','GFA01','#000000','reel-black')},
+                           {'source':'ams1.slot1','feeds':['left'],'reel':reel('PLA','Bambu Lab PLA Matte','GFA01','#FFFFFF')}]}
+    def test_a_project_moves_to_another_printer_with_its_filaments_carried_over(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        was={f['filament']:f for f in first['filaments']}
+        pla=next(number for number,f in was.items() if f['material']=='PLA'); abs_=next(number for number,f in was.items() if f['material']=='ABS')
+        self.objects=[{'index':0,'name':'Body','filament':pla,'parts':[{'index':0,'type':'part','filament':pla},{'index':1,'type':'part','filament':abs_}]},
+                      {'index':1,'name':'Lid','filament':abs_,'overrides':['support_filament'],'parts':[{'index':0,'filament':abs_,'painted':{'mmu':{'2':40}}}]}]
+        self.supports={'support_interface_filament':str(pla)}; self.outside=[{'index':1}]
+        self.asks=[{'title':'Transfer or discard changes','message':'printer','buttons':[{'label':'Discard'},{'label':'Save'}]},
+                   {'title':'Transfer or discard changes','message':'process','buttons':[{'label':'Transfer'},{'label':'Discard'},{'label':'Save'}]}]
+        a1=self.a1_setup(); a1['sources'][0]['reel']['colour']=was[pla]['colour']
+        router.print_app=FakePrint(a1); self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text)
+        self.assertEqual(result['moved'],{'from':{'machine':'Bambu Lab X2D','nozzle_mm':'0.4'},'to':{'machine':'Bambu Lab A1','nozzle_mm':'0.4'}})
+        self.assertIn(('preset_select',{'type':'printer','name':'Bambu Lab A1 0.4 nozzle'}),self.sent)
+        self.assertEqual([arguments['button'] for name,arguments in self.sent if name=='dialog_answer'],['Discard','Transfer'])
+        now=next(f['filament'] for f in result['filaments'] if f['material']=='PLA' and f['colour']==was[pla]['colour'])
+        self.assertEqual([(r['was'],r['now']) for r in result['reassigned']],[(pla,now)])
+        self.assertEqual(result['reassigned'][0]['used_by'],['object 0','support interface'])
+        self.assertEqual([(u['was'],u['material'],u['used_by']) for u in result['unmatched']],[(abs_,'ABS',['object 0 part 1','object 1'])])
+        sets=[arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('type')!='printer']
+        self.assertEqual(sets,[{'target':'object','object':0,'values':{'extruder':now}},{'target':'part','object':0,'part':0,'values':{'extruder':now}},{'type':'process','values':{'support_interface_filament':now}}])
+        self.assertEqual(result['outside_bed'],[1]); self.assertEqual(result['process_preset'],'0.20mm Standard @BBL A1')
+        self.assertTrue(any('painted' in note for note in result['move_notes'])); self.assertTrue(any('its own support_filament' in note for note in result['move_notes']))
+        self.assertEqual(self.w.stored_setup(WS),a1); self.assertIsNone(self.w.stored_move(WS))
+        self.assertEqual(len(self.rows),2)
+    def test_a_move_that_stopped_part_way_is_finished_by_the_same_call(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla}]
+        router.print_app=FakePrint(self.a1_setup()); self.fail_on='filament_add'
+        _,text=self.set_setup(router,'A1')
+        self.assertIn('not finished',text); self.assertEqual(self.machine[0],'Bambu Lab A1'); self.assertIsNotNone(self.w.stored_move(WS))
+        # The printer is switched and the objects were dropped to filament 1; the record still says what they printed with.
+        self.fail_on=None; self.objects=[{'index':0,'name':'Body','filament':1}]; self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertNotIn(('preset_select',{'type':'printer','name':'Bambu Lab A1 0.4 nozzle'}),self.sent)
+        self.assertEqual(result['moved']['from']['machine'],'Bambu Lab X2D'); self.assertEqual(result['reassigned'][0]['was'],pla)
+        self.assertEqual(result['reassigned'][0]['used_by'],['object 0']); self.assertIsNone(self.w.stored_move(WS))
+    def test_a_printer_the_slicer_refuses_leaves_nothing_to_carry(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
-        self.machine=('Bambu Lab A1','0.4'); self.sent.clear()
-        _,text=self.set_setup(router,'X2D')
-        self.assertIn('is on Bambu Lab A1',text); self.assertIn('Nothing was changed',text)
-        self.assertEqual([name for name,_ in self.sent],['settings_get'])
-    def test_set_setup_counts_every_nozzle_of_the_project(self):
+        router.print_app=FakePrint(self.a1_setup()); self.fail_on='preset_select'
+        _,text=self.set_setup(router,'A1')
+        self.assertIn('no such preset',text); self.assertEqual(self.machine[0],'Bambu Lab X2D')
+        self.assertIsNone(self.w.stored_move(WS)); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
+    def test_a_project_from_another_printer_is_moved_onto_the_workspaces_setup(self):
+        # A project opened from a file made for another machine: its filaments are its own, known by material and colour.
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
-        self.machine=('Bambu Lab X2D','0.4,0.6'); self.sent.clear()
-        _,text=self.set_setup(router,'X2D')
-        self.assertIn('0.4/0.6 mm nozzle',text); self.assertIn('Nothing was changed',text)
-        self.assertEqual([name for name,_ in self.sent],['settings_get'])
-    def test_set_setup_refuses_another_machine_and_a_workspace_without_a_setup(self):
+        self.machine=('Bambu Lab A1','0.4'); self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Bambu ABS @BBL A1','type':'ABS','colour':'#101010'}]
+        self.objects=[{'index':0,'name':'Case','filament':1}]; self.sent.clear()
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text); self.assertEqual(result['moved']['from'],{'machine':'Bambu Lab A1','nozzle_mm':'0.4'})
+        now=next(f['filament'] for f in result['filaments'] if f['material']=='ABS')
+        self.assertEqual([(r['was'],r['now'],r['source']) for r in result['reassigned']],[(1,now,'ams_ht1')])
+    def test_a_slow_printer_switch_is_waited_for(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        router.print_app=FakePrint(self.a1_setup()); self.slow_switch=True; self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertEqual(self.machine[0],'Bambu Lab A1')
+        names=[name for name,_ in self.sent]
+        self.assertLess(names.index('app_wait'),names.index('filament_add'))
+    def test_a_part_on_its_objects_filament_follows_it_too(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla['filament'],'parts':[{'index':0,'type':'part','filament':pla['filament']},{'index':1,'type':'part','filament':pla['filament']}]}]
+        a1=self.a1_setup(); a1['sources'][0]['reel']['colour']=pla['colour']
+        router.print_app=FakePrint(a1); self.sent.clear()
+        result,_=self.set_setup(router,'A1')
+        now=result['reassigned'][0]['now']
+        sets=[arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('type')!='printer']
+        self.assertEqual(sets,[{'target':'object','object':0,'values':{'extruder':now}},{'target':'part','object':0,'part':0,'values':{'extruder':now}},{'target':'part','object':0,'part':1,'values':{'extruder':now}}])
+        self.assertEqual(result['reassigned'][0]['used_by'],['object 0'])
+    def test_a_switch_left_on_a_dialog_keeps_its_record(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla}]
+        self.asks=[{'title':'Something else','message':'?','buttons':[{'label':'OK'}]}]
+        router.print_app=FakePrint(self.a1_setup())
+        _,text=self.set_setup(router,'A1')
+        self.assertIn('opened a dialog',text); self.assertIsNotNone(self.w.stored_move(WS))
+        # The agent answers the dialog, the switch ends, and the same call finishes the move from the record.
+        self.objects=[{'index':0,'name':'Body','filament':1}]
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertEqual(result['reassigned'][0]['was'],pla)
+    def test_a_record_of_a_move_that_never_happened_is_not_reused(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}],'all':[{'object':9,'name':'Old'}]}})
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text); self.assertNotIn('moved',result); self.assertIsNone(self.w.stored_move(WS))
+    def test_a_record_is_not_applied_to_a_project_on_a_third_machine(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}],'all':[{'object':9,'name':'Old'}]}})
+        self.machine=('Bambu Lab P1S','0.4'); self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Some PLA','type':'PLA','colour':'#FFFFFF'}]
+        self.objects=[{'index':0,'name':'Other','filament':1}]
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text); self.assertEqual(result['moved']['from']['machine'],'Bambu Lab P1S')
+        self.assertEqual([entry['used_by'] for entry in result['reassigned']+result['unmatched']],[['object 0']])
+    def test_a_record_is_not_applied_to_another_project_on_the_same_machine(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla}]
+        router.print_app=FakePrint(self.a1_setup()); self.fail_on='filament_add'
+        _,text=self.set_setup(router,'A1'); self.assertIn('not finished',text)
+        # Another A1 project is opened in its place before the move is finished.
+        self.fail_on=None; self.objects=[{'index':0,'name':'Imported','filament':2}]; self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertNotIn('moved',result); self.assertIsNone(self.w.stored_move(WS))
+        self.assertEqual([arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('target')],[])
+    def test_a_recoloured_filament_is_not_taken_for_the_plans_reel(self):
+        before=[{'filament':1,'preset':'P','material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red','source':'ams1.slot1'}]
+        same=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#ff0000'}],before)
+        self.assertEqual(same[1]['reel_id'],'red')
+        blue=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#0000FF'}],before)
+        self.assertEqual(blue[1],{'material':'PLA','product':None,'colour':'#0000FF','reel_id':None,'source':None})
+        new=[{'filament':1,'material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red'},{'filament':2,'material':'PLA','product':'Bambu Lab PLA Basic','colour':'#0000FF','reel_id':'blue'}]
+        self.assertEqual(setup_plan.carry(blue,new),{1:2}); self.assertEqual(setup_plan.carry(same,new),{1:1})
+    def test_objects_off_the_new_bed_are_found_on_every_page(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.outside_pages={0:([{'index':3}],500),500:([{'index':700}],None)}
+        router.print_app=FakePrint(self.a1_setup())
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertEqual(result['outside_bed'],[3,700])
+    def test_set_setup_needs_a_setup_and_an_open_workspace(self):
         router=self.router(FakePrint(x2d_setup()))
         _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)
-        self.open(router,{'setup':'X2D'}); self.sent.clear()
-        router.print_app=FakePrint(dict(x2d_setup(),nozzles=[dict(n,diameter_mm=0.6) for n in x2d_setup()['nozzles']]))
-        _,text=self.set_setup(router,'X2D'); self.assertIn('Start a new workspace',text)
-        self.assertEqual(self.sent,[]); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
-        self.w.close(self.w.slot(WS)); router.print_app=FakePrint(x2d_setup())
+        self.open(router,{'setup':'X2D'})
+        self.w.close(self.w.slot(WS))
         _,text=self.set_setup(router,'X2D'); self.assertIn('not open',text)
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
