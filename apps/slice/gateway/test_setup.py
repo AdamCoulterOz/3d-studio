@@ -461,17 +461,28 @@ class OpenTests(unittest.TestCase):
         self.assertIsNone(text); self.assertEqual(result['reassigned'][0]['was'],pla)
     def test_a_record_of_a_move_that_never_happened_is_not_reused(self):
         router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
-        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}]}})
+        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}],'all':[{'object':9,'name':'Old'}]}})
         result,text=self.set_setup(router,'X2D')
         self.assertIsNone(text); self.assertNotIn('moved',result); self.assertIsNone(self.w.stored_move(WS))
     def test_a_record_is_not_applied_to_a_project_on_a_third_machine(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
-        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}]}})
+        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}],'all':[{'object':9,'name':'Old'}]}})
         self.machine=('Bambu Lab P1S','0.4'); self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Some PLA','type':'PLA','colour':'#FFFFFF'}]
         self.objects=[{'index':0,'name':'Other','filament':1}]
         result,text=self.set_setup(router,'X2D')
         self.assertIsNone(text); self.assertEqual(result['moved']['from']['machine'],'Bambu Lab P1S')
         self.assertEqual([entry['used_by'] for entry in result['reassigned']+result['unmatched']],[['object 0']])
+    def test_a_record_is_not_applied_to_another_project_on_the_same_machine(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla}]
+        router.print_app=FakePrint(self.a1_setup()); self.fail_on='filament_add'
+        _,text=self.set_setup(router,'A1'); self.assertIn('not finished',text)
+        # Another A1 project is opened in its place before the move is finished.
+        self.fail_on=None; self.objects=[{'index':0,'name':'Imported','filament':2}]; self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertNotIn('moved',result); self.assertIsNone(self.w.stored_move(WS))
+        self.assertEqual([arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('target')],[])
     def test_a_recoloured_filament_is_not_taken_for_the_plans_reel(self):
         before=[{'filament':1,'preset':'P','material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red','source':'ams1.slot1'}]
         same=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#ff0000'}],before)

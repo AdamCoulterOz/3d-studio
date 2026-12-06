@@ -344,6 +344,11 @@ class Router:
                 # the project itself is read afresh.
                 if record is not None and [model,size]!=record.get('to'):
                     self.workspace.clear_move(studio); record=None
+                if record is not None:
+                    # The same machine is not yet the same project: one opened since has other objects, and the record is not its.
+                    names=sorted((o.get('index'),o.get('name')) for o in self._all_objects(generation,request,headers,'slice_set_setup') if isinstance(o.get('index'),int))
+                    if names!=sorted((o.get('object'),o.get('name')) for o in (record.get('usage') or {}).get('all') or []):
+                        self.workspace.clear_move(studio); record=None
                 if not moving and record is None:
                     # The same machine: a source that is still loaded keeps its filament number.
                     try: planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
@@ -409,9 +414,11 @@ class Router:
         """Which filament number prints what in the project now: each object, each part with a filament of its own, and
         the project's supports. `notes` names what cannot be carried to other filament numbers."""
         number=lambda value: isinstance(value,int) and not isinstance(value,bool) and value>=1
-        objects=[]; notes=[]
+        objects=[]; notes=[]; everything=[]
         for o in self._all_objects(generation,request,headers,'slice_set_setup'):
             if not isinstance(o.get('index'),int): continue
+            # Every object by index and name: how a later call tells this project from another one.
+            everything.append({'object':o['index'],'name':o.get('name')})
             # The list does not say whether a part's filament is its own or its object's, so in an object of several parts
             # each part's is kept: a part set to the same number as its object must follow that filament too.
             parts=[{'part':p.get('index',position),'filament':p['filament']} for position,p in enumerate(o.get('parts') or [])
@@ -428,7 +435,7 @@ class Router:
             try: value=int(str(item.get('value')))
             except (ValueError,TypeError,AttributeError): continue
             if value>=1: supports[item.get('key')]=value
-        return {'objects':objects,'supports':supports,'notes':notes}
+        return {'objects':objects,'all':everything,'supports':supports,'notes':notes}
     def _carry_over(self, generation, request, headers, record, planned):
         """After a move to another printer: put every object, part and support back on the filament of the new setup that
         matches what it printed with. Returns what the agent is told."""
