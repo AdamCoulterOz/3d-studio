@@ -61,7 +61,7 @@ test("plate_check and queue_add give the same answer", async () => {
   assert.equal(accepted.accepted, true);
   assert.deepEqual(accepted.sliced_for, {
     build_plate: "engineering",
-    nozzles: [{ nozzle: "right", diameter_mm: 0.4, material: "hardened_steel" }, { nozzle: "left", diameter_mm: 0.4, material: "hardened_steel" }],
+    nozzles: [{ nozzle: "left", diameter_mm: 0.4, material: "hardened_steel" }, { nozzle: "right", diameter_mm: 0.4, material: "hardened_steel" }],
     filaments: [{ filament: 1, material: "PLA", colour: "#F99963", name: "Orange PLA Matte", nozzle: "left" }],
     estimate: { minutes: 30, grams: 12 },
   });
@@ -78,4 +78,20 @@ test("a file the inspection refuses is a reason, not a thrown error", async () =
   assert.equal(result.accepted, false);
   assert.deepEqual(result.reasons, [{ field: "file", file: null, setup: null, message: "The file was sliced for another printer model." }]);
   assert.equal(result.sliced_for, undefined);
+});
+
+test("with no printer named, the plate goes to the one printer of the model it was sliced for", async () => {
+  const printers = [{ name: "A1", serial: "S2", model: "a1" }, { name: "X2D", serial: "S1", model: "x2d" }];
+  const sliced = { sha256: "a".repeat(64), nozzle_diameters: [0.4, 0.4], materials: ["PLA"], bed_type: "Textured PEI Plate", minutes: 30, grams: 12, filament_nozzles: [1], nozzle_types: null, nozzle_flows: null, used_nozzles: null };
+  const make = fits => new QueueTools(undefined, {
+    inspect: async (_file, model) => { if (!fits.includes(model)) throw new Error("The file was sliced for another printer model."); return sliced; },
+    filaments: async () => [{ position: 0, tray_info_idx: "GFA01", type: "PLA", color: "F99963" }], filamentLabel: () => "Orange PLA Matte",
+    studio: async () => ({ file_path: "/copies/x", sha256: "a".repeat(64), filename: "part.gcode.3mf" }),
+  }, () => printers);
+  const args = { studio_workspace: "bracket-7k2p", studio_path: "slice/part.gcode.3mf" };
+  assert.equal((await make(["x2d"]).handle("plate_check", args)).printer, "X2D");
+  // Two printers of the model, or none: the caller has to say.
+  await assert.rejects(make(["x2d", "a1"]).handle("plate_check", args), /Say which printer: A1, X2D/);
+  await assert.rejects(make([]).handle("plate_check", args), /Say which printer/);
+  assert.equal((await make([]).handle("plate_check", { ...args, printer: "A1" })).accepted, false);
 });

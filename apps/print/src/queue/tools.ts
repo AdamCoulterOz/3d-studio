@@ -99,7 +99,7 @@ export const queueTools: Tool[] = [
     name: "plate_check",
     description: "Would the queue take this sliced plate for this printer, and what would the person have to change first? Runs the same check queue_add runs, on a plate in a 3D Studio workspace, and queues nothing. The reply says accepted or gives each reason with the field, the value the file was sliced for and the value the printer's setup has. It also lists what the plate was sliced for (nozzles, build plate, filaments) and what differs from the printer now, which the queue would ask the person to change.",
     inputSchema: { type: "object", additionalProperties: false, required: ["studio_workspace", "studio_path"], properties: {
-      printer: printerArg,
+      printer: { type: "string", description: "The printer, by name or serial. May be left out when one printer is configured, or when only one configured printer is the model the plate was sliced for." },
       studio_workspace: { type: "string", maxLength: 48, description: "The 3D Studio workspace the plate is in." },
       studio_path: { type: "string", maxLength: 300, description: "The sliced plate's path in that workspace, like slice/bracket-plate-1.gcode.3mf." },
       plate: { type: "integer", minimum: 1, maximum: 1000, description: "Which plate of the file, counted from 1 (default 1)." },
@@ -190,6 +190,7 @@ const printOptionsOf = (value: unknown, label: string, current?: PrintOptions): 
   return Object.keys(options).length ? options as PrintOptions : undefined;
 };
 
+const ORDER = ["main", "left", "right"];
 const integer = (value: unknown, fallback: number, min: number, max: number, label: string): number => {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) throw new QueueError(`${label} must be a whole number from ${min} to ${max}.`);
@@ -408,10 +409,21 @@ export class QueueTools {
   }
 
   private async plateCheck(args: Record<string, any>) {
-    const printer = this.printerFor(args.printer);
     const plate = integer(args.plate, 1, 1, 1000, "plate");
     const source = await this.fromStudio(args.studio_workspace, args.studio_path, "plate_check");
-    const { reasons, inspection, filaments, fitted } = await this.validate(printer, source, plate - 1);
+    // With no printer named and several configured, the plate says which: the one printer whose model it was sliced for.
+    let printer: PrinterRef | undefined, checked: Awaited<ReturnType<QueueTools["validate"]>> | undefined;
+    const printers = this.printers();
+    if (args.printer === undefined && printers.length > 1) {
+      const fits: Array<[PrinterRef, Awaited<ReturnType<QueueTools["validate"]>>]> = [];
+      for (const candidate of printers) {
+        const result = await this.validate(candidate, source, plate - 1);
+        if (result.inspection) fits.push([candidate, result]);
+      }
+      if (fits.length === 1) [[printer, checked]] = fits;
+    }
+    printer ??= this.printerFor(args.printer);
+    const { reasons, inspection, filaments, fitted } = checked ?? await this.validate(printer, source, plate - 1);
     const equipment = this.dispatcher?.store.read().equipment[printer.serial];
     const side = (id: number | null | undefined) => id == null ? null : nozzleNamed(printer.model, id) ?? null;
     return {
@@ -420,7 +432,8 @@ export class QueueTools {
       ...(inspection ? {
         sliced_for: {
           build_plate: buildPlate(inspection.bed_type) ?? "unknown",
-          nozzles: plateNozzles(printer.model, inspection),
+          // Left before right, as a setup lists them.
+          nozzles: plateNozzles(printer.model, inspection).sort((a, b) => ORDER.indexOf(a.nozzle) - ORDER.indexOf(b.nozzle)),
           filaments: filaments.map(filament => ({ filament: filament.position + 1, material: filament.type, colour: filament.color ? `#${filament.color}` : null,
             name: this.ports.filamentLabel(filament), nozzle: side(inspection.filament_nozzles?.[filament.position]) })),
           estimate: { minutes: inspection.minutes, grams: inspection.grams },
