@@ -38,7 +38,7 @@ test("a loaded reel carries its library ID and what the account knows about it",
   const setup = x2d();
   assert.deepEqual(source(setup, "ams1.slot4").reel, { reel_id: "reel-orange", material: "PLA", product: "Bambu PLA Matte", product_id: "GFA01", colour: "#F99963", remaining_g: 640 });
   // A reel the library does not know still shows what its tag says, with an estimate from the tray.
-  assert.deepEqual(source(setup, "ams_ht1").reel, { reel_id: null, material: "ABS", product: "ABS", product_id: "GFB00", colour: "#87909A", remaining_g: 150 });
+  assert.deepEqual(source(setup, "ams_ht1").reel, { reel_id: null, material: "ABS", product: "Bambu Lab ABS", product_id: "GFB00", colour: "#87909A", remaining_g: 150 });
   assert.equal(source(setup, "external.left").reel, null);
 });
 
@@ -65,7 +65,7 @@ test("a one-nozzle printer has a main nozzle and one spool holder", () => {
   const report = fixture("a1-report");
   const setup = currentSetup({ printer: { name: "A1", model: "A1" }, report, nozzles: nozzles(report), observedAt: "2026-12-06T05:31:00.000Z" });
   assert.deepEqual(setup.nozzles, [{ nozzle: "main", role: "main", drive: "direct", diameter_mm: 0.4, material: "stainless_steel", flow: "standard" }]);
-  assert.deepEqual(setup.sources, [{ source: "external", feeds: ["main"], state: "ready", reel: { reel_id: null, material: "PLA", product: "PLA", product_id: "GFA01", colour: "#FFFFFF", remaining_g: null } }]);
+  assert.deepEqual(setup.sources, [{ source: "external", feeds: ["main"], state: "ready", reel: { reel_id: null, material: "PLA", product: "Bambu Lab PLA Matte", product_id: "GFA01", colour: "#FFFFFF", remaining_g: null } }]);
   assert.equal(setup.build_plate, "unknown");
 });
 

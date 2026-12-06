@@ -38,6 +38,7 @@ setup's facts between apps.
 | What a source can feed | `feeds` | nozzle names, as the printer is wired now |
 | A source's state | `state` | `ready`, `empty`, `drying`, `busy` (feeding the running print), `unknown` |
 | A reel | `reel_id` | its ID in the account filament library, or null for a reel the library does not know |
+| What a reel is | `product` | the library's name for a library reel; else the maker's name for its `product_id` ("Bambu Lab PLA Matte"); else what the printer reports, which may be only the material |
 
 A value Print cannot tell is `unknown`. A setup never says where a fact came from.
 
