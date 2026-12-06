@@ -285,7 +285,12 @@ class Router:
             finally: self.workspace.finish(generation)
             self.workspace.store_setup(studio,setup)
             now={f['filament']:f for f in planned['filaments']}
-            changed=[row['filament'] for row in project if row['filament'] in now and row['preset']!=now[row['filament']]['preset']]
+            # A filament number changed when it now holds another product, colour, reel, source or nozzle than before,
+            # or when the project itself had something else on that number.
+            identity=lambda f: tuple(f.get(key) for key in ('preset','colour','reel_id','source','extruder'))
+            was={f['filament']:identity(f) for f in before['filaments']}
+            held={row['filament']:row['preset'] for row in project}
+            changed=sorted(number for number,f in now.items() if number in held and (was.get(number)!=identity(f) or held[number]!=f['preset']))
             unused=[row['filament'] for row in project if row['filament'] not in now]
             return dict({'workspace':studio,'setup':setup,'changed_filaments':changed,'unused_filaments':unused},**setup_plan.summary(planned))
         finally: self.applying.release()

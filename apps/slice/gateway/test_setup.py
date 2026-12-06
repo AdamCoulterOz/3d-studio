@@ -304,6 +304,13 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(result['changed_filaments'],[1,2]); self.assertEqual(result['unused_filaments'],[])
         self.assertNotIn('filament_add',[name for name,_ in self.sent]); self.assertEqual(len(self.rows),3)
         self.assertIn(('project_set_settings',{'values':{'curr_bed_type':'Engineering Plate'}}),self.sent)
+    def test_another_reel_of_the_same_product_still_counts_as_a_change(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        planned=x2d_setup(); reel=next(source for source in planned['sources'] if source['source']=='ams1.slot4')['reel']
+        reel['colour']='#0A2CA5'; reel['reel_id']='reel-blue'
+        router.print_app=FakePrint(planned)
+        result,_=self.set_setup(router,'X2D')
+        self.assertEqual(result['changed_filaments'],[2])
     def test_set_setup_refuses_another_machine_and_a_workspace_without_a_setup(self):
         router=self.router(FakePrint(x2d_setup()))
         _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)
