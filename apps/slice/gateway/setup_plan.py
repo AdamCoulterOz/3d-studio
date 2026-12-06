@@ -54,6 +54,10 @@ class FilamentIndex:
             material=inherited(name,'filament_type')
             if isinstance(material,list): material=material[0] if material else None
             product=inherited(name,'filament_id')
+            # The slicer's own profiles carry Bambu's product code in the preset's setting_id (GFSA01_09 is product
+            # GFA01); their filament_id can be the slicer's own. The setting_id wins where it has that shape.
+            coded=re.fullmatch(r'GFS([A-Z]\d{2})(?:_\d+)?',data.get('setting_id') if isinstance(data.get('setting_id'),str) else '')
+            if coded: product='GF'+coded.group(1)
             presets[name]={'product_id':product if isinstance(product,str) else None,'material':material if isinstance(material,str) else None,
                            'printers':{p for p in printers if isinstance(p,str)}}
         return cls(presets)

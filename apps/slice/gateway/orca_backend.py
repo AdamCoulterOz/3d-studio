@@ -185,10 +185,23 @@ class OrcaBackend:
             self.restore(saved)
     def restore(self, saved):
         opened=self.call('open_files',{'paths':[str(saved)],'as':'project','discard_changes':True})
+        empty=False
+        if isinstance(opened,dict) and opened.get('status')=='blocked_by_dialog':
+            # A project with nothing on its plates still holds the printer, plate and filaments it was set up
+            # with. The slicer warns that the file has no geometry, then opens it without taking its path.
+            dialogs,job=opened.get('dialogs'),opened.get('job')
+            if not (isinstance(job,str) and isinstance(dialogs,list) and len(dialogs)==1 and isinstance(dialogs[0],dict)
+                    and 'does not contain any geometry' in str(dialogs[0].get('message'))):
+                raise RuntimeError('checkpoint load not confirmed')
+            self.call('dialog_answer',{'button':'ok'})
+            opened=self.call('wait',{'for':'job','job':job,'timeout_s':20})
+            empty=True
         if not isinstance(opened,dict) or opened.get('opened')!='project': raise RuntimeError('checkpoint load not confirmed')
+        if empty and opened.get('objects')!=0: raise RuntimeError('checkpoint load not confirmed')
         state=self.call('get_app_state',{})
         project=state.get('project') if isinstance(state,dict) else None
-        if not isinstance(project,dict) or project.get('path')!=str(saved) or project.get('dirty') is not False:
+        expected=('',str(saved)) if empty else (str(saved),)
+        if not isinstance(project,dict) or project.get('path') not in expected or project.get('dirty') is not False or (empty and state.get('objects')!=0):
             raise RuntimeError('restored project identity not confirmed')
     def call(self, name, arguments, timeout=30):
         c=self.current

@@ -25,6 +25,11 @@ def profiles(folder):
     profile(folder,'Generic PETG @base',filament_id='GFG99',filament_type=['PETG'],instantiation='false')
     profile(folder,'Generic PETG @BBL X2D 0.4 nozzle',inherits='Generic PETG @base',instantiation='true',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
     profile(folder,'Generic PETG HF @BBL X2D 0.4 nozzle',inherits='Generic PETG @base',instantiation='true',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
+    # As the slicer ships them: the base carries the slicer's own filament_id, and Bambu's product code is in each preset's setting_id.
+    profile(folder,'Bambu PLA Silk @base',filament_id='OFXIbw5D',filament_type=['PLA'],instantiation='false')
+    profile(folder,'Bambu PLA Silk @BBL X2D 0.4 nozzle',inherits='Bambu PLA Silk @base',instantiation='true',setting_id='GFSA05_09',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
+    profile(folder,'Bambu Support For PLA @base',filament_id='OFXsup',filament_type=['PLA'],instantiation='false')
+    profile(folder,'Bambu Support For PLA @BBL X2D 0.4 nozzle',inherits='Bambu Support For PLA @base',instantiation='true',setting_id='GFSS05_02',compatible_printers=['Bambu Lab X2D 0.4 nozzle'])
     (Path(folder)/'broken.json').write_text('{')
     return FilamentIndex.load(folder)
 
@@ -182,6 +187,11 @@ class OpenTests(unittest.TestCase):
         status,raw=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_open','arguments':dict(arguments,workspace=WS)}}).encode(),{})
         result=json.loads(raw)['result']; text=result['content'][0]['text']
         return (None,text) if result.get('isError') else (json.loads(text),None)
+    def test_a_product_is_found_by_the_code_in_the_presets_setting_id(self):
+        self.assertEqual(self.index.for_product('GFA05','Bambu Lab X2D 0.4 nozzle'),'Bambu PLA Silk @BBL X2D 0.4 nozzle')
+        self.assertEqual(self.index.for_product('GFS05','Bambu Lab X2D 0.4 nozzle'),'Bambu Support For PLA @BBL X2D 0.4 nozzle')
+        self.assertEqual(self.index.for_product('GFA01','Bambu Lab X2D 0.4 nozzle'),'Bambu PLA Matte @BBL X2D 0.4 nozzle')
+        self.assertIsNone(self.index.for_product('OFXIbw5D','Bambu Lab X2D 0.4 nozzle'))
     def test_slicer_calls_carry_the_callers_protocol_version(self):
         # The slicer refuses a call whose body does not name the protocol version its headers do.
         self.reject_bare=True; meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28'}

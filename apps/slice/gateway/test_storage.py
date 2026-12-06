@@ -91,6 +91,28 @@ class ResultContractTests(unittest.TestCase):
         for opened,state in [({'status':'running'},{}),({'status':'blocked_by_dialog'},{}),({'opened':'project'},{'project':{'path':'/tmp/other.3mf','dirty':False}})]:
             b.call=lambda name,args: opened if name=='open_files' else state
             with self.assertRaises(RuntimeError): b.restore(saved)
+    def test_a_checkpoint_with_nothing_on_its_plates_is_restored(self):
+        saved=Path('/tmp/checked.3mf')
+        warning={'status':'blocked_by_dialog','job':'j1','dialogs':[{'message':'The file does not contain any geometry data.','buttons':[{'label':'OK'}]}]}
+        def backend(first,after,state):
+            b=OrcaBackend('/unused'); calls=[]
+            def call(name,args):
+                calls.append((name,args))
+                return first if name=='open_files' else {'pressed':True} if name=='dialog_answer' else after if name=='wait' else state
+            b.call=call; return b,calls
+        b,calls=backend(warning,{'opened':'project','objects':0},{'objects':0,'project':{'path':'','dirty':False}})
+        b.restore(saved)
+        self.assertEqual([name for name,_ in calls],['open_files','dialog_answer','wait','get_app_state'])
+        self.assertEqual(calls[1][1],{'button':'ok'}); self.assertEqual(calls[2][1]['job'],'j1')
+        # Any other dialog, objects that turn up, or unsaved changes are not a restored checkpoint.
+        other=dict(warning,dialogs=[{'message':'Save changes?'}])
+        for first,after,state in [(other,{'opened':'project','objects':0},{'objects':0,'project':{'path':'','dirty':False}}),
+                                  (warning,{'opened':'project','objects':1},{'objects':1,'project':{'path':'','dirty':False}}),
+                                  (warning,{'opened':'project','objects':0},{'objects':0,'project':{'path':'','dirty':True}}),
+                                  (warning,{'opened':'project','objects':0},{'objects':0,'project':{'path':'/tmp/other.3mf','dirty':False}}),
+                                  (warning,{'status':'running'},{})]:
+            b,_=backend(first,after,state)
+            with self.assertRaises(RuntimeError): b.restore(saved)
     def test_changed_checkpoint_after_exit_never_commits(self):
         import zipfile
         with tempfile.TemporaryDirectory() as directory:
