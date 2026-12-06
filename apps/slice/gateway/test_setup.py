@@ -173,7 +173,7 @@ class OpenTests(unittest.TestCase):
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
         self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.metas=[]; self.reject_bare=False; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
-        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None; self.slow_switch=False; self.pending_switch=None
+        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None; self.slow_switch=False; self.pending_switch=None; self.quiet_wait=False
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments'])); self.metas.append(call.get('_meta'))
@@ -192,13 +192,19 @@ class OpenTests(unittest.TestCase):
             self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Default filament','type':'PLA'}]
             if self.asks: return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'blocked_by_dialog','job':'j1','dialogs':[self.asks.pop(0)]})}]}}).encode()
         elif call['name']=='preset_select': self.rows[args['filament_slot']-1]['preset']=args['name']
+        if call['name']=='app_wait' and self.asks and self.quiet_wait:
+            # As the real slicer does: a wait for a job held by a further dialog says only that it is still running.
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'running','job':'j1','note':'Still running; wait again.'})}]}}).encode()
+        if call['name']=='dialog_answer' and self.quiet_wait and self.asks and self.asks[0].get('shown'): self.asks.pop(0)
         if call['name']=='app_wait' and self.asks:
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'blocked_by_dialog','job':'j1','dialogs':[self.asks.pop(0)]})}]}}).encode()
         if call['name']=='object_list':
             page=self.outside_pages[args.get('offset',0)] if self.outside_pages and not args.get('detail') else (self.outside,None)
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'plates':[{'index':0,'objects':self.objects}],'outside':page[0],**({'next_offset':page[1]} if page[1] else {})})}]}}).encode()
         if call['name']=='app_state':
-            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'presets':{'process':'0.20mm Standard @BBL A1'},'dialogs':[]})}]}}).encode()
+            shown=[]
+            if self.quiet_wait and self.asks: self.asks[0]['shown']=True; shown=[{k:v for k,v in self.asks[0].items() if k!='shown'}]
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'presets':{'process':'0.20mm Standard @BBL A1'},'dialogs':shown})}]}}).encode()
         if call['name']=='settings_get' and args.get('type')=='process':
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'items':[{'key':key,'value':self.supports.get(key,'0')} for key in args['keys']]})}]}}).encode()
         value={'items':[NOZZLE_TYPE,{'key':'printer_model','value':self.machine[0]},{'key':'nozzle_diameter','value':self.machine[1]}]} if call['name']=='settings_get' else {'filaments':self.rows} if call['name']=='filament_list' else {'ok':True}
@@ -401,6 +407,19 @@ class OpenTests(unittest.TestCase):
         self.assertTrue(any('painted' in note for note in result['move_notes'])); self.assertTrue(any('its own support_filament' in note for note in result['move_notes']))
         self.assertEqual(self.w.stored_setup(WS),a1); self.assertIsNone(self.w.stored_move(WS))
         self.assertEqual(len(self.rows),2)
+    def test_a_second_dialog_the_wait_does_not_report_is_still_answered(self):
+        # Seen on the real slicer: after the printer's dialog is answered, the wait for the switch says "running" while
+        # the process dialog is up; only the app's state shows it.
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.objects=[{'index':0,'name':'Body','filament':1,'parts':[{'index':0,'type':'part','filament':1}]}]
+        self.quiet_wait=True
+        self.asks=[{'title':'Transfer or discard changes','message':'printer','buttons':[{'label':'Discard'},{'label':'Save'}]},
+                   {'title':'Transfer or discard changes','message':'process','buttons':[{'label':'Transfer'},{'label':'Discard'},{'label':'Save'}]}]
+        router.print_app=FakePrint(self.a1_setup()); self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text)
+        self.assertEqual([arguments['button'] for name,arguments in self.sent if name=='dialog_answer'],['Discard','Transfer'])
+        self.assertEqual(result['moved']['to'],{'machine':'Bambu Lab A1','nozzle_mm':'0.4'})
     def test_a_move_that_stopped_part_way_is_finished_by_the_same_call(self):
         router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
         pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
