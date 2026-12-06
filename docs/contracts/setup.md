@@ -67,3 +67,14 @@ Print's `printer_setup` answers three questions with this shape:
 - Print: `plate_check` and `queue_add` check a sliced plate with one validator
   (`apps/print/src/setup/validate.ts`). Reasons name the `field`, the `file` value and the `setup`
   value in these names.
+- Print: `plate_check` without `printer` uses the only configured printer, or, with several, the one
+  configured printer whose model the plate was sliced for. With none or several of that model it
+  asks for `printer`. `sliced_for.nozzles` lists `left` before `right`, as a setup does.
+- Print: `queue_add` jobs and `queue_edit` take `print_options`, the choices of Bambu Studio's Send
+  dialog: `bed_leveling`, `flow_calibration`, `nozzle_offset_calibration` (`auto`, `on`, `off`) and
+  `vibration_calibration`, `timelapse` (true or false). One left out is decided as that dialog would.
+  `queue_edit` merges with what the job has, and refuses once the job is starting or printing.
+- Slice: `slice_set_setup` keeps each still-loaded source on its filament number; a newly loaded
+  source takes the lowest number nothing holds.
+- Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
+  holds one workspace at a time.
