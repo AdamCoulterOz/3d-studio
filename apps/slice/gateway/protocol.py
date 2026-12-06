@@ -17,8 +17,10 @@ from workspace import WorkspaceError, _ExportUnsettled
 COMPOSITE_DEADLINE_SECONDS=105
 # The Print app answers a plate check well inside this; a check that would start later is left for the agent.
 PRINT_CHECK_SECONDS=35
-# Pages of 500 objects slice_recipe reads before it gives up checking a project.
-RECIPE_OBJECT_PAGES=40
+# Pages of 500 objects read before a check of the whole project gives up.
+OBJECT_PAGES=40
+# Dialogs in a row one slicer call may raise and have answered for it.
+DIALOG_ROUNDS=5
 # The pinned Orca MCP build rejects native `wait` requests over 50 seconds.
 # Keep the public control schema honest so the composite never turns a caller's
 # otherwise valid request into a native validation error.
@@ -90,7 +92,7 @@ CONTROL = [
  {'name':'slice_status','description':'Whether the slicer is busy and, with workspace, whether that workspace is the open one and has a checkpoint.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'additionalProperties':False}},
  {'name':'slice_take_file','description':'Copy a file of the open workspace (sources/, design/ or slice/; an STL, STEP, 3MF or other model) next to the slicer and return its file path for project_open or project_import. The slicer works on the copy, so the workspace\'s own file never changes.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'path':{'type':'string','maxLength':300,'description':'The file\'s path in the workspace, like design/bracket/bracket.step or sources/stand.3mf.'}},'required':['workspace','path'],'additionalProperties':False}},
  {'name':'slice_ready_plates','description':'Make sliced plates ready for the Print app. Saves each chosen plate (numbered from 1, as the slicer shows them) in the workspace\'s slice/ folder as <name>-plate-<N>.gcode.3mf, then has Print check it against the printer this workspace was set up for. Each plate returns its plate number and path (pass both to Print\'s queue_add as plate and studio_path), accepted (whether Print will queue it), reasons when not, sliced_for (plate, nozzles, estimate, and each filament with the source and product this workspace\'s setup planned it on) and differs_from_now (what the person must change on the printer first: build plate, nozzle size, and each source that now holds another reel). validated is false when Print could not be asked: the file is saved, check it later with Print\'s plate_check. A plate saved before is never replaced or removed: a changed plate gets a new file name, the same bytes return the file already there. Plates that could not be saved come back under failures. It never prints.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'plates':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'integer','minimum':1},'uniqueItems':True,'description':'Plate numbers to make ready, from 1.'},'name':{'type':'string','maxLength':80,'description':'Short file name for the plates, like bracket. Default plate.'}},'required':['workspace','plates'],'additionalProperties':False}},
- {'name':'slice_set_setup','description':'Change what an open workspace is sliced for, without starting again: another build plate, another nozzle material or flow, or other filaments loaded. setup is a printer name (its setup as it is now) or {printer, change} for a planned one, as slice_open takes it. Objects, plates and process settings stay. Each filament number is put on what the new setup loads; changed_filaments lists the numbers that now hold something else, and objects assigned to those numbers print with the new filament. Filaments the new setup no longer loads stay in the project and are listed as unused. Another printer model or nozzle size is refused: start a new workspace for that.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'setup':SETUP},'required':['workspace','setup'],'additionalProperties':False}},
+ {'name':'slice_set_setup','description':'Change what an open workspace is sliced for, without starting again: another build plate, another nozzle material or flow, or other filaments loaded. setup is a printer name (its setup as it is now) or {printer, change} for a planned one, as slice_open takes it. Objects, plates and process settings stay. Each filament number is put on what the new setup loads; changed_filaments lists the numbers that now hold something else, and objects assigned to those numbers print with the new filament. Filaments the new setup no longer loads stay in the project and are listed as unused. A setup for another printer or nozzle size moves the project there: the slicer is put on that machine, the changed process settings go along, and every object, part and support is put back on the filament of the new setup that matches what it printed with (the same reel, else the same product and colour, else the material). The reply then has moved {from, to}, process_preset, reassigned (was, now, used_by), unmatched (filaments nothing in the new setup matches: assign those with slice_assign), outside_bed (objects off the new bed) and move_notes. If it stops part way, call it again with the same setup.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'setup':SETUP},'required':['workspace','setup'],'additionalProperties':False}},
  {'name':'slice_assign','description':'Say which filament prints what. Each entry names a filament and what it is for: an object (and optionally one part of it), or with role the supports or the support interface (of one object, or of the whole project when no object is named). A filament is its number from slice_open, or the source it is loaded in, like ams1.slot4. Reply: each assignment with the filament number, its source and the nozzle it prints from. All entries are checked before any is applied.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'assign':{'type':'array','minItems':1,'maxItems':64,'items':{'type':'object','additionalProperties':False,'properties':{'filament':{'description':'The filament number from slice_open (from 1), or the source it is loaded in, like ams1.slot4 or external.left.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'object':{'type':'integer','minimum':0,'description':'Object index from object_list.'},'object_id':{'type':'integer','minimum':0,'description':'The object\'s id in object_list, instead of object.'},'part':{'type':'integer','minimum':0,'description':'Part index in the object, to give one part its own filament.'},'part_id':{'type':'integer','minimum':0,'description':'The part\'s id in object_list, instead of part.'},'role':{'type':'string','enum':['model','support','support_interface'],'description':'What the filament prints: the model itself (default), the supports, or the layers where supports touch the model.'}},'required':['filament']}}},'required':['workspace','assign'],'additionalProperties':False}},
  {'name':'slice_recipes','description':'List the recipes slice_recipe takes: each one\'s name, what it is for, what it needs, its options and the settings it sets.', 'inputSchema':{'type':'object','properties':{},'additionalProperties':False}},
  {'name':'slice_recipe','description':'Apply a recipe: a named intent that sets a group of process settings together, with values that suit the materials in the project (slice_recipes lists them). It reads the project first and refuses when the materials do not suit the recipe. If the project already changed a setting the recipe sets, nothing is changed and the conflicts are returned: call again with options.on_conflict overwrite or keep_existing. Reply: applied, the settings it set (set), those it left as the project had them (kept), and any dialog the slicer raised with the answer given.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'recipe':{'type':'string','enum':sorted(recipes.RECIPES),'description':'The recipe\'s name.'},'options':{'type':'object','properties':{'interface':{'description':'support_interface_contact: the support interface filament, by number (from 1) or by the source it is loaded in, like external.right. Default: the one already set.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'on_conflict':{'type':'string','enum':['overwrite','keep_existing'],'description':'What to do with a setting the project already changed: take the recipe\'s value, or keep the project\'s.'}},'additionalProperties':False}},'required':['workspace','recipe'],'additionalProperties':False}},
@@ -98,7 +100,6 @@ CONTROL = [
  {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
 
-class _WrongMachine(WorkspaceError): pass
 
 class Router:
     def __init__(self, workspace, cache, forward, clock=time.monotonic, studio_root=None, print_app=None, filaments=None):
@@ -166,7 +167,7 @@ class Router:
             raise _ExportUnsettled('Orca did not confirm the export operation') from exc
         if not isinstance(value,dict): raise _ExportUnsettled('Orca returned an invalid export result')
         return value
-    def _native_call(self, generation, request, headers, name, arguments, answers=None):
+    def _native_call(self, generation, request, headers, name, arguments, answers=None, blocked_ok=False):
         """One slicer call made on the agent's behalf; returns its JSON result or raises with the slicer's own words.
         `answers` is {dialog title: button} for dialogs the caller expects; each one raised is answered and appended to
         answers['given'], and the call's own result is returned once it finishes."""
@@ -187,16 +188,29 @@ class Router:
         if status!=200 or result.get('isError'): raise WorkspaceError(f'the slicer refused {name}: {text}')
         try: value=json.loads(text)
         except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
-        if isinstance(value,dict) and value.get('status')=='blocked_by_dialog':
+        # A wait made while answering dialogs hands a further dialog back to the loop that answers them.
+        if blocked_ok: return value if isinstance(value,dict) else {}
+        job=None
+        for _ in range(DIALOG_ROUNDS):
+            if not isinstance(value,dict) or value.get('status')!='blocked_by_dialog': break
             dialogs=[d for d in value.get('dialogs') or [] if isinstance(d,dict)]
-            if not answers or not dialogs or not isinstance(value.get('job'),str) or any(d.get('title') not in answers for d in dialogs):
+            if isinstance(value.get('job'),str): job=value['job']
+            if answers and job and not dialogs:
+                # A wait that stopped on a further dialog may not list it; the app's state does.
+                dialogs=[d for d in self._native_call(generation,request,headers,'app_state',{}).get('dialogs') or [] if isinstance(d,dict)]
+            if not answers or not dialogs or job is None or any(d.get('title') not in answers for d in dialogs):
                 raise WorkspaceError(f'the slicer opened a dialog during {native}; answer it with dialog_answer')
             for dialog in dialogs:
-                self._native_call(generation,request,headers,'dialog_answer',{'button':answers[dialog['title']],'dialog':{'title':dialog['title']}})
-                answers.setdefault('given',[]).append({'dialog':dialog['title'],'message':dialog.get('message'),'answer':answers[dialog['title']]})
-            value=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':value['job'],'timeout_s':30})
-            if isinstance(value,dict) and value.get('status') in ('running','blocked_by_dialog'):
-                raise WorkspaceError(f'the slicer did not finish {native} after its dialog was answered; read app_state')
+                # An answer is one button, or the buttons to try in order: the first the dialog offers is pressed.
+                wanted=answers[dialog['title']]
+                offered=[str(b.get('label')).lower() for b in dialog.get('buttons') or [] if isinstance(b,dict)]
+                button=wanted if isinstance(wanted,str) else next((choice for choice in wanted if choice.lower() in offered),None)
+                if button is None: raise WorkspaceError(f'the slicer opened a dialog during {native} with none of the expected buttons; answer it with dialog_answer')
+                self._native_call(generation,request,headers,'dialog_answer',{'button':button,'dialog':{'title':dialog['title']}})
+                answers.setdefault('given',[]).append({'dialog':dialog['title'],'message':dialog.get('message'),'answer':button})
+            value=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':job,'timeout_s':30},blocked_ok=True)
+        if job is not None and isinstance(value,dict) and value.get('status') in ('running','blocked_by_dialog'):
+            raise WorkspaceError(f'the slicer did not finish {native} after its dialog was answered; read app_state')
         return value if isinstance(value,dict) else {}
     def _open(self, request, headers, studio, args):
         wanted=args.get('setup')
@@ -313,30 +327,44 @@ class Router:
             except PrintUnavailable as exc: raise WorkspaceError(f'{exc}. Nothing was changed; try again.') from exc
             try:
                 before=setup_plan.plan(stored,self.filaments,self.workspace.stored_numbers(studio))
-                planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
+                planned=setup_plan.plan(setup,self.filaments)
             except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
-            if planned['machine']!=before['machine']:
-                raise WorkspaceError(f'this workspace is sliced for {before["machine"][0]} with a {before["machine"][1]} mm nozzle; the new setup needs {planned["machine"][0]} with {planned["machine"][1]} mm. Start a new workspace for that.')
             generation=self.workspace.authorize(self.workspace.slot(studio))
+            moved=None
             try:
-                read=self._native_call(generation,request,headers,'settings_get',{'type':'printer','keys':['nozzle_type','printer_model','nozzle_diameter']})
-                items={i.get('key'):i for i in read.get('items') or [] if isinstance(i,dict)}
                 # The project may have been replaced since (project_open), so the machine it is on now is read, not assumed.
-                model=str((items.get('printer_model') or {}).get('value') or '')
-                value=(items.get('nozzle_diameter') or {}).get('value')
-                # Every nozzle counts: a setup is planned with one size on all of them, so a project with any other size is another machine.
-                sizes=sorted({str(part).strip() for part in (value if isinstance(value,list) else str(value or '').split(','))})
-                size='/'.join(sizes)
-                if (model,size)!=tuple(planned['machine']):
-                    raise _WrongMachine(f'the project in the slicer is on {model or "an unknown printer"} with a {size or "?"} mm nozzle, not {planned["machine"][0]} with {planned["machine"][1]} mm. Nothing was changed; start a new workspace for the new setup.')
-                item=items.get('nozzle_type')
+                model,size,item=self._project_machine(generation,request,headers)
+                # A move to another printer that stopped part way left a record of what the objects printed with.
+                record=self.workspace.stored_move(studio)
+                moving=(model,size)!=tuple(planned['machine'])
+                if not moving and record is None:
+                    # The same machine: a source that is still loaded keeps its filament number.
+                    try: planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
+                    except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
+                if moving and record is None:
+                    # Another printer or nozzle size: the slicer drops the project's filaments when its printer changes, so what
+                    # every object prints with is written down first and put back on the new setup's filaments after.
+                    rows=self._project_filaments(generation,request,headers)
+                    record={'from':[model,size],'old':setup_plan.identities(rows,before['filaments']),'usage':self._filament_usage(generation,request,headers)}
+                    self.workspace.store_move(studio,record)
+                if moving:
+                    try: self._native_call(generation,request,headers,'preset_select',{'type':'printer','name':planned['printer_preset']},
+                                           answers={'Transfer or discard changes':['Transfer','Discard']})
+                    except WorkspaceError:
+                        # A switch the slicer refused left the project as it was: there is nothing to carry over.
+                        try: unchanged=self._project_machine(generation,request,headers)[:2]==(model,size)
+                        except WorkspaceError: unchanged=False
+                        if unchanged: self.workspace.clear_move(studio)
+                        raise
+                    item=self._project_machine(generation,request,headers)[2]
                 project=self._project_filaments(generation,request,headers)
                 for name,arguments in setup_plan.steps(planned,item,max(1,len(project))): self._native_call(generation,request,headers,name,arguments)
-            except _WrongMachine: raise
+                if record is not None: moved=self._carry_over(generation,request,headers,record,planned)
             except WorkspaceError as exc:
                 raise WorkspaceError(f'{exc}. The change is not finished: once that is sorted out, call slice_set_setup with the same setup again.') from exc
             finally: self.workspace.finish(generation)
             self.workspace.store_setup(studio,setup,{f['source']:f['filament'] for f in planned['filaments']})
+            if moved is not None: return dict({'workspace':studio,'setup':setup},**moved,**setup_plan.summary(planned))
             now={f['filament']:f for f in planned['filaments']}
             # A filament number changed when it now holds another product, colour, reel, source or nozzle than before,
             # or when the project itself had something else on that number.
@@ -347,11 +375,81 @@ class Router:
             unused=[row['filament'] for row in project if row['filament'] not in now]
             return dict({'workspace':studio,'setup':setup,'changed_filaments':changed,'unused_filaments':unused},**setup_plan.summary(planned))
         finally: self.applying.release()
+    def _project_machine(self, generation, request, headers):
+        """The machine the project in the slicer is on: (printer model, nozzle sizes, the nozzle_type setting as read)."""
+        read=self._native_call(generation,request,headers,'settings_get',{'type':'printer','keys':['nozzle_type','printer_model','nozzle_diameter']})
+        items={i.get('key'):i for i in read.get('items') or [] if isinstance(i,dict)}
+        model=str((items.get('printer_model') or {}).get('value') or '')
+        value=(items.get('nozzle_diameter') or {}).get('value')
+        # Every nozzle counts: a setup is planned with one size on all of them, so a project with any other size is another machine.
+        sizes=sorted({str(part).strip() for part in (value if isinstance(value,list) else str(value or '').split(','))})
+        return model,'/'.join(sizes),items.get('nozzle_type')
+    def _all_objects(self, generation, request, headers, what):
+        """Every object of the project with its detail, read page by page."""
+        rows=[]; offset=0
+        for _ in range(OBJECT_PAGES):
+            listed=self._native_call(generation,request,headers,'object_list',{'limit':500,'detail':True,**({'offset':offset} if offset else {})})
+            rows+=[o for group in (listed.get('plates') or [])+[{'objects':listed.get('outside') or []}] if isinstance(group,dict) for o in group.get('objects') or [] if isinstance(o,dict)]
+            offset=listed.get('next_offset')
+            if not isinstance(offset,int) or isinstance(offset,bool) or offset<1: return rows
+        raise WorkspaceError(f'{what}: the project has too many objects to check ({len(rows)} read so far), so nothing was changed')
+    def _filament_usage(self, generation, request, headers):
+        """Which filament number prints what in the project now: each object, each part with a filament of its own, and
+        the project's supports. `notes` names what cannot be carried to other filament numbers."""
+        number=lambda value: isinstance(value,int) and not isinstance(value,bool) and value>=1
+        objects=[]; notes=[]
+        for o in self._all_objects(generation,request,headers,'slice_set_setup'):
+            if not isinstance(o.get('index'),int): continue
+            parts=[{'part':p.get('index',position),'filament':p['filament']} for position,p in enumerate(o.get('parts') or [])
+                   if isinstance(p,dict) and p.get('type') in (None,'part','model_part') and number(p.get('filament')) and p['filament']!=o.get('filament')]
+            if number(o.get('filament')): objects.append({'object':o['index'],'name':o.get('name'),'filament':o['filament'],'parts':parts})
+            if any(isinstance(p,dict) and isinstance(p.get('painted'),dict) and p['painted'].get('mmu') for p in o.get('parts') or []):
+                notes.append(f'Object {o["index"]} has painted colours; paint keeps its filament numbers, so check them.')
+            own=sorted(key for key in o.get('overrides') or [] if key in ('support_filament','support_interface_filament'))
+            if own: notes.append(f'Object {o["index"]} has its own {" and ".join(own)}; it keeps its filament number, so check it.')
+        read=self._native_call(generation,request,headers,'settings_get',{'type':'process','keys':['support_filament','support_interface_filament'],'include_meta':False})
+        supports={}
+        for item in read.get('items') or []:
+            try: value=int(str(item.get('value')))
+            except (ValueError,TypeError,AttributeError): continue
+            if value>=1: supports[item.get('key')]=value
+        return {'objects':objects,'supports':supports,'notes':notes}
+    def _carry_over(self, generation, request, headers, record, planned):
+        """After a move to another printer: put every object, part and support back on the filament of the new setup that
+        matches what it printed with. Returns what the agent is told."""
+        old={int(number):was for number,was in (record.get('old') or {}).items()}
+        usage=record.get('usage') or {}
+        mapping=setup_plan.carry(old,planned['filaments'])
+        used={}; calls=[]
+        def use(was, label, arguments):
+            used.setdefault(was,[]).append(label)
+            if mapping.get(was) is not None: calls.append(arguments(mapping[was]))
+        for o in usage.get('objects') or []:
+            use(o['filament'],f'object {o["object"]}',lambda now,o=o: {'target':'object','object':o['object'],'values':{'extruder':now}})
+            for p in o.get('parts') or []:
+                use(p['filament'],f'object {o["object"]} part {p["part"]}',lambda now,o=o,p=p: {'target':'part','object':o['object'],'part':p['part'],'values':{'extruder':now}})
+        for key,was in sorted((usage.get('supports') or {}).items()):
+            use(was,'supports' if key=='support_filament' else 'support interface',lambda now,key=key: {'type':'process','values':{key:now}})
+        for arguments in calls: self._native_call(generation,request,headers,'settings_set',arguments)
+        view=lambda was: {key:old.get(was,{}).get(key) for key in ('material','product','colour')}
+        by={f['filament']:f for f in planned['filaments']}
+        reassigned=[{'was':was,'now':mapping[was],'source':by[mapping[was]]['source'],**view(was),'used_by':labels} for was,labels in sorted(used.items()) if mapping.get(was) is not None]
+        unmatched=[{'was':was,**view(was),'used_by':labels} for was,labels in sorted(used.items()) if mapping.get(was) is None]
+        listed=self._native_call(generation,request,headers,'object_list',{'limit':500})
+        outside=[o.get('index') for o in listed.get('outside') or [] if isinstance(o,dict)]
+        state=self._native_call(generation,request,headers,'app_state',{})
+        process=(state.get('presets') or {}).get('process') if isinstance(state.get('presets'),dict) else None
+        notes=list(usage.get('notes') or [])
+        if unmatched: notes.append('Nothing in the new setup matches the unmatched filaments; what used them is left on the slicer\'s own choice. Assign them with slice_assign.')
+        if outside: notes.append('Some objects are off the new printer\'s bed (outside_bed); arrange or scale them (object_arrange, object_scale_to_fit).')
+        origin=record.get('from') or [None,None]
+        return {'moved':{'from':{'machine':origin[0],'nozzle_mm':origin[1]},'to':{'machine':planned['machine'][0],'nozzle_mm':planned['machine'][1]}},
+                'process_preset':process,'reassigned':reassigned,'unmatched':unmatched,**({'outside_bed':outside} if outside else {}),**({'move_notes':notes} if notes else {})}
     def _project_filaments(self, generation, request, headers):
         """The project's own filaments as the slicer lists them now: {filament, preset, material}, mixed ones left out."""
         listed=self._native_call(generation,request,headers,'filament_list',{})
         rows=[row for row in listed.get('filaments') or [] if isinstance(row,dict) and not row.get('mixed')]
-        return [{'filament':row.get('filament_slot',index+1),'preset':row.get('preset'),'material':row.get('type')} for index,row in enumerate(rows)]
+        return [{'filament':row.get('filament_slot',index+1),'preset':row.get('preset'),'material':row.get('type'),'colour':row.get('colour')} for index,row in enumerate(rows)]
     def _recipe(self, request, headers, studio, name, options):
         if name not in recipes.RECIPES: raise WorkspaceError('recipe is one of: '+', '.join(sorted(recipes.RECIPES))+' (slice_recipes describes them)')
         options={} if options is None else options
@@ -379,14 +477,8 @@ class Router:
                 except ValueError: interface=0
                 if interface<1: raise WorkspaceError('say which filament prints the support interface: options.interface is its number or its source, like external.right')
             elif not isinstance(interface,int) or isinstance(interface,bool) or interface<1: raise WorkspaceError('options.interface is a filament number from 1, or a source like external.right')
-            # Every object is checked, page by page: the settings apply to the whole project.
-            rows=[]; offset=0
-            for _ in range(RECIPE_OBJECT_PAGES):
-                listed=self._native_call(generation,request,headers,'object_list',{'limit':500,'detail':True,**({'offset':offset} if offset else {})})
-                rows+=[o for group in (listed.get('plates') or [])+[{'objects':listed.get('outside') or []}] if isinstance(group,dict) for o in group.get('objects') or [] if isinstance(o,dict)]
-                offset=listed.get('next_offset')
-                if not isinstance(offset,int) or isinstance(offset,bool) or offset<1: break
-            else: raise WorkspaceError(f'{name}: the project has too many objects to check ({len(rows)} read so far), so nothing was changed')
+            # Every object is checked: the settings apply to the whole project.
+            rows=self._all_objects(generation,request,headers,name)
             number=lambda value: isinstance(value,int) and not isinstance(value,bool) and value>=1
             # A part with its own filament prints with that one, so it counts as a part material too.
             parts={o['filament'] for o in rows if number(o.get('filament'))}|{p['filament'] for o in rows for p in o.get('parts') or [] if isinstance(p,dict) and p.get('type') in (None,'part','model_part') and number(p.get('filament'))}
