@@ -375,4 +375,64 @@ class OpenTests(unittest.TestCase):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)
 
+class ReadyPlateTests(unittest.TestCase):
+    """slice_ready_plates names a plate's filaments from the workspace's setup and says which reels are elsewhere now."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.index=profiles(self.temp.name)
+        self.planned=setup_plan.plan(x2d_setup(),self.index)['filaments']
+    def tearDown(self): self.temp.cleanup()
+    def sliced(self):
+        return [{'filament':f['filament'],'material':f['material'],'colour':f['colour'],'name':f'{f["material"]} {f["colour"]}','nozzle':f['nozzle']} for f in self.planned]
+    def test_filaments_get_the_planned_source_and_product(self):
+        named=setup_plan.name_filaments(self.sliced(),self.planned)
+        for row,f in zip(named,self.planned):
+            self.assertEqual((row['source'],row['name'],row['reel_id']),(f['source'],f['product'],f['reel_id']))
+        own=dict(self.sliced()[0],material='TPU')
+        self.assertEqual(setup_plan.name_filaments([own],self.planned),[own])
+    def test_a_reel_that_is_elsewhere_now_is_a_difference(self):
+        named=setup_plan.name_filaments(self.sliced(),self.planned)
+        self.assertEqual(setup_plan.reel_differences(named,self.planned,x2d_setup()),[])
+        now=x2d_setup(); moved=next(s for s in now['sources'] if s['source']=='ams1.slot4'); wanted=dict(moved['reel'])
+        moved['reel']=reel('PLA','PLA Basic','GFA00','#000000','reel-black')
+        difference=setup_plan.reel_differences(named,self.planned,now)
+        self.assertEqual(difference,[{'field':'sources.reel','source':'ams1.slot4',
+            'current':{'material':'PLA','product':'PLA Basic','colour':'#000000','reel_id':'reel-black'},
+            'needed':{key:wanted[key] for key in ('material','product','colour','reel_id')}}])
+        moved['reel']=None
+        self.assertIsNone(setup_plan.reel_differences(named,self.planned,now)[0]['current'])
+        self.assertEqual(setup_plan.reel_differences(named[:0],self.planned,now),[])
+        self.assertEqual(setup_plan.reel_differences(named,self.planned,{}),[])
+    def test_ready_plates_adds_both_to_prints_check(self):
+        from test_protocol import ExportWorkspace
+        sliced=self.sliced(); now=x2d_setup()
+        next(s for s in now['sources'] if s['source']=='ams1.slot4')['reel']=None
+        class Print:
+            calls=[]
+            def call(self,tool,arguments):
+                self.calls.append(tool)
+                if tool=='printer_setup': return {'setup':now}
+                return {'accepted':True,'reasons':[],'sliced_for':{'build_plate':'textured_pei','filaments':sliced},'differs_from_now':[{'field':'build_plate','current':'engineering','needed':'textured_pei'}]}
+        def forward(generation,data,headers):
+            request=json.loads(data); name=request['params']['name']
+            value={'path':request['params']['arguments']['path']} if name=='export' else {'satisfied':True}
+            return 200,json.dumps({'jsonrpc':'2.0','id':1,'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
+        router=Router(ExportWorkspace(x2d_setup()),{},forward,print_app=Print(),filaments=self.index)
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_ready_plates','arguments':{'workspace':WS,'plates':[3]}}}).encode(),{})
+        plate=json.loads(json.loads(body)['result']['content'][0]['text'])['plates'][0]
+        self.assertEqual(Print.calls,['plate_check','printer_setup'])
+        self.assertEqual([f['source'] for f in plate['sliced_for']['filaments']],[f['source'] for f in self.planned])
+        self.assertEqual([d['field'] for d in plate['differs_from_now']],['build_plate','sources.reel'])
+        self.assertEqual(plate['differs_from_now'][1]['source'],'ams1.slot4')
+        # With no time left for another call to Print, the reels are not compared and the plate says so.
+        Print.calls=[]; now_s=[0]
+        class Late(Print):
+            def call(self,tool,arguments):
+                now_s[0]=90; return super().call(tool,arguments)
+        router=Router(ExportWorkspace(x2d_setup()),{},forward,print_app=Late(),filaments=self.index,clock=lambda: now_s[0])
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_ready_plates','arguments':{'workspace':WS,'plates':[3]}}}).encode(),{})
+        plate=json.loads(json.loads(body)['result']['content'][0]['text'])['plates'][0]
+        self.assertEqual(Print.calls,['plate_check'])
+        self.assertEqual([d['field'] for d in plate['differs_from_now']],['build_plate']); self.assertIn('could not be read',plate['note'])
+        self.assertEqual(plate['sliced_for']['filaments'][0]['source'],self.planned[0]['source'])
+
 if __name__=='__main__': unittest.main()
