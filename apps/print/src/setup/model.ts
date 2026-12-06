@@ -273,8 +273,13 @@ export function possibleSetup(current: Setup, equipment: PrinterEquipment | unde
   const owned = equipment?.hotends_mm.length ? [...new Set(equipment.hotends_mm)].sort((a, b) => a - b) : [...NOZZLE_DIAMETERS_MM];
   const plates = (equipment?.plates ?? []).map(buildPlate).filter((plate): plate is BuildPlate => !!plate);
   const loadedIn = new Map(current.sources.flatMap(source => source.reel?.reel_id ? [[source.reel.reel_id, source.source] as const] : []));
-  const reels = (library ?? []).map(({ reel_id, material, product, product_id, colour: shade, remaining_g }) =>
-    ({ reel_id, material, product, product_id, colour: shade, remaining_g, loaded_in: reel_id ? loadedIn.get(reel_id) ?? null : null }));
+  // A loaded reel reads as the current setup shows it, so the printer's own estimate of what is left is kept.
+  const loaded = new Map(current.sources.flatMap(source => source.reel?.reel_id ? [[source.reel.reel_id, source.reel] as const] : []));
+  const reels = (library ?? []).map(({ reel_id, material, product, product_id, colour: shade, remaining_g }) => {
+    const now = reel_id ? loaded.get(reel_id) : undefined;
+    return now ? { ...now, loaded_in: loadedIn.get(now.reel_id!) ?? null }
+      : { reel_id, material, product, product_id, colour: shade, remaining_g, loaded_in: null };
+  });
   // Loaded reels the library does not know are still there to print with.
   for (const source of current.sources) if (source.reel && !source.reel.reel_id) reels.push({ ...source.reel, loaded_in: source.source });
   return { printer: current.printer, model: current.model,

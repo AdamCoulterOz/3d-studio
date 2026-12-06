@@ -116,6 +116,18 @@ test("a planned setup changes only what was asked", () => {
   assert.equal(current.build_plate, "textured_pei");
 });
 
+test("a loaded reel keeps the printer's estimate of what is left in the possible view", () => {
+  // The account has no remaining weight for this reel, so only the printer's tray estimate says what is left.
+  const bare = spools.map(({ quantities, ...spool }) => spool).map(libraryReel);
+  const report = fixture("x2d-report");
+  const current = currentSetup({ printer: { name: "X2D", model: "x2d" }, report, nozzles: nozzles(report),
+    equipment, library: bare, reelIds: new Map([[orange, "reel-orange"]]), observedAt: "now" });
+  const loaded = source(current, "ams1.slot4").reel;
+  assert.equal(typeof loaded.remaining_g, "number");
+  const listed = possibleSetup(current, equipment, bare).reels.find(reel => reel.reel_id === "reel-orange");
+  assert.deepEqual(listed, { ...loaded, loaded_in: "ams1.slot4" });
+});
+
 test("a reel planned onto another source leaves the one it is on", () => {
   const current = x2d();
   const planned = targetSetup(current, possibleSetup(current, equipment, library), equipment, { sources: [{ source: "external.left", reel_id: "reel-orange" }] });
