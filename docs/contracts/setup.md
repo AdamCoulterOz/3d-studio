@@ -82,5 +82,16 @@ Print's `printer_setup` answers three questions with this shape:
   `{field: "sources.reel", source, current, needed}` for each such source that holds another reel, or
   none, on the printer now; when the printer's reels could not be read in time, the plate carries a
   `note` saying so instead. Print's own `plate_check` reads only the file and reports neither.
+- Slice: `slice_recipes` lists recipes; `slice_recipe {workspace, recipe, options}` sets the group of
+  process settings a recipe stands for (`apps/slice/gateway/recipes.py`). It refuses when the
+  project's materials do not suit the recipe. A setting the project already changed to another value is
+  a conflict: nothing is set and `conflicts` is returned until `options.on_conflict` is `overwrite` or
+  `keep_existing`. The reply has `applied`, `set`, `kept` and `dialogs_answered`.
+  `support_interface_contact` takes `options.interface`, a filament number or a `source`; that filament
+  always becomes the interface filament and is never a conflict.
+  A project with no top interface layers (`support_interface_top_layers` 0) gets 2: that is never kept either.
+  While the slicer is still applying the settings the reply is `applied: false` with the `job` to wait for.
+  A recipe sets the project's settings and is refused while an object has its own value for one of them.
+  It checks every object of the project, and refuses an interface filament of the same material as a part.
 - Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
   holds one workspace at a time.

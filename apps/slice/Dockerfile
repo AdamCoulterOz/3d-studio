@@ -21,7 +21,7 @@ WORKDIR /bundle
 RUN set -eu; test -n "$REF"; echo "$BUNDLE_TAG" | grep -Eq '^orca-build-[A-Za-z0-9._-]+$'; echo "$BUNDLE_SHA256" | grep -Eq '^[0-9a-f]{64}$'; \
     python3 -c 'import sys, urllib.request; urllib.request.urlretrieve("https://github.com/AdamCoulterOz/3d-studio/releases/download/" + sys.argv[1] + "/orca-dev-linux-amd64.tar.gz", "/tmp/bundle.tar.gz")' "$BUNDLE_TAG"; \
     echo "$BUNDLE_SHA256  /tmp/bundle.tar.gz" | sha256sum -c -; tar -xzf /tmp/bundle.tar.gz -C /bundle --no-same-owner; rm /tmp/bundle.tar.gz; \
-    mkdir /gateway; python3 -c 'import sys, urllib.request; [open("/gateway/" + n, "wb").write(urllib.request.urlopen(f"https://raw.githubusercontent.com/{sys.argv[1]}/{sys.argv[2]}/{sys.argv[3]}/{n}", timeout=60).read()) for n in ("verify_bundle.py", "gateway.py", "supervisor.py", "workspace.py", "protocol.py", "orca_backend.py", "studio_store.py", "setup_plan.py", "print_client.py", "orca-session", "LICENSE.gateway.txt")]' "$REPO" "$REF" "$DIR"
+    mkdir /gateway; python3 -c 'import sys, urllib.request; [open("/gateway/" + n, "wb").write(urllib.request.urlopen(f"https://raw.githubusercontent.com/{sys.argv[1]}/{sys.argv[2]}/{sys.argv[3]}/{n}", timeout=60).read()) for n in ("verify_bundle.py", "gateway.py", "supervisor.py", "workspace.py", "protocol.py", "orca_backend.py", "studio_store.py", "setup_plan.py", "recipes.py", "print_client.py", "orca-session", "LICENSE.gateway.txt")]' "$REPO" "$REF" "$DIR"
 RUN set -eu; test "$(cat ORCA_COMMIT)" = e20db290c41acd72df61a58591706f24c2b05640; \
     test "$(cat ORCA_SOURCE_TREE)" = f06667f4a8f7035d7d5098e224ebf5d5f2dc0d57; \
     test "$(wc -l < ORCA_COMMIT)" -eq 1; test "$(wc -l < ORCA_SOURCE_TREE)" -eq 1; grep -Eq '^[0-9a-f]{40}$' BUILD_REPOSITORY_COMMIT; \
