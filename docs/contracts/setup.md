@@ -55,6 +55,15 @@ Print's `printer_setup` answers three questions with this shape:
 
 - Slice: `slice_open {workspace, setup}` takes a printer name or `{printer, change}`, asks Print for
   the setup and puts a new workspace on it. The setup is kept with the slicer workspace.
+- Slice: `slice_set_setup {workspace, setup}` moves an open workspace to another setup of the same
+  machine (build plate, nozzle material and flow, loaded reels) and replaces the kept setup. Slice
+  reads the machine the project is on now and refuses another printer model or nozzle size.
+  `changed_filaments` are the filament numbers whose product, colour, reel, source or nozzle is now
+  different; `unused_filaments` are numbers the new setup no longer loads, which stay in the project.
+- Slice: `slice_assign` names a filament by its number or by its `source`, using the kept setup, and
+  refuses a source name when the project no longer holds that setup's filament on that number.
+- Slice: `slice_ready_plates` has Print's `plate_check` check each saved plate for the kept setup's
+  `printer`.
 - Print: `plate_check` and `queue_add` check a sliced plate with one validator
   (`apps/print/src/setup/validate.ts`). Reasons name the `field`, the `file` value and the `setup`
   value in these names.

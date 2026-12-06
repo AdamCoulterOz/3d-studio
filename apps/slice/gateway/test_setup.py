@@ -167,14 +167,14 @@ class OpenTests(unittest.TestCase):
         (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
-        self.fail_on=None; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
+        self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments']))
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
         if call['name']=='filament_add': self.rows.append({'filament_slot':len(self.rows)+1,'mixed':False,'preset':None,'type':'PLA'})
         if call['name']=='preset_select': self.rows[call['arguments']['filament_slot']-1]['preset']=call['arguments']['name']
-        value={'items':[NOZZLE_TYPE]} if call['name']=='settings_get' else {'filaments':self.rows} if call['name']=='filament_list' else {'ok':True}
+        value={'items':[NOZZLE_TYPE,{'key':'printer_model','value':self.machine[0]},{'key':'nozzle_diameter','value':self.machine[1]}]} if call['name']=='settings_get' else {'filaments':self.rows} if call['name']=='filament_list' else {'ok':True}
         return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
     def router(self, print_app): return Router(self.w,self.cache,self.forward,studio_root=self.studio_root,print_app=print_app,filaments=self.index)
     def open(self, router, arguments):
@@ -311,6 +311,12 @@ class OpenTests(unittest.TestCase):
         router.print_app=FakePrint(planned)
         result,_=self.set_setup(router,'X2D')
         self.assertEqual(result['changed_filaments'],[2])
+    def test_set_setup_reads_the_machine_the_project_is_on_now(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.machine=('Bambu Lab A1','0.4'); self.sent.clear()
+        _,text=self.set_setup(router,'X2D')
+        self.assertIn('is on Bambu Lab A1',text); self.assertIn('Nothing was changed',text)
+        self.assertEqual([name for name,_ in self.sent],['settings_get'])
     def test_set_setup_refuses_another_machine_and_a_workspace_without_a_setup(self):
         router=self.router(FakePrint(x2d_setup()))
         _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)

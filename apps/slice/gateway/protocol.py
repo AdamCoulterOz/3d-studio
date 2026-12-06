@@ -93,6 +93,8 @@ CONTROL = [
  {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
 
+class _WrongMachine(WorkspaceError): pass
+
 class Router:
     def __init__(self, workspace, cache, forward, clock=time.monotonic, studio_root=None, print_app=None, filaments=None):
         self.workspace,self.cache,self.forward,self.clock=workspace,cache,forward,clock
@@ -276,10 +278,17 @@ class Router:
                 raise WorkspaceError(f'this workspace is sliced for {before["machine"][0]} with a {before["machine"][1]} mm nozzle; the new setup needs {planned["machine"][0]} with {planned["machine"][1]} mm. Start a new workspace for that.')
             generation=self.workspace.authorize(self.workspace.slot(studio))
             try:
-                read=self._native_call(generation,request,headers,'settings_get',{'keys':['nozzle_type']})
-                item=next((i for i in read.get('items') or [] if isinstance(i,dict) and i.get('key')=='nozzle_type'),None)
+                read=self._native_call(generation,request,headers,'settings_get',{'type':'printer','keys':['nozzle_type','printer_model','nozzle_diameter']})
+                items={i.get('key'):i for i in read.get('items') or [] if isinstance(i,dict)}
+                # The project may have been replaced since (project_open), so the machine it is on now is read, not assumed.
+                model=str((items.get('printer_model') or {}).get('value') or '')
+                size=str((items.get('nozzle_diameter') or {}).get('value') or '').split(',')[0].strip()
+                if (model,size)!=tuple(planned['machine']):
+                    raise _WrongMachine(f'the project in the slicer is on {model or "an unknown printer"} with a {size or "?"} mm nozzle, not {planned["machine"][0]} with {planned["machine"][1]} mm. Nothing was changed; start a new workspace for the new setup.')
+                item=items.get('nozzle_type')
                 project=self._project_filaments(generation,request,headers)
                 for name,arguments in setup_plan.steps(planned,item,max(1,len(project))): self._native_call(generation,request,headers,name,arguments)
+            except _WrongMachine: raise
             except WorkspaceError as exc:
                 raise WorkspaceError(f'{exc}. The change is not finished: once that is sorted out, call slice_set_setup with the same setup again.') from exc
             finally: self.workspace.finish(generation)
