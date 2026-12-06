@@ -36,7 +36,7 @@ test("the X2D's main nozzle is the left one, and each AMS feeds the nozzle the p
 
 test("a loaded reel carries its library ID and what the account knows about it", () => {
   const setup = x2d();
-  assert.deepEqual(source(setup, "ams1.slot4").reel, { reel_id: "reel-orange", material: "PLA", product: "PLA Matte", product_id: "GFA01", colour: "#F99963", remaining_g: 640 });
+  assert.deepEqual(source(setup, "ams1.slot4").reel, { reel_id: "reel-orange", material: "PLA", product: "Bambu PLA Matte", product_id: "GFA01", colour: "#F99963", remaining_g: 640 });
   // A reel the library does not know still shows what its tag says, with an estimate from the tray.
   assert.deepEqual(source(setup, "ams_ht1").reel, { reel_id: null, material: "ABS", product: "ABS", product_id: "GFB00", colour: "#87909A", remaining_g: 150 });
   assert.equal(source(setup, "external.left").reel, null);

@@ -250,7 +250,7 @@ export function currentSetup(inputs: CurrentInputs): Setup {
     const row = known ? inputs.library?.find(entry => entry.reel_id === known) : undefined;
     const weight = number(tray.tray_weight), percent = number(tray.remain);
     const estimate = weight !== undefined && weight > 0 && percent !== undefined && percent >= 0 && percent <= 100 ? Math.round(weight * percent / 100) : null;
-    return { reel_id: known, material: material ?? row?.material ?? null, product: product ?? row?.product ?? material,
+    return { reel_id: known, material: material ?? row?.material ?? null, product: row?.product ?? product ?? material,
       product_id: words(tray.tray_info_idx) ?? row?.product_id ?? null,
       colour: colour(tray.tray_color) ?? row?.colour ?? null, remaining_g: row?.remaining_g ?? estimate };
   };
