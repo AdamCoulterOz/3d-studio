@@ -81,6 +81,9 @@ Print's `printer_setup` answers three questions with this shape:
 - Print: a plate of a sliced file is `plate`, counted from 1, in `plate_check`, `queue_add`,
   `queue_edit` and each job the queue tools return. The old `plate_index` (from 0) is refused with
   a message that names `plate`.
+- Slice: `slice_add_models {workspace, paths}` adds workspace files to the project by their
+  workspace paths and answers the slicer's STEP import prompt with its defaults; the reply lists
+  what it answered under `answered`. No server path is passed in or returned.
 - Slice: the slicer's own tools for filament slots and colours, installing printers and filaments,
   syncing, importing and exporting presets, and saving or exporting to a server path are not in
   Slice's tool list (`UNLISTED_NATIVE` in `apps/slice/gateway/protocol.py`); `tool_call` still runs
