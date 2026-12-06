@@ -12,8 +12,8 @@ const nozzles = report => reportedNozzles(report).map(nozzle => ({ id: nozzle.in
 const equipment = { hotends_mm: [0.4, 0.4, 0.4, 0.2, 0.6], installed_hotends_mm: [0.4, 0.4], plates: ["textured_plate", "engineering_plate"], installed_plate: "textured_plate", accessories: [] };
 const orange = "AAAA0000000000000000000000000004";
 const spools = [
-  { id: "reel-orange", rfid: orange, material: "PLA", brand: "Bambu", name: "PLA Matte", color: "#F99963", net_weight_g: 1000, quantities: { printer: { remaining_weight_g: 640 } } },
-  { id: "reel-green", rfid: null, material: "PETG", brand: "Bambu", name: "Bambu PETG HF", color: "00AE42FF", net_weight_g: 1000 },
+  { id: "reel-orange", rfid: orange, filament_id: "GFA01", material: "PLA", brand: "Bambu", name: "PLA Matte", color: "#F99963", net_weight_g: 1000, quantities: { printer: { remaining_weight_g: 640 } } },
+  { id: "reel-green", rfid: null, filament_id: "GFG02", material: "PETG", brand: "Bambu", name: "Bambu PETG HF", color: "00AE42FF", net_weight_g: 1000 },
 ];
 const library = spools.map(libraryReel);
 const x2d = () => currentSetup({ printer: { name: "X2D", model: "x2d" }, report: fixture("x2d-report"), nozzles: nozzles(fixture("x2d-report")),
@@ -36,9 +36,9 @@ test("the X2D's main nozzle is the left one, and each AMS feeds the nozzle the p
 
 test("a loaded reel carries its library ID and what the account knows about it", () => {
   const setup = x2d();
-  assert.deepEqual(source(setup, "ams1.slot4").reel, { reel_id: "reel-orange", material: "PLA", product: "PLA Matte", colour: "#F99963", remaining_g: 640 });
+  assert.deepEqual(source(setup, "ams1.slot4").reel, { reel_id: "reel-orange", material: "PLA", product: "PLA Matte", product_id: "GFA01", colour: "#F99963", remaining_g: 640 });
   // A reel the library does not know still shows what its tag says, with an estimate from the tray.
-  assert.deepEqual(source(setup, "ams_ht1").reel, { reel_id: null, material: "ABS", product: "ABS", colour: "#87909A", remaining_g: 150 });
+  assert.deepEqual(source(setup, "ams_ht1").reel, { reel_id: null, material: "ABS", product: "ABS", product_id: "GFB00", colour: "#87909A", remaining_g: 150 });
   assert.equal(source(setup, "external.left").reel, null);
 });
 
@@ -65,7 +65,7 @@ test("a one-nozzle printer has a main nozzle and one spool holder", () => {
   const report = fixture("a1-report");
   const setup = currentSetup({ printer: { name: "A1", model: "A1" }, report, nozzles: nozzles(report), observedAt: "2026-12-06T05:31:00.000Z" });
   assert.deepEqual(setup.nozzles, [{ nozzle: "main", role: "main", drive: "direct", diameter_mm: 0.4, material: "stainless_steel", flow: "standard" }]);
-  assert.deepEqual(setup.sources, [{ source: "external", feeds: ["main"], state: "ready", reel: { reel_id: null, material: "PLA", product: "PLA", colour: "#FFFFFF", remaining_g: null } }]);
+  assert.deepEqual(setup.sources, [{ source: "external", feeds: ["main"], state: "ready", reel: { reel_id: null, material: "PLA", product: "PLA", product_id: "GFA01", colour: "#FFFFFF", remaining_g: null } }]);
   assert.equal(setup.build_plate, "unknown");
 });
 
@@ -110,7 +110,7 @@ test("a planned setup changes only what was asked", () => {
   assert.deepEqual(setup.nozzles[0], { nozzle: "left", role: "main", drive: "direct", diameter_mm: 0.6, material: "unknown", flow: "unknown" });
   assert.deepEqual(setup.nozzles[1], current.nozzles[1]);
   assert.deepEqual(source(setup, "external.right"), { source: "external.right", feeds: ["right"], state: "ready",
-    reel: { reel_id: "reel-green", material: "PETG", product: "Bambu PETG HF", colour: "#00AE42", remaining_g: null } });
+    reel: { reel_id: "reel-green", material: "PETG", product: "Bambu PETG HF", product_id: "GFG02", colour: "#00AE42", remaining_g: null } });
   assert.deepEqual(source(setup, "ams1.slot1"), source(current, "ams1.slot1"));
   // The current setup is not touched.
   assert.equal(current.build_plate, "textured_pei");

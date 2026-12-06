@@ -39,6 +39,8 @@ export interface Reel {
   reel_id: string | null;
   material: string | null;
   product: string | null;
+  /** The maker's catalogue code for the product, which the slicer picks its filament preset by; null when not known. */
+  product_id: string | null;
   /** #RRGGBB. */
   colour: string | null;
   remaining_g: number | null;
@@ -228,6 +230,7 @@ export function currentSetup(inputs: CurrentInputs): Setup {
     const weight = number(tray.tray_weight), percent = number(tray.remain);
     const estimate = weight !== undefined && weight > 0 && percent !== undefined && percent >= 0 && percent <= 100 ? Math.round(weight * percent / 100) : null;
     return { reel_id: known, material: material ?? row?.material ?? null, product: product ?? row?.product ?? material,
+      product_id: words(tray.tray_info_idx) ?? row?.product_id ?? null,
       colour: colour(tray.tray_color) ?? row?.colour ?? null, remaining_g: row?.remaining_g ?? estimate };
   };
 
@@ -270,8 +273,8 @@ export function possibleSetup(current: Setup, equipment: PrinterEquipment | unde
   const owned = equipment?.hotends_mm.length ? [...new Set(equipment.hotends_mm)].sort((a, b) => a - b) : [...NOZZLE_DIAMETERS_MM];
   const plates = (equipment?.plates ?? []).map(buildPlate).filter((plate): plate is BuildPlate => !!plate);
   const loadedIn = new Map(current.sources.flatMap(source => source.reel?.reel_id ? [[source.reel.reel_id, source.source] as const] : []));
-  const reels = (library ?? []).map(({ reel_id, material, product, colour: shade, remaining_g }) =>
-    ({ reel_id, material, product, colour: shade, remaining_g, loaded_in: reel_id ? loadedIn.get(reel_id) ?? null : null }));
+  const reels = (library ?? []).map(({ reel_id, material, product, product_id, colour: shade, remaining_g }) =>
+    ({ reel_id, material, product, product_id, colour: shade, remaining_g, loaded_in: reel_id ? loadedIn.get(reel_id) ?? null : null }));
   // Loaded reels the library does not know are still there to print with.
   for (const source of current.sources) if (source.reel && !source.reel.reel_id) reels.push({ ...source.reel, loaded_in: source.source });
   return { printer: current.printer, model: current.model,

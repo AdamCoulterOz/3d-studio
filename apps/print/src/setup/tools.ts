@@ -80,6 +80,7 @@ export function libraryReel(spool: Record<string, any>): Reel {
   const grams = spool.quantities?.printer?.remaining_weight_g;
   return { reel_id: text(spool.id), material: text(spool.material),
     product: name && brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name ?? brand,
+    product_id: text(spool.filament_id),
     colour: colour(spool.color), remaining_g: typeof grams === "number" && Number.isFinite(grams) ? Math.round(grams) : null };
 }
 
