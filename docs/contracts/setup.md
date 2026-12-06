@@ -89,6 +89,7 @@ Print's `printer_setup` answers three questions with this shape:
   `keep_existing`. The reply has `applied`, `set`, `kept` and `dialogs_answered`.
   `support_interface_contact` takes `options.interface`, a filament number or a `source`; that filament
   always becomes the interface filament and is never a conflict.
+  While the slicer is still applying the settings the reply is `applied: false` with the `job` to wait for.
   A recipe sets the project's settings and is refused while an object has its own value for one of them.
 - Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
   holds one workspace at a time.

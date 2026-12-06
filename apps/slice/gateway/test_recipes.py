@@ -111,6 +111,18 @@ class RecipeToolTests(unittest.TestCase):
         self.assertIn('recipe is one of',self.call('slice_recipe',{'workspace':WS,'recipe':'draft'}))
         self.assertIn('no filament of this project is loaded from external.right',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':'external.right'}}))
         self.assertEqual([entry['recipe'] for entry in self.call('slice_recipes',{})['recipes']],['support_interface_contact'])
+    def test_a_change_still_running_is_not_reported_as_applied(self):
+        original=self.forward; waits=[]
+        def slow(generation,data,headers):
+            call=json.loads(data)['params']
+            if call['name']=='settings_set' or (call['name']=='app_wait' and not waits.append(1) and len(waits)<=self.slow_waits):
+                return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'running','job':'j7'})}]}}).encode()
+            return original(generation,data,headers)
+        self.router.forward=slow; self.slow_waits=0
+        self.assertTrue(self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})['applied'])
+        waits.clear(); self.slow_waits=5
+        result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
+        self.assertEqual((result['applied'],result['job']),(False,'j7')); self.assertIn('app_wait',result['note'])
     def test_an_unexpected_dialog_still_goes_back_to_the_agent(self):
         original=self.forward
         def other(generation,data,headers):

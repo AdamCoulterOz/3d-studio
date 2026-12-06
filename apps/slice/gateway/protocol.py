@@ -400,7 +400,13 @@ class Router:
                 return dict(result,applied=False,conflicts=conflicts,note='Nothing was changed. The project already changed these settings; call again with options.on_conflict overwrite (take the recipe\'s values) or keep_existing (keep the project\'s).')
             answers={'Suggestion':'no'}
             # The slicer offers to set the same group itself when a support material becomes the interface; the recipe sets it.
-            if to_set: self._native_call(generation,request,headers,'settings_set',{'type':'process','values':to_set},answers)
+            if to_set:
+                done=self._native_call(generation,request,headers,'settings_set',{'type':'process','values':to_set},answers)
+                # A change the slicer is still making is not applied yet: wait for it once, then hand the job back.
+                if done.get('status')=='running' and isinstance(done.get('job'),str):
+                    done=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':done['job'],'timeout_s':30},answers)
+                if done.get('status')=='running':
+                    return dict(result,applied=False,job=done.get('job'),note='The slicer is still applying the settings. Wait with app_wait {for: "job", job}, then call the recipe again to check: it sets only what is still missing.')
             return dict(result,applied=True,set=to_set,kept=kept,**({'dialogs_answered':answers['given']} if answers.get('given') else {}))
         finally: self.workspace.finish(generation)
     def _assign(self, request, headers, studio, entries):
