@@ -80,7 +80,7 @@ async function readJson(req: IncomingMessage, max = 4096): Promise<Record<string
 export function createPrintWeb(ports: WebPorts, options: { requireUser?: boolean } = {}) {
   const now = () => ports.now?.() ?? Date.now();
   const readings = new Map<string, { at: number; value: Promise<LiveReading> }>();
-  const pictures = new Map<string, { at: number; value: Promise<Buffer | undefined> }>();
+  const pictures = new Map<string, { at: number; done: boolean; value: Promise<Buffer | undefined> }>();
   const offline: LiveReading = { state: null, job_name: null, percent: null, minutes_left: null, layer: null, layers: null, nozzle_c: null, bed_c: null, trays: [] };
 
   // Several page loads close together share one read of the printer.
@@ -182,9 +182,11 @@ export function createPrintWeb(ports: WebPorts, options: { requireUser?: boolean
         const printer = printers.find(entry => entry.serial === camera[1]);
         if (!printer || !ports.camera) return send(res, 404, { error: "not_found" });
         let cached = pictures.get(printer.serial);
-        if (!cached || now() - cached.at >= CAMERA_MS) {
-          cached = { at: now(), value: ports.camera(printer).catch(() => undefined) };
-          pictures.set(printer.serial, cached);
+        // A read can take longer than a picture stays fresh; a second one never starts beside it.
+        if (!cached || (cached.done && now() - cached.at >= CAMERA_MS)) {
+          const read = { at: now(), done: false, value: ports.camera(printer).catch(() => undefined) };
+          void read.value.then(() => { read.done = true; read.at = now(); });
+          pictures.set(printer.serial, cached = read);
         }
         const picture = await cached.value;
         if (!picture?.length) return send(res, 404, { error: "no_picture" });

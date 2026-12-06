@@ -21,6 +21,7 @@ import { QueueShare } from "./queue/share.js";
 import { rgb as queueRgb, type LoadedTray } from "./queue/setup.js";
 import { QueueError, QueueStore, newId as newQueueId, printArguments, type PrintOptions } from "./queue/store.js";
 import { QueueTools, isQueueTool, libraryReels, queueTools } from "./queue/tools.js";
+import { CameraReader } from "./camera.js";
 import { DryingController } from "./drying/controller.js";
 import { readPrinter } from "./drying/reading.js";
 import { DryingError, DryingStore } from "./drying/store.js";
@@ -44,6 +45,7 @@ export class Studio implements ServerExtension {
   private queueTools?: QueueTools;
   private libraryCache: { at: number; spools: Array<Record<string, any>> } | undefined;
   private web?: Server;
+  private readonly camera = new CameraReader((name, args, timeoutMs) => this.server.callTool(name, args, timeoutMs));
   private studioFiles?: StudioFiles;
 
   constructor(private readonly env: Env) {}
@@ -117,20 +119,12 @@ export class Studio implements ServerExtension {
         state: job.state, detail: job.detail, minutes: job.setup.estimate.minutes })),
       confirm: (serial, revision) => queue().confirm(serial, { view: { revision } }),
       control: (serial, action, revision) => queue().control(serial, action, { revision }),
-      // Off unless asked for: reading a camera is slow and has not been tried from this page on every printer yet.
-      ...(this.env.PRINT_WEB_CAMERA === "1" ? { camera: (printer: WebPrinter) => this.cameraPicture(printer) } : {}),
+      // On unless turned off (PRINT_WEB_CAMERA=0).
+      ...(this.env.PRINT_WEB_CAMERA === "0" ? {} : { camera: (printer: WebPrinter) => this.camera.picture(printer.serial) }),
     }, { requireUser: behindLabApp });
     this.web = createServer((req, res) => { void handler(req, res); });
     this.web.on("error", error => console.error(`[Print web] ${error.message}`));
     this.web.listen(port, this.env.WEB_HOST ?? (behindLabApp ? "0.0.0.0" : "127.0.0.1"), () => console.error(`[Print web] API on port ${port}`));
-  }
-
-  private async cameraPicture(printer: WebPrinter): Promise<Buffer | undefined> {
-    const file = path.join(os.tmpdir(), `print-camera-${printer.serial}-${newQueueId(4)}.jpg`);
-    try {
-      const result = await this.server.callTool("camera_snapshot", { printer: printer.serial, save_path: file, timeout_ms: 15_000 }, 30_000);
-      return result.isError || !fs.existsSync(file) ? undefined : fs.readFileSync(file);
-    } finally { fs.rmSync(file, { force: true }); }
   }
 
   stop(): void {
