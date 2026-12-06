@@ -435,8 +435,12 @@ class Router:
         by={f['filament']:f for f in planned['filaments']}
         reassigned=[{'was':was,'now':mapping[was],'source':by[mapping[was]]['source'],**view(was),'used_by':labels} for was,labels in sorted(used.items()) if mapping.get(was) is not None]
         unmatched=[{'was':was,**view(was),'used_by':labels} for was,labels in sorted(used.items()) if mapping.get(was) is None]
-        listed=self._native_call(generation,request,headers,'object_list',{'limit':500})
-        outside=[o.get('index') for o in listed.get('outside') or [] if isinstance(o,dict)]
+        outside=[]; offset=0
+        for _ in range(OBJECT_PAGES):
+            listed=self._native_call(generation,request,headers,'object_list',{'limit':500,**({'offset':offset} if offset else {})})
+            outside+=[o.get('index') for o in listed.get('outside') or [] if isinstance(o,dict)]
+            offset=listed.get('next_offset')
+            if not isinstance(offset,int) or isinstance(offset,bool) or offset<1: break
         state=self._native_call(generation,request,headers,'app_state',{})
         process=(state.get('presets') or {}).get('process') if isinstance(state.get('presets'),dict) else None
         notes=list(usage.get('notes') or [])

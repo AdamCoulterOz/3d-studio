@@ -173,7 +173,7 @@ class OpenTests(unittest.TestCase):
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
         self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.metas=[]; self.reject_bare=False; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
-        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}
+        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments'])); self.metas.append(call.get('_meta'))
@@ -190,7 +190,8 @@ class OpenTests(unittest.TestCase):
         if call['name']=='app_wait' and self.asks:
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'blocked_by_dialog','job':'j1','dialogs':[self.asks.pop(0)]})}]}}).encode()
         if call['name']=='object_list':
-            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'plates':[{'index':0,'objects':self.objects}],'outside':self.outside})}]}}).encode()
+            page=self.outside_pages[args.get('offset',0)] if self.outside_pages and not args.get('detail') else (self.outside,None)
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'plates':[{'index':0,'objects':self.objects}],'outside':page[0],**({'next_offset':page[1]} if page[1] else {})})}]}}).encode()
         if call['name']=='app_state':
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'presets':{'process':'0.20mm Standard @BBL A1'},'dialogs':[]})}]}}).encode()
         if call['name']=='settings_get' and args.get('type')=='process':
@@ -423,6 +424,20 @@ class OpenTests(unittest.TestCase):
         self.assertIsNone(text); self.assertEqual(result['moved']['from'],{'machine':'Bambu Lab A1','nozzle_mm':'0.4'})
         now=next(f['filament'] for f in result['filaments'] if f['material']=='ABS')
         self.assertEqual([(r['was'],r['now'],r['source']) for r in result['reassigned']],[(1,now,'ams_ht1')])
+    def test_a_recoloured_filament_is_not_taken_for_the_plans_reel(self):
+        before=[{'filament':1,'preset':'P','material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red','source':'ams1.slot1'}]
+        same=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#ff0000'}],before)
+        self.assertEqual(same[1]['reel_id'],'red')
+        blue=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#0000FF'}],before)
+        self.assertEqual(blue[1],{'material':'PLA','product':None,'colour':'#0000FF','reel_id':None,'source':None})
+        new=[{'filament':1,'material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red'},{'filament':2,'material':'PLA','product':'Bambu Lab PLA Basic','colour':'#0000FF','reel_id':'blue'}]
+        self.assertEqual(setup_plan.carry(blue,new),{1:2}); self.assertEqual(setup_plan.carry(same,new),{1:1})
+    def test_objects_off_the_new_bed_are_found_on_every_page(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.outside_pages={0:([{'index':3}],500),500:([{'index':700}],None)}
+        router.print_app=FakePrint(self.a1_setup())
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertEqual(result['outside_bed'],[3,700])
     def test_set_setup_needs_a_setup_and_an_open_workspace(self):
         router=self.router(FakePrint(x2d_setup()))
         _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)

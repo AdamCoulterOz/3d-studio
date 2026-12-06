@@ -180,12 +180,13 @@ def _reel_view(reel): return {key:reel.get(key) for key in ('material','product'
 def identities(rows, before):
     """What each filament of a project is, before it moves to another printer: {number: {material, product, colour,
     reel_id, source}}. `rows` are the project's filaments ({filament, preset, material, colour}); `before` the filaments
-    of the plan the workspace was on. A number whose preset is not the plan's is the project's own: only its material
+    of the plan the workspace was on. A number whose preset or colour is not the plan's is the project's own: only its material
     and colour are known."""
     known={f['filament']:f for f in before or []}; found={}
     for row in rows:
         match=known.get(row['filament'])
-        if match and match['preset']==row.get('preset'): found[row['filament']]={key:match.get(key) for key in ('material','product','colour','reel_id','source')}
+        # A preset names a profile, not a reel: the plan's reel is trusted only while the project still shows its colour.
+        if match and match['preset']==row.get('preset') and (not match.get('colour') or not row.get('colour') or _same(match['colour'],row['colour'])): found[row['filament']]={key:match.get(key) for key in ('material','product','colour','reel_id','source')}
         else: found[row['filament']]={'material':row.get('material'),'product':None,'colour':row.get('colour'),'reel_id':None,'source':None}
     return found
 
