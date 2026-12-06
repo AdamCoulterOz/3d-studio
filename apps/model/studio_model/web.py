@@ -42,12 +42,15 @@ def _glbs(engine: Engine, ws: str) -> dict[str, tuple[Path, str]]:
     return out
 
 
-FACE = {"name": "faces", "pbrMetallicRoughness": {"baseColorFactor": [0.80, 0.80, 0.78, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.6}, "doubleSided": True}
-EDGE = {"name": "edges", "pbrMetallicRoughness": {"baseColorFactor": [0.18, 0.18, 0.18, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}}
+# A mid-tone teal, the colour of the build's own renders: light enough to show shadow, dark enough to show highlights.
+# (glTF colours are linear: this is sRGB #4f8ea3.) Edge lines are unlit, so they stay dark from every angle.
+FACE = {"name": "faces", "pbrMetallicRoughness": {"baseColorFactor": [0.078, 0.270, 0.367, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.55}, "doubleSided": True}
+EDGE = {"name": "edges", "pbrMetallicRoughness": {"baseColorFactor": [0.012, 0.035, 0.045, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0},
+        "extensions": {"KHR_materials_unlit": {}}}
 
 
 def tidy_glb(data: bytes) -> bytes:
-    """The viewer's look for a build's GLB: plain grey faces, dark edge lines, no vertex dots.
+    """The viewer's look for a build's GLB: teal faces, dark edge lines, no vertex dots.
     The GLB keeps its geometry; only its JSON chunk (materials and primitives) changes."""
     if len(data) < 20:
         return data
@@ -60,6 +63,7 @@ def tidy_glb(data: bytes) -> bytes:
     gltf = json.loads(data[20:20 + length])
     rest = data[20 + length:]
     gltf["materials"] = [FACE, EDGE]
+    gltf["extensionsUsed"] = sorted({*gltf.get("extensionsUsed", []), "KHR_materials_unlit"})
     for mesh in gltf.get("meshes", []):
         prims = []
         for prim in mesh.get("primitives", []):

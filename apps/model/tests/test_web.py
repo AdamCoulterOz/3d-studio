@@ -22,6 +22,9 @@ def test_tidy_glb_sets_materials_and_drops_points():
     n = struct.unpack_from("<I", out, 12)[0]
     g = json.loads(out[20:20 + n])
     assert [m["name"] for m in g["materials"]] == ["faces", "edges"]
+    # Faces are a mid-tone, so shading shows on them; edge lines are unlit, so they stay dark from every angle.
+    assert max(g["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"][:3]) < 0.5
+    assert "KHR_materials_unlit" in g["materials"][1]["extensions"] and g["extensionsUsed"] == ["KHR_materials_unlit"]
     assert [(p["mode"], p["material"]) for p in g["meshes"][0]["primitives"]] == [(4, 0), (1, 1)]
     assert "COLOR_0" not in g["meshes"][0]["primitives"][0]["attributes"]
     assert struct.unpack_from("<I", out, 8)[0] == len(out)
