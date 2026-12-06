@@ -87,6 +87,7 @@ Print's `printer_setup` answers three questions with this shape:
   project's materials do not suit the recipe. A setting the project already changed to another value is
   a conflict: nothing is set and `conflicts` is returned until `options.on_conflict` is `overwrite` or
   `keep_existing`. The reply has `applied`, `set`, `kept` and `dialogs_answered`.
-  `support_interface_contact` takes `options.interface`, a filament number or a `source`.
+  `support_interface_contact` takes `options.interface`, a filament number or a `source`; that filament
+  always becomes the interface filament and is never a conflict.
 - Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
   holds one workspace at a time.

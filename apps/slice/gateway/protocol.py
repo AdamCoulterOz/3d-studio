@@ -382,7 +382,9 @@ class Router:
             parts={o['filament'] for o in rows if isinstance(o.get('filament'),int) and not isinstance(o.get('filament'),bool)}
             try:
                 values=recipes.support_interface_contact({number:row['material'] for number,row in project.items()},parts,interface)
-                to_set,conflicts,kept=recipes.resolve(values,current,changed,options.get('on_conflict'))
+                # The interface filament is the caller's own choice here, never a setting to keep: the rest of the group was
+                # checked against that filament's material.
+                to_set,conflicts,kept=recipes.resolve(values,current,changed-{'support_interface_filament'},options.get('on_conflict'))
             except recipes.RecipeError as exc: raise WorkspaceError(f'{name}: {exc}') from exc
             source=next((f['source'] for f in known if f['filament']==interface and (project.get(interface) or {}).get('preset')==f['preset']),None)
             result={'workspace':studio,'recipe':name,'interface':{'filament':interface,'material':project[interface]['material'],**({'source':source} if source else {})}}

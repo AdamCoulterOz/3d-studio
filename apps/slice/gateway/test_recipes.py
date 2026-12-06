@@ -86,6 +86,14 @@ class RecipeToolTests(unittest.TestCase):
         self.assertNotIn('settings_set',[name for name,_ in self.sent])
         result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2,'on_conflict':'keep_existing'}})
         self.assertEqual(result['kept'],['support_interface_pattern']); self.assertEqual(self.current['support_interface_pattern'],'concentric')
+    def test_the_named_interface_replaces_one_the_project_set(self):
+        # Filament 1 prints the part: keeping it as the interface under a zero gap would bond the support to the part.
+        self.current['support_interface_filament']='1'; self.changed=['support_interface_filament']; self.dialog=False
+        result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2,'on_conflict':'keep_existing'}})
+        self.assertTrue(result['applied']); self.assertEqual(result['kept'],[]); self.assertEqual(self.current['support_interface_filament'],'2')
+        self.current['support_interface_filament']='1'
+        result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
+        self.assertTrue(result['applied']); self.assertEqual(self.current['support_interface_filament'],'2')
     def test_the_interface_defaults_to_the_one_already_set_and_refusals_are_plain(self):
         self.assertIn('say which filament',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact'}))
         self.current['support_interface_filament']='2'; self.dialog=False
