@@ -31,12 +31,14 @@ export function showDesign(el, id, wanted) {
 
   el.innerHTML = `<div class="head"><div class="grow"><h1>Design</h1><p>Parts made or changed for this job. The view updates as each design is built.</p></div><div class="dl" id="dl"></div></div>
     <div class="design"><aside class="card designs" id="dList"></aside>
-      <div class="stage3d"><model-viewer id="mv" camera-controls touch-action="pan-y" interaction-prompt="none" shadow-intensity="0.8" shadow-softness="0.9" exposure="1.05"
-          environment-image="neutral" camera-orbit="35deg 60deg auto" min-camera-orbit="auto auto 1%" alt="The design in 3D"></model-viewer>
+      <div class="stage3d"><model-viewer id="mv" camera-controls touch-action="pan-y" interaction-prompt="none" shadow-intensity="1" shadow-softness="0.8" exposure="1"
+          environment-image="legacy" camera-orbit="35deg 60deg auto" min-camera-orbit="auto auto 1%" alt="The design in 3D"></model-viewer>
         <div class="empty" id="dEmpty" hidden></div>
         <div class="tools" id="dTools" hidden><button class="btn sm" id="dReset" title="Back to the starting view">Reset view</button><button class="btn sm" id="dEdges" aria-pressed="true" title="Show or hide edge lines">Edges</button></div>
         <div class="dims" id="dDims"></div></div>
       <aside class="grid" id="dSide"></aside></div>`;
+  // Lighting: the "legacy" environment lights from above and one side, so the top, the sides and the insides of
+  // pockets get different shades. The even "neutral" one made a one-colour part look flat.
   const mv = $("#mv", el);
 
   // The server gives each model two materials: faces and edges. Hiding edges makes their material clear.
@@ -44,7 +46,7 @@ export function showDesign(el, id, wanted) {
     const m = mv.model?.materials?.find((x) => x.name === "edges"); if (!m) return;
     try { await m.ensureLoaded?.(); } catch { return; }
     m.setAlphaMode(showEdges ? "OPAQUE" : "BLEND");
-    m.pbrMetallicRoughness.setBaseColorFactor([0.18, 0.18, 0.18, showEdges ? 1 : 0]);
+    m.pbrMetallicRoughness.setBaseColorFactor([0.012, 0.035, 0.045, showEdges ? 1 : 0]);
   };
   mv.addEventListener("load", applyEdges);
   $("#dReset", el).onclick = () => { mv.cameraOrbit = "35deg 60deg auto"; mv.cameraTarget = "auto auto auto"; mv.fieldOfView = "auto"; mv.jumpCameraToGoal?.(); };
