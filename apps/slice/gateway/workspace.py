@@ -72,8 +72,17 @@ class Workspace:
         try: value=json.loads(self._setup_file(studio_workspace).read_text())
         except (OSError,ValueError): return None
         return value if isinstance(value,dict) else None
-    def store_setup(self, studio_workspace, setup):
+    def stored_numbers(self, studio_workspace):
+        """Which filament number each source of the stored setup holds, when it is not simply their order; else None."""
+        try: value=json.loads(self._setup_file(studio_workspace).with_name('setup.numbers').read_text())
+        except (OSError,ValueError): return None
+        return value if isinstance(value,dict) else None
+    def store_setup(self, studio_workspace, setup, numbers=None):
         path=self._setup_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        # The numbers go first: a stop between the two leaves the old setup with numbers that still name its kept sources.
+        if numbers is not None:
+            temporary=path.with_name('numbers.'+secrets.token_hex(8)+'.tmp')
+            temporary.write_text(json.dumps(numbers)); os.replace(temporary,path.with_name('setup.numbers'))
         temporary=path.with_name('setup.'+secrets.token_hex(8)+'.tmp')
         temporary.write_text(json.dumps(setup)); os.replace(temporary,path)
         try: os.unlink(self._pending_file(studio_workspace))

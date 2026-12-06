@@ -84,6 +84,8 @@ test("an AMS that is drying, and an empty slot, say so", () => {
 test("build plates have one name however they were spelt", () => {
   assert.equal(buildPlate("textured_plate"), "textured_pei");
   assert.equal(buildPlate("Textured PEI Plate"), "textured_pei");
+  assert.equal(buildPlate("eng_plate"), "engineering");
+  assert.equal(buildPlate("hot_plate"), "smooth_pei");
   assert.equal(buildPlate("High Temp Plate"), "smooth_pei");
   assert.equal(buildPlate("engineering"), "engineering");
   assert.equal(buildPlate(""), undefined);

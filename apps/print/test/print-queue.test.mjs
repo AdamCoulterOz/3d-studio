@@ -102,6 +102,8 @@ test("owned hardware decides what the queue accepts and what it asks to be fitte
   assert.throws(() => assertOwned(equipment, "X2D", [0.4], "cool_plate"), /no cool plate/);
   assert.doesNotThrow(() => assertOwned(undefined, "X2D", [0.8], "cool_plate"));
   assert.equal(samePlate("Textured PEI Plate", "textured_plate"), true);
+  assert.equal(samePlate("eng_plate", "Engineering Plate"), true);
+  assert.equal(samePlate("eng_plate", "engineering_plate"), true);
   assert.equal(bedTypeArgument("Engineering Plate"), "engineering_plate");
   const wanted = job("j", { setup: { ...job("j").setup, nozzle_diameters: [0.4, 0.2], bed_type: "engineering plate", materials: ["PETG"] } });
   const steps = hardwareSteps(equipment, wanted, null).map(step => step.kind);

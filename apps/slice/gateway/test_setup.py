@@ -328,6 +328,21 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(result['changed_filaments'],[1,2]); self.assertEqual(result['unused_filaments'],[])
         self.assertNotIn('filament_add',[name for name,_ in self.sent]); self.assertEqual(len(self.rows),3)
         self.assertIn(('project_set_settings',{'values':{'curr_bed_type':'Engineering Plate'}}),self.sent)
+    def test_emptying_a_source_keeps_every_other_filament_number(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        first,_=self.set_setup(router,'X2D'); loaded=[f['source'] for f in first['filaments']]
+        planned=x2d_setup(); next(source for source in planned['sources'] if source['source']==loaded[0])['reel']=None
+        router.print_app=FakePrint(planned); self.sent.clear()
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text)
+        self.assertEqual([(f['filament'],f['source']) for f in result['filaments']],[(number+2,source) for number,source in enumerate(loaded[1:])])
+        self.assertEqual(result['changed_filaments'],[]); self.assertEqual(result['unused_filaments'],[1])
+        mapped=[arguments for name,arguments in self.sent if name=='plate_set_settings'][-1]['values']['filament_map']
+        self.assertEqual(len(mapped),len(loaded)); self.assertEqual(mapped[0],1)
+        # The numbers hold on the next change too, and by source.
+        self.sent.clear(); again,_=self.set_setup(router,'X2D')
+        self.assertEqual(again['changed_filaments'],[]); self.assertEqual([f['filament'] for f in again['filaments']],[f['filament'] for f in result['filaments']])
+        assigned,_=self.assign(router,[{'filament':loaded[1],'object':0}]); self.assertEqual(assigned['assigned'][0]['filament'],2)
     def test_another_reel_of_the_same_product_still_counts_as_a_change(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
         planned=x2d_setup(); reel=next(source for source in planned['sources'] if source['source']=='ams1.slot4')['reel']

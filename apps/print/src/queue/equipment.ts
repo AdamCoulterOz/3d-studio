@@ -15,7 +15,8 @@ export function plateKey(value: string | null | undefined): string {
   const text = (value ?? "").trim().toLowerCase();
   if (!text) return "";
   if (text.includes("textured")) return "textured";
-  if (text.includes("engineering")) return "engineering";
+  // Sliced files write the engineering plate as eng_plate.
+  if (text.includes("engineering") || /(^|[^a-z])eng([^a-z]|$)/.test(text)) return "engineering";
   if (text.includes("supertack")) return "supertack";
   if (text.includes("cool")) return "cool";
   if (text.includes("hot") || text.includes("high temp") || text.includes("smooth")) return "hot";
