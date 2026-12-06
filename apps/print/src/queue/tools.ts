@@ -84,7 +84,7 @@ export const queueTools: Tool[] = [
       printer: printerArg,
       action: { type: "string", enum: ["get", "set"], description: "get reads the record; set replaces the fields given and keeps the rest." },
       hotends_mm: { type: "array", maxItems: 16, items: { type: "number", enum: [...NOZZLE_DIAMETERS] }, description: "Every hotend owned for this printer, one entry each, such as [0.4, 0.4, 0.4, 0.2, 0.6]." },
-      installed_hotends_mm: { type: "array", minItems: 1, maxItems: 2, items: { type: "number", enum: [...NOZZLE_DIAMETERS] }, description: "The size fitted on each nozzle now, main (right) nozzle first." },
+      installed_hotends_mm: { type: "array", minItems: 1, maxItems: 2, items: { type: "number", enum: [...NOZZLE_DIAMETERS] }, description: "The size fitted on each nozzle now: the right nozzle first, then the left, as seen from the front." },
       plates: { type: "array", maxItems: 8, items: { type: "string", enum: BED_TYPES }, description: "Build plates owned." },
       installed_plate: { type: "string", enum: BED_TYPES, description: "The plate on the printer now." },
       accessories: { type: "array", maxItems: 32, description: "Other owned items the printer does not report.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
@@ -211,7 +211,7 @@ export class QueueTools {
     return this.dispatcher;
   }
 
-  private printerFor(wanted: unknown): PrinterRef {
+  printerFor(wanted: unknown): PrinterRef {
     if (wanted !== undefined && typeof wanted !== "string") throw new QueueError("printer must be a configured printer name or serial.");
     if (this.dispatcher) return this.dispatcher.printer(wanted);
     const printers = this.printers();

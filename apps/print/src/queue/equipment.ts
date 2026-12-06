@@ -10,7 +10,7 @@ import { QueueError } from "./store.js";
  * is not evidence of what is installed, which print_3mf checks fresh.
  */
 /** Bed types as tools spell them (textured_plate) and as sliced files do (Textured PEI Plate) name the same plates. */
-function plateKey(value: string | null | undefined): string {
+export function plateKey(value: string | null | undefined): string {
   const text = (value ?? "").trim().toLowerCase();
   if (!text) return "";
   if (text.includes("textured")) return "textured";

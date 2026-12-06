@@ -40,6 +40,8 @@ mcp:
 
       For current state use `get_printer_status({fresh:true, detail:"compact"})`, and `detail:"full"` for diagnostics. Fresh status does not replace the printer checks before a print. Do not infer a model or a ready bed from a cached status.
 
+      `printer_setup` gives a printer's setup in one shape: its nozzles (left or right as seen from the front), build plate, and every filament source with the nozzle it feeds and the reel on it. `view: possible` lists what the person owns that it could be given, and `change` plans a setup the printer is not in yet and says whether it can exist. Plan from this; never from remembered facts about a printer.
+
       `get_print_capabilities` lists each printer's limits and slicer presets, the hotends, plates and accessories the person owns, what is loaded, and every reel in their filament library. Give that to Slice so it slices for hardware and filament the person owns; when nothing is recorded for a printer, ask what they have and save it with `printer_equipment`. Use `get_filament_inventory` for reels: keep account reels, printer-reported slots and unidentified holders apart, and never match reels by colour or name alone.
 
       ## Plates from a 3D Studio workspace

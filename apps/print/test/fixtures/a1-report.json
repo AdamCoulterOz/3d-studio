@@ -1,0 +1,7 @@
+{
+  "gcode_state": "FINISH",
+  "nozzle_diameter": "0.4",
+  "nozzle_type": "stainless_steel",
+  "ams": { "ams": [], "ams_exist_bits": "0", "tray_exist_bits": "0", "tray_tar": "255", "tray_now": "254", "tray_pre": "254" },
+  "vt_tray": { "id": "254", "tag_uid": "0000000000000000", "tray_info_idx": "GFA01", "tray_type": "PLA", "tray_sub_brands": "", "tray_color": "FFFFFFFF", "tray_weight": "0", "remain": 0, "tray_uuid": "00000000000000000000000000000000" }
+}
