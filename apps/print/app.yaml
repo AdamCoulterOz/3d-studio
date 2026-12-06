@@ -49,7 +49,7 @@ mcp:
       Slice saves each sliced plate in the workspace's `slice/` folder, like `slice/bracket-plate-1.gcode.3mf`, and logs its SHA-256. Print never prints a file in place: it copies the plate into its own storage and checks the copy against that log line, and refuses a plate that changed or was never logged.
 
       - **Check it first:** `plate_check` with `studio_workspace` and `studio_path` says whether the queue would take the plate and, if not, each reason with the value in the file and the value the printer has. It runs the same check as `queue_add` and queues nothing.
-      - **Queue it:** `queue_add` with `studio_workspace` and `studio_path`. Print copies and checks the plate itself, and the web page shows the print with its job.
+      - **Queue it:** `queue_add` with `studio_workspace`, `studio_path` and `plate` (the plate number, from 1, that `slice_ready_plates` gave). Print copies and checks the plate itself, and the web page shows the print with its job.
       - **Look at it first:** `studio_take_file` returns `file_path`, Print's checked copy. Pass that to `inspect_print_file`, `list_3mf_plates` or `resolve_3mf_ams_slots` with the printer it will run on, and to `print_3mf` for a direct print.
 
       ## Print queue
