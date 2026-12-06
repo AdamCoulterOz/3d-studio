@@ -339,9 +339,10 @@ class Router:
                 # A move to another printer that stopped part way left a record of what the objects printed with.
                 record=self.workspace.stored_move(studio)
                 moving=(model,size)!=tuple(planned['machine'])
-                # A record is only good while the project is where that move left it: still on the way to the machine it names,
-                # or on it. A project back on the machine it started from, or settled anywhere else, is read afresh.
-                if record is not None and ((moving and [model,size]==record.get('from')) or (not moving and record.get('to')!=list(planned['machine']))):
+                # A record is only good while the project is on the machine that move switched it to, where its objects have
+                # lost their filaments. On any other machine (the one it started from, or another project opened since)
+                # the project itself is read afresh.
+                if record is not None and [model,size]!=record.get('to'):
                     self.workspace.clear_move(studio); record=None
                 if not moving and record is None:
                     # The same machine: a source that is still loaded keeps its filament number.
