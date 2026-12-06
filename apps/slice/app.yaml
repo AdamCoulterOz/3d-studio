@@ -12,7 +12,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/3d-studio
-    REF: 8f064a3a44425c41c27191d7cf16a0916a8667c3
+    REF: 9475a07e6e2d40113c3da36d091bff629e8ef3e3
     DIR: apps/slice/gateway
 mcp:
   port: 3000
