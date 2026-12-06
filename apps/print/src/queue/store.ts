@@ -65,6 +65,8 @@ export interface QueueJob {
   setup: {
     model: string;
     nozzle_diameters: number[];
+    /** The same nozzles by name (left, right or main) with what the file wants on each. Absent on older jobs. */
+    nozzles?: Array<{ nozzle: "left" | "right" | "main"; diameter_mm: number; material?: string; flow?: string }>;
     bed_type: string | null;
     materials: string[];
     filaments: QueueFilament[];

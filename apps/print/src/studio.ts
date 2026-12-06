@@ -25,6 +25,7 @@ import { DryingController } from "./drying/controller.js";
 import { readPrinter } from "./drying/reading.js";
 import { DryingError, DryingStore } from "./drying/store.js";
 import { DRYING_COMMAND_EVENT, DRYING_EVENT, dryingTools, handleDryingTool, isDryingTool } from "./drying/tools.js";
+import { trayFeeds } from "./setup/model.js";
 import { SetupError, handlePrinterSetup, isSetupTool, setupTools } from "./setup/tools.js";
 import { matchFilamentLibrary } from "bambu-printer-mcp/dist/filament-library.js";
 import { STUDIO_ANNOTATIONS } from "./annotations.js";
@@ -198,11 +199,19 @@ export class Studio implements ServerExtension {
 
   private async trays(printer: PrinterRef): Promise<LoadedTray[]> {
     const inventory = await this.server.readTool("get_printer_filaments", { printer: printer.serial });
+    // Which nozzle each AMS feeds comes from the printer's own report. Without it a tray is left open here;
+    // print_3mf still checks the feed itself, fresh.
+    let feeds = new Map<number, number>();
+    try {
+      const status = await this.server.readTool("get_printer_status", { printer: printer.serial, detail: "full" });
+      if (status.raw && typeof status.raw === "object") feeds = trayFeeds(printer.model, status.raw);
+    } catch { /* left open */ }
     return (Array.isArray(inventory.trays) ? inventory.trays : []).map((tray: any) => ({
       slot: typeof tray.slot === "number" ? tray.slot : null, loaded: tray.loaded === true,
       tray_info_idx: tray.tray_info_idx ?? null, tray_type: tray.tray_type ?? null, tray_color: tray.tray_color ?? null,
       label: tray.label ?? null, spool_name: tray.spool_name ?? null,
-      nozzle: typeof tray.physical_extruder?.index === "number" ? tray.physical_extruder.index : null,
+      nozzle: typeof tray.physical_extruder?.index === "number" ? tray.physical_extruder.index
+        : typeof tray.slot === "number" ? feeds.get(tray.slot) ?? null : null,
     }));
   }
 

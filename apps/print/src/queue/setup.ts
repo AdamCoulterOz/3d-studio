@@ -15,7 +15,7 @@ export interface LoadedTray {
   tray_color: string | null;
   label: string | null;
   spool_name?: string | null;
-  /** For an external spool on a two-nozzle printer, the one nozzle it can feed (0 right/main, 1 left/deputy). */
+  /** On a two-nozzle printer, the one nozzle this tray can feed, as the printer numbers it (0 right, 1 left): an external spool's side, or the nozzle its AMS is plugged into. */
   nozzle?: number | null;
 }
 
@@ -66,8 +66,11 @@ const trayName = (tray: LoadedTray) => `${tray.label ?? `tray ${tray.slot}`}${tr
 export function planSetup(filaments: QueueFilament[], trays: LoadedTray[], options: { useLoaded?: boolean; library?: LibraryReel[] | null } = {}): SetupPlan {
   const claimed = new Set<number>();
   const free = () => trays.filter(tray => tray.loaded && tray.slot !== null && !claimed.has(tray.slot));
-  // An external spool on a two-nozzle printer feeds one nozzle only; it can print a filament sliced for that nozzle and no other.
-  const usable = (filament: QueueFilament) => free().filter(tray => tray.nozzle == null || tray.nozzle === filament.nozzle);
+  // On a two-nozzle printer a tray feeds one nozzle only; it can print a filament sliced for that nozzle and no other.
+  // A filament whose nozzle the file does not say may still take an AMS tray, never an external spool.
+  const feedsIt = (filament: QueueFilament, tray: LoadedTray) =>
+    tray.nozzle == null || tray.nozzle === filament.nozzle || (filament.nozzle == null && tray.slot !== null && tray.slot < 254);
+  const usable = (filament: QueueFilament) => free().filter(tray => feedsIt(filament, tray));
   const chosen = new Map<number, { tray: LoadedTray; exact: boolean }>();
   const claim = (filament: QueueFilament, tray: LoadedTray | undefined, exact: boolean) => {
     if (!tray || tray.slot === null || chosen.has(filament.position)) return;
@@ -124,8 +127,12 @@ export function planSetup(filaments: QueueFilament[], trays: LoadedTray[], optio
       : owned.length === 0 ? " It is not in your filament library."
       : ` Your library has ${owned.length === 1 ? "1 reel" : `${owned.length} reels`}${owned[0].remaining_g != null ? `, about ${Math.round(owned[0].remaining_g)} g on ${owned.length === 1 ? "it" : "the first"}` : ""}.`;
     const alternative = standIn ? ` ${trayName(standIn)} is the closest loaded; choose "use what is loaded" to print with it instead.` : "";
-    const side = trays.some(tray => tray.nozzle != null) && filament.nozzle != null
-      ? ` It prints from the ${filament.nozzle === 0 ? "right" : "left"} nozzle, so an external spool has to go on that side.` : "";
+    const sideName = filament.nozzle === 0 ? "right" : "left";
+    // The reel is in the printer, but in a tray that feeds the other nozzle.
+    const elsewhere = filament.nozzle == null ? undefined : free().find(tray => !feedsIt(filament, tray) && sameProduct(filament, tray) && (filament.color === null || sameColour(filament.color, tray.tray_color)));
+    const side = !trays.some(tray => tray.nozzle != null) || filament.nozzle == null ? ""
+      : elsewhere ? ` It prints from the ${sideName} nozzle, and ${trayName(elsewhere)} feeds the other one: move the reel to an AMS or external spool that feeds the ${sideName} nozzle.`
+      : ` It prints from the ${sideName} nozzle, so it has to go in an AMS that feeds that nozzle or on the ${sideName} external spool.`;
     steps.push({ kind: "load_filament", position: filament.position, text: `Load ${filament.label}.${side}${stock}${alternative}` });
   }
   const matches = filaments.flatMap(filament => {

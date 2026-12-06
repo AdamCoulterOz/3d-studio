@@ -1,6 +1,7 @@
 import { CLEAR_BED_STEP } from "./setup.js";
 import type { MaintenanceTask, PrinterEquipment, QueueJob, QueueState, SetupStep } from "./store.js";
 import { QueueError } from "./store.js";
+import { nozzleId } from "../setup/model.js";
 
 /**
  * The hardware a person owns for each printer (hotends, build plates,
@@ -68,7 +69,17 @@ export function hardwareSteps(equipment: PrinterEquipment | undefined, job: Queu
   const steps: SetupStep[] = [];
   const fitted = liveNozzles ?? equipment?.installed_hotends_mm ?? null;
   const wanted = job.setup.nozzle_diameters;
-  if (fitted && fitted.length === wanted.length) {
+  const named = job.setup.nozzles;
+  if (fitted && named?.length) {
+    // The job says which nozzle each size goes on; the printer lists its nozzles by its own numbers.
+    for (const nozzle of named) {
+      const id = nozzleId(job.setup.model, nozzle.nozzle);
+      const has = id === undefined ? undefined : fitted[id];
+      if (has !== undefined && has !== nozzle.diameter_mm) {
+        steps.push({ kind: "fit_hotend", text: `Fit the ${nozzle.diameter_mm} mm hotend${nozzle.nozzle === "main" ? "" : ` on the ${nozzle.nozzle} nozzle`} (${has} mm is fitted).` });
+      }
+    }
+  } else if (fitted && fitted.length === wanted.length) {
     wanted.forEach((size, index) => {
       if (fitted[index] !== size) steps.push({ kind: "fit_hotend", text: `Fit the ${size} mm hotend${nozzleSide(index, wanted.length)} (${fitted[index]} mm is fitted).` });
     });

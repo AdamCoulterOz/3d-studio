@@ -146,6 +146,27 @@ export function sourceName(model: string, amsId: number | null, trayId: number):
   return amsId >= 0 && amsId < 4 && trayId >= 0 && trayId < 4 ? `ams${amsId + 1}.slot${trayId + 1}` : undefined;
 }
 
+/**
+ * The one nozzle each AMS tray can feed on a two-nozzle printer, as the printer's own nozzle number by tray
+ * number. Empty for a one-nozzle printer and for a unit whose report does not say where it is plugged in.
+ */
+export function trayFeeds(model: string, report: Record<string, any>): Map<number, number> {
+  const feeds = new Map<number, number>();
+  const layout = nozzleLayout(model);
+  if (layout.length < 2) return feeds;
+  for (const unit of Array.isArray(report.ams?.ams) ? report.ams.ams : []) {
+    const unitId = Number(unit?.id);
+    // Bits 8 to 11 of the unit's info word are the nozzle it is plugged into.
+    const info = Number.parseInt(String(unit?.info ?? ""), 16);
+    if (!Number.isInteger(unitId) || !Number.isFinite(info)) continue;
+    const nozzle = (info >> 8) & 0xf;
+    if (!layout.some(entry => entry.id === nozzle)) continue;
+    if (unitId >= 128) feeds.set(unitId, nozzle);
+    else if (unitId >= 0 && unitId < 4) for (let tray = 0; tray < 4; tray += 1) feeds.set(unitId * 4 + tray, nozzle);
+  }
+  return feeds;
+}
+
 /** The tray number the print tools take for a source; undefined for a name that is not a source. */
 export function sourceTray(model: string, source: string): number | undefined {
   const ams = /^ams([1-4])\.slot([1-4])$/.exec(source);
