@@ -82,7 +82,7 @@ def native_tool_call(native_tools, name, arguments):
 
 INSTRUCTIONS = ('3D Studio\'s Slice app: a hosted OrcaSlicer. It works on a 3D Studio workspace by its ID (like bracket-7k2p, from the Workspace app). '
                 'slice_open opens the slicer on that workspace for a setup (a printer as it is now, or a planned one), which Slice reads from the Print app and applies itself; pass the same workspace to every Orca tool. '
-                'slice_take_file copies a workspace file (sources/, design/ or slice/) next to the slicer and returns the file path to open with project_open or project_import. '
+                'slice_add_models adds workspace model files (sources/, design/ or slice/) to the project by their workspace paths; slice_take_file copies a .3mf project next to the slicer and returns the file path for project_open. '
                 'When the plates are sliced, slice_ready_plates saves each chosen plate in the workspace\'s slice/ folder and has the Print app check it; slice_save_project keeps the project there too. '
                 'Save the project and wait for jobs before slice_close. Slice never prints: printing is the Print app\'s job.')
 
@@ -105,6 +105,7 @@ CONTROL = [
  {'name':'slice_assign','description':'Say which filament prints what. Each entry names a filament and what it is for: an object (and optionally one part of it), or with role the supports or the support interface (of one object, or of the whole project when no object is named). A filament is its number from slice_open, or the source it is loaded in, like ams1.slot4. Reply: each assignment with the filament number, its source and the nozzle it prints from. All entries are checked before any is applied.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'assign':{'type':'array','minItems':1,'maxItems':64,'items':{'type':'object','additionalProperties':False,'properties':{'filament':{'description':'The filament number from slice_open (from 1), or the source it is loaded in, like ams1.slot4 or external.left.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'object':{'type':'integer','minimum':0,'description':'Object index from object_list.'},'object_id':{'type':'integer','minimum':0,'description':'The object\'s id in object_list, instead of object.'},'part':{'type':'integer','minimum':0,'description':'Part index in the object, to give one part its own filament.'},'part_id':{'type':'integer','minimum':0,'description':'The part\'s id in object_list, instead of part.'},'role':{'type':'string','enum':['model','support','support_interface'],'description':'What the filament prints: the model itself (default), the supports, or the layers where supports touch the model.'}},'required':['filament']}}},'required':['workspace','assign'],'additionalProperties':False}},
  {'name':'slice_recipes','description':'List the recipes slice_recipe takes: each one\'s name, what it is for, what it needs, its options and the settings it sets.', 'inputSchema':{'type':'object','properties':{},'additionalProperties':False}},
  {'name':'slice_recipe','description':'Apply a recipe: a named intent that sets a group of process settings together, with values that suit the materials in the project (slice_recipes lists them). It reads the project first and refuses when the materials do not suit the recipe. If the project already changed a setting the recipe sets, nothing is changed and the conflicts are returned: call again with options.on_conflict overwrite or keep_existing. Reply: applied, the settings it set (set), those it left as the project had them (kept), and any dialog the slicer raised with the answer given.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'recipe':{'type':'string','enum':sorted(recipes.RECIPES),'description':'The recipe\'s name.'},'options':{'type':'object','properties':{'interface':{'description':'support_interface_contact: the support interface filament, by number (from 1) or by the source it is loaded in, like external.right. Default: the one already set.','oneOf':[{'type':'integer','minimum':1},{'type':'string','maxLength':40}]},'on_conflict':{'type':'string','enum':['overwrite','keep_existing'],'description':'What to do with a setting the project already changed: take the recipe\'s value, or keep the project\'s.'}},'additionalProperties':False}},'required':['workspace','recipe'],'additionalProperties':False}},
+ {'name':'slice_add_models','description':'Add model files of the open workspace (STL, STEP, OBJ, 3MF and the like, from sources/, design/ or slice/) to the project as new objects, by their paths in the workspace. Slice copies each file and imports the copy itself, taking the slicer\'s defaults for a STEP file\'s mesh. A .3mf adds its objects only, not its settings. The reply gives how many objects were added, the project\'s object names, and any prompt it answered.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'paths':{'type':'array','minItems':1,'maxItems':32,'items':{'type':'string','maxLength':300},'uniqueItems':True,'description':'The files\' paths in the workspace, like design/bracket/bracket.step or sources/stand.stl.'}},'required':['workspace','paths'],'additionalProperties':False}},
  {'name':'slice_save_project','description':'Save the slicer project (models, plates, settings and filaments, not sliced) in the workspace\'s slice/ folder as <name>.3mf, so the job can be opened again with project_open after slice_take_file. An earlier save is never replaced: a changed project gets a new file name.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE,'name':{'type':'string','maxLength':80,'description':'Short file name, like bracket. Default project.'}},'required':['workspace'],'additionalProperties':False}},
  {'name':'slice_close','description':'Checkpoint the open workspace and close the slicer. Save first; work still running may be lost. The reply has closed and checkpointed; unfinished_outcome: unknown is added only when no checkpoint was made.', 'inputSchema':{'type':'object','properties':{'workspace':WORKSPACE},'required':['workspace'],'additionalProperties':False}},
 ]
@@ -613,6 +614,18 @@ class Router:
             idle=self._native_result(generation,request,headers,'wait',{'for':'idle','timeout_s':max(1,min(NATIVE_WAIT_MAX_SECONDS,math.ceil(deadline-self.clock())))},deadline)
             if idle.get('satisfied') is not True: raise _ExportUnsettled('Orca did not settle after saving the project')
         return self.workspace.save_project(studio,save,name=name)
+    def _add_models(self, request, headers, studio, paths):
+        """Imports workspace files into the open project, so a caller never handles the slicer's own file paths."""
+        if not isinstance(paths,list) or not 1<=len(paths)<=32 or any(not isinstance(path,str) for path in paths) or len(set(paths))!=len(paths):
+            raise WorkspaceError('paths lists the workspace files to add, like design/bracket/bracket.step')
+        files=[self.workspace.take_file(studio,path)['file'] for path in paths]
+        generation=self.workspace.authorize(self.workspace.slot(studio))
+        try:
+            # The slicer asks for a STEP file's mesh quality even on a silent import; its defaults are taken.
+            answers={'STEP file import parameters':'OK'}
+            added=self._native_call(generation,request,headers,'project_import',{'paths':files,'silent':True},answers=answers)
+        finally: self.workspace.finish(generation)
+        return {'workspace':studio,'paths':paths,'added':added.get('added'),'objects':added.get('objects'),'names':added.get('names'),'plates':added.get('plates'),'answered':answers.get('given',[])}
     def handle(self, data, headers):
         try: req=json.loads(data)
         except (ValueError,UnicodeDecodeError): return 400,b''
@@ -655,6 +668,7 @@ class Router:
             elif name=='slice_assign': result=self._assign(req,headers,studio,args.get('assign'))
             elif name=='slice_recipes': result={'recipes':recipes.listing()}
             elif name=='slice_recipe': result=self._recipe(req,headers,studio,args.get('recipe'),args.get('options'))
+            elif name=='slice_add_models': result=self._add_models(req,headers,studio,args.get('paths'))
             elif name=='slice_save_project': result=self._save_project(req,headers,studio,args.get('name'))
             elif name=='slice_export_plates': raise WorkspaceError('slice_export_plates is now slice_ready_plates, which numbers plates from 1 and has the Print app check each one.')
             elif name=='slice_close': result=self.workspace.close(self.workspace.slot(studio))

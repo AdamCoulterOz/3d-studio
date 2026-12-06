@@ -58,7 +58,7 @@ class Tests(unittest.TestCase):
         for p in ({},{'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}):
             tools=self.call('tools/list',p)[1]['result']['tools']
             names=[tool['name'] for tool in tools]
-            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_ready_plates','slice_set_setup','slice_assign','slice_recipes','slice_recipe','slice_save_project','slice_close'])
+            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_ready_plates','slice_set_setup','slice_assign','slice_recipes','slice_recipe','slice_add_models','slice_save_project','slice_close'])
             self.assertIn('workspace',tools[0]['inputSchema']['required'])
             self.assertFalse(any(name.startswith('workspace_') for name in names))
             composite=next(tool for tool in tools if tool['name']=='slice_ready_plates')
@@ -76,6 +76,26 @@ class Tests(unittest.TestCase):
         self.assertEqual([item[1]['params']['name'] for item in self.sent],['tool_call','filament_add','preset_select'])
         result,message=self.text('preset_select',{'workspace':WS,'type':'printer','name':'Bambu Lab A1 0.4 nozzle'})
         self.assertTrue(result['isError']); self.assertIn('slice_set_setup',message); self.assertEqual(len(self.sent),3)
+    def test_add_models_imports_workspace_files_and_answers_the_step_prompt(self):
+        (self.folder/'design'/'bracket').mkdir(); (self.folder/'design'/'bracket'/'bracket.step').write_bytes(b'STEP'); (self.folder/'sources'/'a.stl').write_bytes(b'solid')
+        sent=[]
+        def forward(generation, data, headers):
+            call=json.loads(data)['params']; sent.append((call['name'],call['arguments']))
+            value={'ok':True}
+            if call['name']=='project_import': value={'status':'blocked_by_dialog','job':'j3','dialogs':[{'title':'STEP file import parameters','message':'?','buttons':[{'label':'OK'},{'label':'Cancel'}]}]}
+            if call['name']=='app_wait': value={'added':2,'objects':2,'names':['bracket.step','a.stl'],'plates':1,'opened':'models'}
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
+        self.r.forward=forward
+        self.text('slice_open',{'workspace':WS})
+        result,added=self.text('slice_add_models',{'workspace':WS,'paths':['design/bracket/bracket.step','sources/a.stl']})
+        self.assertFalse(result.get('isError'),added)
+        self.assertEqual([added['added'],added['names'],[a['answer'] for a in added['answered']]],[2,['bracket.step','a.stl'],['OK']])
+        files=sent[0][1]['paths']
+        self.assertEqual([sent[0][0],sent[0][1]['silent'],[Path(f).name for f in files]],['project_import',True,['bracket.step','a.stl']])
+        self.assertFalse(any(str(self.studio_root) in f for f in files))
+        self.assertIn(('dialog_answer',{'button':'OK','dialog':{'title':'STEP file import parameters'}}),sent)
+        for bad in ([],['../x.stl'],['sources/missing.stl'],'sources/a.stl'):
+            self.assertTrue(self.text('slice_add_models',{'workspace':WS,'paths':bad})[0]['isError'],bad)
     def test_native_runs_only_on_the_open_studio_workspace(self):
         self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace':WS}})[1]['result']['isError'])
         result,opened=self.text('slice_open',{'workspace':WS,'printer_model':'a1'})
@@ -111,7 +131,7 @@ class Tests(unittest.TestCase):
     def test_instructions_teach_workflow(self):
         instructions=self.call('initialize')[1]['result']['instructions']
         self.assertTrue(instructions.startswith("3D Studio's Slice app"))
-        for name in ('slice_open','slice_take_file','slice_ready_plates','slice_close'): self.assertIn(name,instructions)
+        for name in ('slice_open','slice_take_file','slice_add_models','slice_ready_plates','slice_close'): self.assertIn(name,instructions)
     def test_composite_export_uses_native_export_then_wait_with_native_headers(self):
         sent=[]
         def forward(generation,data,headers):

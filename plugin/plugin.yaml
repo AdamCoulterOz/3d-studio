@@ -45,9 +45,9 @@ skills:
          what the person owns. Plan from that reply, never from remembered facts about a printer.
       4. **Slice.** Slice's `slice_open` with the workspace ID and that setup (the printer's name, or
          `{printer, change}`): Slice reads it from Print and sets the slicer up itself. Then
-         `slice_take_file` with the model's path (for example `design/bracket/bracket.step` or
-         `sources/stand.3mf`) and open the returned file, `slice_assign` to say which filament prints
-         what, slice, and `slice_ready_plates`: it saves each plate as
+         `slice_add_models` with the models' paths (for example `design/bracket/bracket.step` or
+         `sources/stand.stl`), `slice_assign` to say which filament prints what, slice, and
+         `slice_ready_plates`: it saves each plate as
          `slice/<name>-plate-<N>.gcode.3mf` and has Print check it, so the reply already says whether
          the queue will take it and what the person changes on the printer first.
       5. **Queue or print.** Prefer Print's queue: `queue_add` with `studio_workspace`, `studio_path` and `plate`.
