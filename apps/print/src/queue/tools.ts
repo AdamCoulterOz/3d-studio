@@ -6,7 +6,7 @@ import { defaultMaintenance, isDue, maintenanceFor, markMaintenanceDone } from "
 import { buildPlate, nozzleNamed } from "../setup/model.js";
 import { fitReasons, plateDifferences, plateNozzles, plateReasons, type FittedNozzle, type PlateInspection, type PlateReason } from "../setup/validate.js";
 import { rgb, type LibraryReel, type LoadedTray } from "./setup.js";
-import { MAX_JOBS_PER_PRINTER, MAX_QUANTITY, QueueError, findJob, finishJob, newId, queueFor, resetJob, type QueueFilament, type QueueJob, type PrinterEquipment } from "./store.js";
+import { MAX_JOBS_PER_PRINTER, MAX_QUANTITY, FLAG_OPTIONS, MODE_OPTIONS, PRINT_OPTIONS, PRINT_OPTION_MODES, QueueError, findJob, finishJob, newId, queueFor, resetJob, type QueueFilament, type QueueJob, type PrinterEquipment, type PrintOptions } from "./store.js";
 
 /**
  * The print queue's tools. Adding a job never needs the printer to be set up
@@ -43,6 +43,14 @@ export function assertNozzlesFit(printerName: string, job: PlateInspection, fitt
 }
 
 const BED_TYPES = ["textured_plate", "cool_plate", "engineering_plate", "hot_plate", "supertack_plate"];
+const MODE_ARG = (what: string) => ({ type: "string", enum: [...PRINT_OPTION_MODES], description: `${what}: on, off, or auto to let the printer decide.` });
+const PRINT_OPTIONS_ARG = { type: "object", additionalProperties: false, description: "How the print is sent, as Bambu Studio's Send dialog offers it. One left out is decided as that dialog would for this printer.", properties: {
+  bed_leveling: MODE_ARG("Level the bed before the print"),
+  flow_calibration: MODE_ARG("Flow dynamics calibration for the job's filaments before the print"),
+  nozzle_offset_calibration: MODE_ARG("Nozzle offset calibration on a two-nozzle printer"),
+  vibration_calibration: { type: "boolean", description: "Run vibration calibration before the print." },
+  timelapse: { type: "boolean", description: "Record a timelapse." },
+} };
 const printerArg = { type: "string", description: "The configured printer, by name or serial (see list_configured_printers). May be left out when only one printer is configured." };
 
 export const queueTools: Tool[] = [
@@ -112,6 +120,7 @@ export const queueTools: Tool[] = [
         quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "How many copies of this plate to print. Default 1." },
         name: { type: "string", maxLength: 120, description: "What the person will see, such as Bracket plate 2." },
         project: { type: "string", maxLength: 120, description: "The project this plate belongs to." },
+        print_options: PRINT_OPTIONS_ARG,
         project_path: { type: "string", maxLength: 300, description: "Optional: the unsliced project in the same workspace (like slice/bracket.3mf), kept so the job can be sliced again for another setup." },
       } } },
     } },
@@ -126,7 +135,7 @@ export const queueTools: Tool[] = [
   },
   {
     name: "queue_edit",
-    description: "Change one queued job: its quantity (a job whose new quantity is already printed is finished and leaves the queue), its place in the queue, or the sliced file it prints (a new slice is inspected exactly as queue_add does, for example after slicing again for different filament). remove takes the job out of the queue. A job that is starting or printing can only have its quantity changed. Sends nothing to a printer.",
+    description: "Change one queued job: its quantity (a job whose new quantity is already printed is finished and leaves the queue), its place in the queue, its print options, or the sliced file it prints (a new slice is inspected exactly as queue_add does, for example after slicing again for different filament). remove takes the job out of the queue. A job that is starting or printing can only have its quantity changed. Sends nothing to a printer.",
     inputSchema: { type: "object", additionalProperties: false, required: ["job_id"], properties: {
       job_id: { type: "string", description: "The job, from queue_list." },
       quantity: { type: "integer", minimum: 1, maximum: MAX_QUANTITY, description: "New total number of copies; not below the copies already printed." },
@@ -135,6 +144,7 @@ export const queueTools: Tool[] = [
       studio_path: { type: "string", maxLength: 300, description: "A replacement sliced plate in the job's own 3D Studio workspace, like slice/bracket-plate-1-petg.gcode.3mf." },
       plate: { type: "integer", minimum: 1, maximum: 1000, description: "Which plate of the replacement file, counted from 1. Default 1." },
       plate_index: { type: "integer", minimum: 0, description: "The old way to name the plate, counted from 0. Use plate instead." },
+      print_options: PRINT_OPTIONS_ARG,
     } },
   },
   {
@@ -164,6 +174,22 @@ const QUEUE_TOOL_NAMES = new Set(queueTools.map(tool => tool.name));
 export const isQueueTool = (name: string) => QUEUE_TOOL_NAMES.has(name);
 
 const text = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.trim() : undefined;
+/** The print_options a call gives, checked; `current` is what the job has now, so naming one option leaves the others. */
+const printOptionsOf = (value: unknown, label: string, current?: PrintOptions): PrintOptions | undefined => {
+  if (value === undefined) return current;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new QueueError(`${label} is an object of ${PRINT_OPTIONS.join(", ")}.`);
+  const options: Record<string, unknown> = { ...current };
+  for (const [key, chosen] of Object.entries(value)) {
+    if ((MODE_OPTIONS as readonly string[]).includes(key)) {
+      if (!(PRINT_OPTION_MODES as readonly unknown[]).includes(chosen)) throw new QueueError(`${label}.${key} is auto, on or off.`);
+    } else if ((FLAG_OPTIONS as readonly string[]).includes(key)) {
+      if (typeof chosen !== "boolean") throw new QueueError(`${label}.${key} is true or false.`);
+    } else throw new QueueError(`${label}.${key} is not a print option; the options are ${PRINT_OPTIONS.join(", ")}.`);
+    options[key] = chosen;
+  }
+  return Object.keys(options).length ? options as PrintOptions : undefined;
+};
+
 const integer = (value: unknown, fallback: number, min: number, max: number, label: string): number => {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) throw new QueueError(`${label} must be a whole number from ${min} to ${max}.`);
@@ -182,7 +208,7 @@ const plateIndexOf = (entry: { plate?: unknown; plate_index?: unknown }, label: 
 function jobView(job: QueueJob) {
   return {
     id: job.id, name: job.name, project: job.project, plate_index: job.plate_index, state: job.state, detail: job.detail,
-    quantity: job.quantity, printed: job.completed,
+    quantity: job.quantity, printed: job.completed, ...(job.print_options ? { print_options: job.print_options } : {}),
     setup: { nozzle_diameters_mm: job.setup.nozzle_diameters, ...(job.setup.nozzles ? { nozzles: job.setup.nozzles } : {}),
       bed_type: job.setup.bed_type, build_plate: buildPlate(job.setup.bed_type) ?? "unknown", materials: job.setup.materials,
       filaments: job.setup.filaments.map(({ label, tray_info_idx, color, position, nozzle }) => ({ position, label, filament_id: tray_info_idx, color,
@@ -434,6 +460,7 @@ export class QueueTools {
         } else source = await this.fromStudio(entry.studio_workspace, entry.studio_path, label);
         const plateIndex = plateIndexOf(entry, `${label}.`);
         const quantity = integer(entry.quantity, 1, 1, MAX_QUANTITY, `${label}.quantity`);
+        const printOptions = printOptionsOf(entry.print_options, `${label}.print_options`);
         let checked;
         try { checked = await this.check(printer, source, plateIndex); }
         catch (error) { throw new QueueError(`${label} (${source.filename}, plate ${plateIndex}) was refused for ${printer.name}: ${error instanceof Error ? error.message : "inspection failed"}`); }
@@ -444,7 +471,7 @@ export class QueueTools {
           id, name: text(entry.name)?.slice(0, 120) ?? source.filename.replace(/(\.gcode)?\.3mf$/i, ""), project: text(entry.project)?.slice(0, 120) ?? null,
           workspace: studioWorkspace(entry.studio_workspace),
           workspace_path: studioWorkspace(entry.studio_workspace) ? studioPath(entry.studio_path) : null,
-          plate_index: plateIndex, quantity, completed: 0,
+          plate_index: plateIndex, quantity, completed: 0, ...(printOptions ? { print_options: printOptions } : {}),
           file: store.keepFile(id, source.file_path, source.filename, checked.sha256),
           project_file: project ? store.keepFile(id, project.file_path, project.filename, null) : null,
           setup: checked.setup, state: "queued", detail: null, steps: [], setup_token: null, saw_running: false,
@@ -486,7 +513,8 @@ export class QueueTools {
     const printer = this.printerFor(located.serial);
     const active = ["starting", "printing"].includes(located.job.state);
     const replacement = text(args.studio_path) ? await this.fromStudio(located.job.workspace, args.studio_path, "studio_path") : undefined;
-    if (active && (args.remove === true || args.position !== undefined || replacement)) throw new QueueError(`${located.job.name} is ${located.job.state}; only its quantity can change now. Cancel the print on the printer first if it must stop.`);
+    if (active && (args.remove === true || args.position !== undefined || replacement || args.print_options !== undefined)) throw new QueueError(`${located.job.name} is ${located.job.state}; only its quantity can change now. Cancel the print on the printer first if it must stop.`);
+    printOptionsOf(args.print_options, "print_options");
     let checked: Awaited<ReturnType<QueueTools["check"]>> | undefined;
     const plateIndex = plateIndexOf(args, "");
     if (replacement) checked = await this.check(printer, replacement, plateIndex);
@@ -496,7 +524,7 @@ export class QueueTools {
       const found = findJob(state, located.job.id);
       if (!found) throw new QueueError("That job is no longer queued.");
       const { job, queue } = found;
-      if (["starting", "printing"].includes(job.state) && (args.remove === true || args.position !== undefined || kept)) throw new QueueError(`${job.name} has started; only its quantity can change now.`);
+      if (["starting", "printing"].includes(job.state) && (args.remove === true || args.position !== undefined || kept || args.print_options !== undefined)) throw new QueueError(`${job.name} has started; only its quantity can change now.`);
       if (args.remove === true) { finishJob(state, found.serial, job, "removed"); removed = true; return jobView(job); }
       if (args.quantity !== undefined) {
         const quantity = integer(args.quantity, job.quantity, 1, MAX_QUANTITY, "quantity");
@@ -507,6 +535,10 @@ export class QueueTools {
           finishJob(state, found.serial, job, "printed"); removed = true; finished = true;
           return jobView(job);
         }
+      }
+      if (args.print_options !== undefined) {
+        const options = printOptionsOf(args.print_options, "print_options", job.print_options);
+        if (options) job.print_options = options; else delete job.print_options;
       }
       if (kept && checked) {
         job.file = kept; job.plate_index = plateIndex; job.setup = checked.setup; job.workspace_path = studioPath(args.studio_path);
