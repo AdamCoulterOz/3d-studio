@@ -29,6 +29,7 @@ class ExportWorkspace:
         return {'workspace':workspace,'plates':[{'path':'slice/plate-plate-3.gcode.3mf','sha256':'ab','size_bytes':9,'source_plate_index':plates[0],'artifact_plate_index':plates[0]}],'failures':[{'source_plate_index':4,'error':'not sliced'}]}
     def __init__(self,setup=None): self.setup=setup
     def stored_setup(self,workspace): return self.setup
+    def stored_numbers(self,workspace): return None
     def save_project(self,workspace,save,name=None):
         save(9,'/artifacts/x/project.3mf')
         return {'workspace':workspace,'path':'slice/'+(name or 'project')+'.3mf','sha256':'cd','size_bytes':5}

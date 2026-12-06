@@ -76,8 +76,10 @@ def _nozzle_text(value):
     text=f'{value:g}' if isinstance(value,(int,float)) and not isinstance(value,bool) else str(value)
     return text if text in NOZZLES else None
 
-def plan(setup, index):
-    """What to do in the slicer for this setup. Raises SetupError when the slicer cannot be put on it."""
+def plan(setup, index, numbers=None):
+    """What to do in the slicer for this setup. Raises SetupError when the slicer cannot be put on it.
+    `numbers` is {source: filament number} from the setup the project is on now: a source that is still loaded keeps
+    its number, so emptying one source does not renumber the rest."""
     if not isinstance(setup,dict): raise SetupError('setup must be a setup from the Print app')
     model=setup.get('model')
     if model not in ORCA_MODELS: raise SetupError(f'the slicer has no machine for printer model {model!r}')
@@ -102,6 +104,7 @@ def plan(setup, index):
         extruders.append({'extruder':EXTRUDERS[n['nozzle']],'nozzle':n['nozzle'],'material':material,'flow':flow})
     names={n['nozzle'] for n in nozzles}
     filaments=[]; skipped=[]
+    keep={source:number for source,number in (numbers or {}).items() if isinstance(source,str) and isinstance(number,int) and not isinstance(number,bool) and number>=1}
     for source in setup.get('sources') or []:
         if not isinstance(source,dict) or not isinstance(source.get('source'),str): continue
         reel=source.get('reel')
@@ -115,8 +118,19 @@ def plan(setup, index):
         if preset is None:
             skipped.append({'source':source['source'],'reason':f'the slicer has no filament preset for {reel.get("product") or reel.get("material") or "this reel"} on {printer_preset}'}); continue
         colour=reel.get('colour') if isinstance(reel.get('colour'),str) and re.fullmatch(r'#[0-9A-Fa-f]{6}',reel['colour']) else None
-        filaments.append({'filament':len(filaments)+1,'source':source['source'],'nozzle':feeds[0],'extruder':EXTRUDERS[feeds[0]],'preset':preset,
+        filaments.append({'filament':None,'source':source['source'],'nozzle':feeds[0],'extruder':EXTRUDERS[feeds[0]],'preset':preset,
                           'exact_preset':exact,'colour':colour,'reel_id':reel.get('reel_id'),'material':reel.get('material'),'product':reel.get('product')})
+    # Kept numbers first; every other source takes the lowest number nothing holds.
+    taken=set()
+    for filament in filaments:
+        number=keep.get(filament['source'])
+        if number is not None and number not in taken: filament['filament']=number; taken.add(number)
+    free=1
+    for filament in filaments:
+        if filament['filament'] is None:
+            while free in taken: free+=1
+            filament['filament']=free; taken.add(free)
+    filaments.sort(key=lambda f: f['filament'])
     if not filaments: notes.append('No reel in the setup could be loaded as a filament, so the slicer keeps its default filament.')
     return {'machine':(ORCA_MODELS[model],sizes[0]),'printer_preset':printer_preset,'build_plate':bed,'extruders':extruders,
             'filaments':filaments,'skipped':skipped,'notes':notes}
@@ -146,11 +160,13 @@ def steps(planned, nozzle_type=None, have=1):
     if all(flows): printer['nozzle_volume_type']=','.join(flows)
     if printer: calls.append(('settings_set',{'type':'printer','values':printer}))
     for filament in planned['filaments']:
-        if filament['filament']>have: calls.append(('filament_add',{}))
+        while filament['filament']>have: calls.append(('filament_add',{})); have+=1
         calls.append(('preset_select',{'type':'filament','name':filament['preset'],'filament_slot':filament['filament']}))
         if filament['colour']: calls.append(('filament_set_colour',{'filament_slot':filament['filament'],'colour':filament['colour']}))
     if len(planned['extruders'])>1 and planned['filaments']:
-        calls.append(('plate_set_settings',{'values':{'filament_map_mode':'Manual','filament_map':[f['extruder'] for f in planned['filaments']]}}))
+        # One extruder per filament of the project. A filament the setup does not load stays in the project and is given the first extruder.
+        by={f['filament']:f['extruder'] for f in planned['filaments']}
+        calls.append(('plate_set_settings',{'values':{'filament_map_mode':'Manual','filament_map':[by.get(number,1) for number in range(1,have+1)]}}))
     return calls
 
 def summary(planned):

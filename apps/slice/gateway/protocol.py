@@ -279,7 +279,9 @@ class Router:
             try: setup=self.print_app.setup(wanted)
             except PrintRefused as exc: raise WorkspaceError(str(exc)) from exc
             except PrintUnavailable as exc: raise WorkspaceError(f'{exc}. Nothing was changed; try again.') from exc
-            try: planned=setup_plan.plan(setup,self.filaments); before=setup_plan.plan(stored,self.filaments)
+            try:
+                before=setup_plan.plan(stored,self.filaments,self.workspace.stored_numbers(studio))
+                planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
             except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
             if planned['machine']!=before['machine']:
                 raise WorkspaceError(f'this workspace is sliced for {before["machine"][0]} with a {before["machine"][1]} mm nozzle; the new setup needs {planned["machine"][0]} with {planned["machine"][1]} mm. Start a new workspace for that.')
@@ -302,7 +304,7 @@ class Router:
             except WorkspaceError as exc:
                 raise WorkspaceError(f'{exc}. The change is not finished: once that is sorted out, call slice_set_setup with the same setup again.') from exc
             finally: self.workspace.finish(generation)
-            self.workspace.store_setup(studio,setup)
+            self.workspace.store_setup(studio,setup,{f['source']:f['filament'] for f in planned['filaments']})
             now={f['filament']:f for f in planned['filaments']}
             # A filament number changed when it now holds another product, colour, reel, source or nozzle than before,
             # or when the project itself had something else on that number.
@@ -322,7 +324,7 @@ class Router:
         if not isinstance(entries,list) or not entries: raise WorkspaceError('assign is a list of {filament, object or role}')
         setup=self.workspace.stored_setup(studio); known=[]
         if isinstance(setup,dict):
-            try: known=setup_plan.plan(setup,self.filaments)['filaments']
+            try: known=setup_plan.plan(setup,self.filaments,self.workspace.stored_numbers(studio))['filaments']
             except setup_plan.SetupError: known=[]
         generation=self.workspace.authorize(self.workspace.slot(studio))
         try:
