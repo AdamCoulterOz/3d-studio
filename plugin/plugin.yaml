@@ -44,7 +44,7 @@ skills:
          `list_configured_printers`), then `slice_take_file` with the model's path (for example
          `design/bracket/bracket.step` or `sources/stand.3mf`) and open the returned file in Orca. Slice
          for hardware and filament the person owns (Print's `get_print_capabilities`), then
-         `slice_export_plates` saves each plate as `slice/<name>-plate-<N>.gcode.3mf`.
+         `slice_ready_plates` saves each plate as `slice/<name>-plate-<N>.gcode.3mf` and has Print check it.
       4. **Check plates on Print.** `studio_take_file` with the workspace ID and plate path gives Print's
          checked copy; inspect it with `inspect_print_file` for the printer it will run on.
       5. **Queue or print.** Prefer Print's queue: `queue_add` with `studio_workspace` and `studio_path`.

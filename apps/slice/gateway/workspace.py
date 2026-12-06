@@ -174,6 +174,35 @@ class Workspace:
         finally:
             with self.lock:
                 if self.generation==gen and self.state=='exporting': self.state='active'
+    def save_project(self, studio_workspace, save, name=None):
+        """Save the open project and keep a copy in the 3D Studio workspace's slice/ folder.
+
+        ``save`` owns the native save-and-wait interaction, as ``export`` does for plates."""
+        studio=self._studio()
+        if name is not None and (not isinstance(name,str) or not name.strip()): raise WorkspaceError('name must be a short project name, like bracket')
+        stem=safe_name(name.strip() if name else 'project')
+        try: studio.resolve(studio_workspace,'slice/'+stem+'.3mf')
+        except StudioError as exc: raise WorkspaceError(str(exc)) from exc
+        workspace_id=self.slot(studio_workspace)
+        with self.lock:
+            if self.shutting_down or self.state!='active' or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace unavailable or expired')
+            if not secrets.compare_digest(workspace_id,self.workspace_id): raise WorkspaceError('that workspace is not open in the slicer; call slice_open first')
+            if self.active: raise WorkspaceError('workspace has in-flight calls')
+            gen=self.generation; self.state='exporting'
+        artifact=self.backend.artifact_dir(workspace_id)/f'project-{secrets.token_hex(8)}.3mf'
+        try:
+            try: save(gen,str(artifact))
+            except _ExportUnsettled as exc: raise WorkspaceError(f'the project was not saved: {exc}') from exc
+            with self.lock:
+                if self.shutting_down or self.state!='exporting' or self.generation!=gen or self.clock()>=min(self.idle,self.hard): raise WorkspaceError('workspace expired or revoked during the save')
+                try: saved=studio.add_slice(studio_workspace,stem+'.3mf',str(artifact),{'app':'slice','project':True})
+                except (StudioError,OSError) as exc: raise WorkspaceError(f'the project was not saved: {exc}') from exc
+            return dict(saved,workspace=studio_workspace)
+        finally:
+            try: os.unlink(artifact)
+            except FileNotFoundError: pass
+            with self.lock:
+                if self.generation==gen and self.state=='exporting': self.state='active'
     def open(self, workspace_id, printer_model=None, nozzle=None):
         printer=orca_printer(printer_model,nozzle)
         with self.lock:

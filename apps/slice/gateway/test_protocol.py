@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from print_client import PrintUnavailable
 from protocol import HIDDEN_NATIVE, Router
 from studio_store import StudioStore
 from test_studio import make_workspace
@@ -25,7 +26,18 @@ class Backend:
 class ExportWorkspace:
     def export_print_plates(self,workspace,plates,export,remaining=None,name=None):
         export(9,plates[0],'/artifacts/x/generated.gcode.3mf')
-        return {'workspace':workspace,'plates':[{'path':'slice/plate-plate-3.gcode.3mf','source_plate_index':plates[0],'artifact_plate_index':plates[0]}],'failures':[]}
+        return {'workspace':workspace,'plates':[{'path':'slice/plate-plate-3.gcode.3mf','sha256':'ab','size_bytes':9,'source_plate_index':plates[0],'artifact_plate_index':plates[0]}],'failures':[{'source_plate_index':4,'error':'not sliced'}]}
+    def __init__(self,setup=None): self.setup=setup
+    def stored_setup(self,workspace): return self.setup
+    def save_project(self,workspace,save,name=None):
+        save(9,'/artifacts/x/project.3mf')
+        return {'workspace':workspace,'path':'slice/'+(name or 'project')+'.3mf','sha256':'cd','size_bytes':5}
+class Print:
+    def __init__(self,reply): self.reply=reply; self.calls=[]
+    def call(self,tool,arguments):
+        self.calls.append((tool,arguments))
+        if isinstance(self.reply,Exception): raise self.reply
+        return self.reply
 class Tests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(); base=Path(self.temp.name)
@@ -45,11 +57,11 @@ class Tests(unittest.TestCase):
         for p in ({},{'_meta':{'io.modelcontextprotocol/protocolVersion':'2026-07-28'}}):
             tools=self.call('tools/list',p)[1]['result']['tools']
             names=[tool['name'] for tool in tools]
-            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_export_plates','slice_close'])
+            self.assertEqual(names,['slice','tool_call','slice_open','slice_status','slice_take_file','slice_ready_plates','slice_save_project','slice_close'])
             self.assertIn('workspace',tools[0]['inputSchema']['required'])
             self.assertFalse(any(name.startswith('workspace_') for name in names))
-            composite=next(tool for tool in tools if tool['name']=='slice_export_plates')
-            self.assertEqual(composite['inputSchema']['properties']['timeout_s']['maximum'],50)
+            composite=next(tool for tool in tools if tool['name']=='slice_ready_plates')
+            self.assertEqual(composite['inputSchema']['properties']['plates']['items']['minimum'],1)
         self.assertTrue({'print_start','printer_send','print_stop'}<=HIDDEN_NATIVE)
     def test_native_runs_only_on_the_open_studio_workspace(self):
         self.assertTrue(self.call('tools/call',{'name':'slice','arguments':{'workspace':WS}})[1]['result']['isError'])
@@ -86,7 +98,7 @@ class Tests(unittest.TestCase):
     def test_instructions_teach_workflow(self):
         instructions=self.call('initialize')[1]['result']['instructions']
         self.assertTrue(instructions.startswith("3D Studio's Slice app"))
-        for name in ('slice_open','slice_take_file','slice_export_plates','slice_close'): self.assertIn(name,instructions)
+        for name in ('slice_open','slice_take_file','slice_ready_plates','slice_close'): self.assertIn(name,instructions)
     def test_composite_export_uses_native_export_then_wait_with_native_headers(self):
         sent=[]
         def forward(generation,data,headers):
@@ -96,13 +108,52 @@ class Tests(unittest.TestCase):
             return 200,json.dumps({'jsonrpc':'2.0','id':1,'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
         cache={('tools/list',False):{'tools':[]},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':[]}}
         router=Router(ExportWorkspace(),cache,forward)
-        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_export_plates','arguments':{'workspace':WS,'plates':[2]}}}).encode(),{'Mcp-Name':'slice_export_plates'})
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_ready_plates','arguments':{'workspace':WS,'plates':[3]}}}).encode(),{'Mcp-Name':'slice_ready_plates'})
         result=json.loads(body)['result']; self.assertEqual(status,200); self.assertFalse(result.get('isError'))
         self.assertEqual([entry[1]['params']['name'] for entry in sent],['export','wait'])
         self.assertEqual(sent[0][1]['params']['arguments'],{'path':'/artifacts/x/generated.gcode.3mf','format':'sliced_3mf','plates':2,'overwrite':False})
         self.assertEqual(sent[1][1]['params']['arguments'],{'for':'idle','timeout_s':50})
         self.assertEqual([entry[2]['Mcp-Name'] for entry in sent],['export','wait'])
         self.assertEqual([entry[2]['X-Orca-Composite-Timeout-S'] for entry in sent],['105','105'])
+    def ready(self,workspace,print_app,clock=None):
+        def forward(generation,data,headers):
+            request=json.loads(data); name=request['params']['name']
+            value={'path':request['params']['arguments']['path']} if name in ('export','save_project') else {'satisfied':True}
+            return 200,json.dumps({'jsonrpc':'2.0','id':1,'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
+        router=Router(workspace,{},forward,print_app=print_app,**({'clock':clock} if clock else {}))
+        def call(name,arguments):
+            status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':name,'arguments':dict(arguments,workspace=WS)}}).encode(),{})
+            result=json.loads(body)['result']; text=result['content'][0]['text']
+            return text if result.get('isError') else json.loads(text)
+        return call
+    def test_ready_plates_has_print_check_each_saved_plate(self):
+        check={'accepted':False,'reasons':[{'field':'build_plate','file':'smooth_pei','setup':['textured_pei'],'message':'X2D has no smooth plate.'}],'sliced_for':{'build_plate':'smooth_pei'},'differs_from_now':[]}
+        print_app=Print(check)
+        result=self.ready(ExportWorkspace({'printer':'X2D'}),print_app)('slice_ready_plates',{'plates':[3]})
+        self.assertEqual(print_app.calls,[('plate_check',{'printer':'X2D','studio_workspace':WS,'studio_path':'slice/plate-plate-3.gcode.3mf','plate':3})])
+        self.assertEqual(result['plates'],[{'plate':3,'path':'slice/plate-plate-3.gcode.3mf','sha256':'ab','size_bytes':9,'validated':True,'accepted':False,
+            'reasons':check['reasons'],'sliced_for':{'build_plate':'smooth_pei'},'differs_from_now':[]}])
+        self.assertEqual(result['failures'],[{'plate':5,'error':'not sliced'}])
+        self.assertEqual(result['printer'],'X2D')
+    def test_ready_plates_keeps_the_file_when_print_cannot_be_asked(self):
+        for workspace,print_app,words in ((ExportWorkspace({'printer':'X2D'}),Print(PrintUnavailable('the Print app could not be reached')),'could not be reached'),
+                                          (ExportWorkspace(None),Print({}),'without a setup'),(ExportWorkspace({'printer':'X2D'}),None,'not connected')):
+            plate=self.ready(workspace,print_app)('slice_ready_plates',{'plates':[3]})['plates'][0]
+            self.assertEqual((plate['path'],plate['validated']),('slice/plate-plate-3.gcode.3mf',False))
+            self.assertIn(words,plate['note']); self.assertIn('plate_check',plate['note']); self.assertNotIn('accepted',plate)
+        now=[0]; late=Print({'accepted':True})
+        class Slow(ExportWorkspace):
+            def export_print_plates(self,*args,**kwargs):
+                result=super().export_print_plates(*args,**kwargs); now[0]=100; return result
+        plate=self.ready(Slow({'printer':'X2D'}),late,clock=lambda: now[0])('slice_ready_plates',{'plates':[3]})['plates'][0]
+        self.assertFalse(plate['validated']); self.assertEqual(late.calls,[])
+    def test_ready_plates_counts_from_one_and_the_old_name_says_where_it_went(self):
+        call=self.ready(ExportWorkspace({'printer':'X2D'}),Print({}))
+        self.assertIn('from 1',call('slice_ready_plates',{'plates':[0]}))
+        self.assertIn('slice_ready_plates',call('slice_export_plates',{'plates':[0]}))
+    def test_save_project_keeps_the_project_in_the_workspace(self):
+        result=self.ready(ExportWorkspace(),None)('slice_save_project',{'name':'bracket'})
+        self.assertEqual(result['path'],'slice/bracket.3mf')
     def test_composite_deadline_never_starts_a_native_call_after_expiry(self):
         sent=[]
         router=Router(ExportWorkspace(),{},{lambda *args: sent.append(args)},clock=lambda:10)
@@ -148,7 +199,7 @@ class Tests(unittest.TestCase):
         names=['project_export','app_wait']
         cache={('tools/list',False):{'tools':[{'name':name,'inputSchema':{'type':'object','properties':{}}} for name in names]},('initialize',False):{'instructions':'native'},('server/discover',True):{'instructions':'native'},('tools/list',True):{'tools':[]}}
         router=Router(ExportWorkspace(),cache,forward)
-        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_export_plates','arguments':{'workspace':WS,'plates':[2]}}}).encode(),{})
+        status,body=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_ready_plates','arguments':{'workspace':WS,'plates':[3]}}}).encode(),{})
         self.assertEqual(status,200); self.assertFalse(json.loads(body)['result'].get('isError'))
         self.assertEqual([item[0]['params']['name'] for item in sent],['project_export','app_wait'])
 if __name__=='__main__': unittest.main()

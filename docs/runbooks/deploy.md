@@ -58,7 +58,7 @@ Things learned on the way:
    - print: `get_agent_readiness`, `account_status`, a fresh status of each
      printer, and `studio_take_file` on a plate in a workspace's `slice/`.
    - slice: `slice_open` on a workspace, `slice_take_file` of a model, a slice, and
-     `slice_export_plates` saving a plate in `slice/`.
+     `slice_ready_plates` saving a plate in `slice/`.
    - browse: `site_status` and a search.
    - workspace and model: `workspace_list`, and a `model_build` of a small design.
    - studio-web: the site opens and each screen loads without a "not connected" message.
