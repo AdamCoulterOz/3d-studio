@@ -114,7 +114,7 @@ class RecipeToolTests(unittest.TestCase):
         self.rows[1]=dict(self.rows[1],type='PETG',preset='Bambu PETG Matte @BBL X2D 0.4 nozzle'); self.rows.append(dict(self.rows[1],filament_slot=3))
         self.pages={0:([{'index':0,'filament':1}],500),500:([{'index':500,'filament':3}],None)}
         result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
-        self.assertIn('same material as a part',result); self.assertNotIn('settings_set',[name for name,_ in self.sent])
+        self.assertIn('bonds to PETG',result); self.assertNotIn('settings_set',[name for name,_ in self.sent])
         self.assertEqual([args.get('offset',0) for name,args in self.sent if name=='object_list'],[0,500])
         self.pages={0:([{'index':0,'filament':1}],500),500:([{'index':500,'filament':1}],500)}
         self.assertIn('too many objects',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}}))
