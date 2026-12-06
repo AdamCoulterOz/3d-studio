@@ -10,7 +10,7 @@ import { QueueError } from "./store.js";
  * is not evidence of what is installed, which print_3mf checks fresh.
  */
 /** Bed types as tools spell them (textured_plate) and as sliced files do (Textured PEI Plate) name the same plates. */
-function plateKey(value: string | null | undefined): string {
+export function plateKey(value: string | null | undefined): string {
   const text = (value ?? "").trim().toLowerCase();
   if (!text) return "";
   if (text.includes("textured")) return "textured";
@@ -33,20 +33,34 @@ export const samePlate = (a: string | null | undefined, b: string | null | undef
 
 const nozzleSide = (index: number, count: number) => count < 2 ? "" : index === 0 ? " on the right nozzle" : " on the left nozzle";
 
-/** Refuses a job the person has no hardware for. A printer with no recorded equipment accepts anything. */
-export function assertOwned(equipment: PrinterEquipment | undefined, printerName: string, nozzles: number[], bedType: string | null): void {
-  if (!equipment) return;
+/** Why the person has no hardware for a job: a hotend size or build plate that is not owned. A printer with no recorded equipment accepts anything. */
+export function ownedReasons(equipment: PrinterEquipment | undefined, printerName: string, nozzles: number[], bedType: string | null): Array<{ field: string; file: unknown; setup: unknown; message: string }> {
+  if (!equipment) return [];
+  const reasons: Array<{ field: string; file: unknown; setup: unknown; message: string }> = [];
   if (equipment.hotends_mm.length) {
     const spare = [...equipment.hotends_mm];
     for (const size of nozzles) {
       const at = spare.indexOf(size);
-      if (at < 0) throw new QueueError(`${printerName} has no ${size} mm hotend to print this (owned: ${equipment.hotends_mm.join(", ")} mm). Slice it for a size that is owned, or record the new hotend with printer_equipment.`);
+      if (at < 0) {
+        reasons.push({ field: "nozzles.diameter_mm", file: size, setup: [...equipment.hotends_mm],
+          message: `${printerName} has no ${size} mm hotend to print this (owned: ${equipment.hotends_mm.join(", ")} mm). Slice it for a size that is owned, or record the new hotend with printer_equipment.` });
+        break;
+      }
       spare.splice(at, 1);
     }
   }
   if (bedType && equipment.plates.length && !equipment.plates.some(plate => samePlate(plate, bedType))) {
-    throw new QueueError(`${printerName} has no ${plateName(bedType)} (owned: ${equipment.plates.map(plateName).join(", ")}). Slice it for a plate that is owned, or record the new plate with printer_equipment.`);
+    reasons.push({ field: "build_plate", file: BUILD_PLATE_NAMES[plateKey(bedType)] ?? bedType, setup: equipment.plates.map(plate => BUILD_PLATE_NAMES[plateKey(plate)] ?? plate),
+      message: `${printerName} has no ${plateName(bedType)} (owned: ${equipment.plates.map(plateName).join(", ")}). Slice it for a plate that is owned, or record the new plate with printer_equipment.` });
   }
+  return reasons;
+}
+const BUILD_PLATE_NAMES: Record<string, string> = { textured: "textured_pei", hot: "smooth_pei", engineering: "engineering", cool: "cool", supertack: "supertack" };
+
+/** Refuses a job the person has no hardware for. */
+export function assertOwned(equipment: PrinterEquipment | undefined, printerName: string, nozzles: number[], bedType: string | null): void {
+  const [reason] = ownedReasons(equipment, printerName, nozzles, bedType);
+  if (reason) throw new QueueError(reason.message);
 }
 
 /** What has to be swapped on the printer for this job, from the last known fitted hardware. */

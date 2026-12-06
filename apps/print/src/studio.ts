@@ -25,6 +25,8 @@ import { DryingController } from "./drying/controller.js";
 import { readPrinter } from "./drying/reading.js";
 import { DryingError, DryingStore } from "./drying/store.js";
 import { DRYING_COMMAND_EVENT, DRYING_EVENT, dryingTools, handleDryingTool, isDryingTool } from "./drying/tools.js";
+import { SetupError, handlePrinterSetup, isSetupTool, setupTools } from "./setup/tools.js";
+import { matchFilamentLibrary } from "bambu-printer-mcp/dist/filament-library.js";
 import { STUDIO_ANNOTATIONS } from "./annotations.js";
 import { createPrintWeb, readLive, type WebPrinter } from "./web.js";
 import { WorkspaceStore } from "@studio/workspace-store";
@@ -52,7 +54,7 @@ export class Studio implements ServerExtension {
   }
 
   tools(): Tool[] {
-    return ([...queueTools, ...dryingTools, ...(this.studioFiles ? studioFileTools : [])] as Tool[]).map(tool => ({ ...tool, annotations: { ...STUDIO_ANNOTATIONS[tool.name], ...tool.annotations } }));
+    return ([...setupTools, ...queueTools, ...dryingTools, ...(this.studioFiles ? studioFileTools : [])] as Tool[]).map(tool => ({ ...tool, annotations: { ...STUDIO_ANNOTATIONS[tool.name], ...tool.annotations } }));
   }
 
   async handle(name: string, args: Record<string, unknown>, context: { signal: AbortSignal }): Promise<Record<string, unknown>> {
@@ -63,6 +65,10 @@ export class Studio implements ServerExtension {
     if (name === "studio_take_file" && this.studioFiles) {
       try { return { ...(await this.studioFiles.take(args.studio_workspace, args.studio_path)) }; }
       catch (error) { throw new Error(error instanceof StudioFileError ? error.message : `Print could not take that file: ${messageOf(error)}`); }
+    }
+    if (isSetupTool(name)) {
+      try { return await handlePrinterSetup(args, this.setupPorts()); }
+      catch (error) { throw new Error(error instanceof SetupError || error instanceof QueueError ? error.message : `Print could not read that setup: ${messageOf(error)}`); }
     }
     if (isQueueTool(name) && this.queueTools) {
       try { return await this.queueTools.handle(name, args, context.signal); }
@@ -151,6 +157,30 @@ export class Studio implements ServerExtension {
       location: spool.reported_location?.device_name ? { device_name: spool.reported_location.device_name } : null }));
     this.libraryCache = { at: Date.now(), spools };
     return spools;
+  }
+
+  private setupPorts() {
+    return {
+      printer: (wanted: unknown) => {
+        if (!this.queueTools) throw new SetupError("Print has no printers set up.");
+        return this.queueTools.printerFor(wanted);
+      },
+      report: async (printer: { serial: string }) => {
+        const status = await this.server.readTool("get_printer_status", { printer: printer.serial, detail: "full" });
+        if (status.connected === false || !status.raw || typeof status.raw !== "object") throw new Error("The printer could not be read.");
+        return status.raw as Record<string, any>;
+      },
+      nozzles: (report: Record<string, any>) => {
+        try { return reportedNozzles(report).map(nozzle => ({ id: nozzle.index, diameter_mm: nozzle.diameter, material: nozzle.type, flow: nozzle.flow })); }
+        catch { return undefined; }
+      },
+      equipment: (printer: { serial: string }) => this.queue?.store.read().equipment[printer.serial],
+      library: () => this.library(),
+      reelIds: (spools: Array<Record<string, any>>, tagIds: string[]) => {
+        const matches = matchFilamentLibrary(spools as any, tagIds.map(tray_uuid => ({ tray_uuid })));
+        return new Map(tagIds.flatMap((id, index) => matches[index].status === "matched" ? [[id.toUpperCase(), matches[index].spool_id as string] as const] : []));
+      },
+    };
   }
 
   private async live(printer: PrinterRef): Promise<{ state: string | null; nozzles: number[] | null }> {

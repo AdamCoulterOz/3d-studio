@@ -82,7 +82,7 @@ mcp:
       - **Material suitability:** is the recommended material right for the use? PLA creeps under steady load and softens in heat (a hot car, near a heater). PETG is tougher and slightly flexible. ASA or ABS suits outdoor and hot spots. TPU suits grips and parts that must bend. A spring or snap feature designed for PETG may crack in PLA.
       - **Ergonomics:** is it comfortable and safe to use as intended? Check grip size, sharp or exposed edges, how much force it takes, one-handed use, and whether it matches the person's hand or setup.
       - **Demonstrated function:** has someone shown it working for its real job (photo, video or a clear comment), ideally after real use? A render or "printed fine" is not proof it works.
-      - **Fits our printers:** check the bed size, nozzle, material and whether an AMS is needed against the printer you'd use. Confirm the current equipment with `list_configured_printers`, `printer_equipment` or `get_print_capabilities`. At the time of writing, the X2D has 0.2, 0.4 and 0.6 hotends with textured and engineering plates, and the A1 has a single 0.4 hotend with a textured plate. A MakerWorld profile made for another printer or nozzle still needs re-slicing for ours.
+      - **Fits our printers:** check the bed size, nozzle, material and whether an AMS is needed against the printer you'd use. Read what each printer has and could be given from the Print app's `printer_setup` (`view: possible`). A MakerWorld profile made for another printer or nozzle still needs re-slicing for ours.
 
       ### 5. Decide
 
