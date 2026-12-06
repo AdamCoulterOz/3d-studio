@@ -410,6 +410,13 @@ class OpenTests(unittest.TestCase):
         self.assertTrue(any('painted' in note for note in result['move_notes'])); self.assertTrue(any('its own support_filament' in note for note in result['move_notes']))
         self.assertEqual(self.w.stored_setup(WS),a1); self.assertIsNone(self.w.stored_move(WS))
         self.assertEqual(len(self.rows),2)
+    def test_a_workspace_opened_again_says_what_it_was_set_up_for(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        self.w.close(self.w.slot(WS)); again,text=self.open(router,{})
+        self.assertIsNone(text)
+        self.assertEqual(again['setup'],first['setup']); self.assertEqual(again['filaments'],first['filaments'])
+        named,_=self.open(router,{'setup':'X2D'})
+        self.assertFalse(named['setup_applied']); self.assertEqual(named['filaments'],first['filaments'])
     def test_a_second_dialog_the_wait_does_not_report_is_still_answered(self):
         # Seen on the real slicer: after the printer's dialog is answered, the wait for the switch says "running" while
         # the process dialog is up; only the app's state shows it.
