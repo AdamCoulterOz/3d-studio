@@ -183,8 +183,10 @@ function jobView(job: QueueJob) {
   return {
     id: job.id, name: job.name, project: job.project, plate_index: job.plate_index, state: job.state, detail: job.detail,
     quantity: job.quantity, printed: job.completed,
-    setup: { nozzle_diameters_mm: job.setup.nozzle_diameters, bed_type: job.setup.bed_type, materials: job.setup.materials,
-      filaments: job.setup.filaments.map(({ label, tray_info_idx, color, position }) => ({ position, label, filament_id: tray_info_idx, color })),
+    setup: { nozzle_diameters_mm: job.setup.nozzle_diameters, ...(job.setup.nozzles ? { nozzles: job.setup.nozzles } : {}),
+      bed_type: job.setup.bed_type, build_plate: buildPlate(job.setup.bed_type) ?? "unknown", materials: job.setup.materials,
+      filaments: job.setup.filaments.map(({ label, tray_info_idx, color, position, nozzle }) => ({ position, label, filament_id: tray_info_idx, color,
+        ...(nozzle != null ? { nozzle: nozzleNamed(job.setup.model, nozzle) ?? null } : {}) })),
       estimate_minutes: job.setup.estimate.minutes, estimate_grams: job.setup.estimate.grams },
     steps: job.steps.map(step => step.text),
     can_be_resliced: job.project_file !== null, sha256: job.file.sha256, added_at: job.added_at, started_at: job.started_at,
@@ -369,7 +371,8 @@ export class QueueTools {
     if (reasons.length || !inspection) throw new QueueError(reasons[0]?.message ?? "inspection failed");
     return {
       sha256: inspection.sha256,
-      setup: { model: printer.model, nozzle_diameters: inspection.nozzle_diameters, bed_type: inspection.bed_type, materials: inspection.materials,
+      setup: { model: printer.model, nozzle_diameters: inspection.nozzle_diameters, nozzles: plateNozzles(printer.model, inspection),
+        bed_type: inspection.bed_type, materials: inspection.materials,
         filaments: filaments.map(filament => {
           const nozzle = inspection.filament_nozzles?.[filament.position];
           return { ...filament, label: this.ports.filamentLabel(filament), nozzle: nozzle === 0 || nozzle === 1 ? nozzle : null };

@@ -306,6 +306,35 @@ test("an external spool is only matched to a filament sliced for the nozzle it f
   assert.deepEqual(planSetup([{ ...white, nozzle: 0 }], [tray(2, "GFG02", "PETG", "FFFFFFFF")]).ams_slots, [2]);
 });
 
+test("an AMS tray is only matched to a filament sliced for the nozzle its AMS feeds", () => {
+  const fed = (slot, nozzle) => ({ ...tray(slot, "GFG02", "PETG", "FFFFFFFF"), label: slot === 128 ? "AMS HT" : `AMS 1 slot ${slot + 1}`, nozzle });
+  // The AMS feeds the left nozzle (1) and the AMS HT the right (0), as on the X2D.
+  const trays = [fed(0, 1), fed(128, 0)];
+  assert.deepEqual(planSetup([{ ...white, nozzle: 1 }], trays).ams_slots, [0]);
+  assert.deepEqual(planSetup([{ ...white, nozzle: 0 }], trays).ams_slots, [128]);
+  // The reel is loaded, but where it cannot reach the nozzle the plate prints it from: the person is told to move it.
+  const wrongFeed = planSetup([{ ...white, nozzle: 0 }], [fed(0, 1)]);
+  assert.equal(wrongFeed.ams_slots, null);
+  assert.match(wrongFeed.steps[0].text, /prints from the right nozzle, and AMS 1 slot 1 \(.*\) feeds the other one: move the reel/);
+  assert.equal(planSetup([{ ...white, nozzle: 0 }], [fed(0, 1)], { useLoaded: true }).needs_reslice, true);
+  // Nothing of the kind is loaded: the step says where it has to go.
+  assert.match(planSetup([{ ...white, nozzle: 1 }], [{ ...fed(128, 0), tray_info_idx: "GFA00", tray_type: "PLA" }]).steps[0].text, /an AMS that feeds that nozzle or on the left external spool/);
+  // A filament with no known nozzle may take any AMS tray.
+  assert.deepEqual(planSetup([white], trays).ams_slots, [0]);
+});
+
+test("a job that names its nozzles asks for a hotend swap on the nozzle it means", () => {
+  const equipment = { hotends_mm: [0.4, 0.4, 0.2], installed_hotends_mm: [0.4, 0.4], plates: ["textured_plate"], installed_plate: "textured_plate", accessories: [] };
+  // On the X2D the left nozzle is the printer's nozzle 1, so its size is the second one the printer lists.
+  const named = job("j", { setup: { ...job("j").setup, model: "x2d", nozzle_diameters: [0.2, 0.4], nozzles: [{ nozzle: "left", diameter_mm: 0.2 }, { nozzle: "right", diameter_mm: 0.4 }] } });
+  assert.deepEqual(hardwareSteps(equipment, named, [0.4, 0.4]).map(step => step.text), ["Fit the 0.2 mm hotend on the left nozzle (0.4 mm is fitted)."]);
+  assert.deepEqual(hardwareSteps(equipment, named, [0.4, 0.2]), []);
+  // A plate that uses one nozzle says nothing about the other.
+  const one = job("k", { setup: { ...job("k").setup, model: "x2d", nozzle_diameters: [0.4], nozzles: [{ nozzle: "left", diameter_mm: 0.4 }] } });
+  assert.deepEqual(hardwareSteps(equipment, one, [0.2, 0.4]), []);
+  assert.match(hardwareSteps(equipment, one, [0.4, 0.2])[0].text, /0\.4 mm hotend on the left nozzle \(0\.2 mm is fitted\)/);
+});
+
 test("lowering a job's quantity to what is already printed finishes it", async t => {
   const { dispatcher, world, head, store } = await harness(t, [job("a", { quantity: 2, completed: 1 }), job("b")]);
   await dispatcher.tick();

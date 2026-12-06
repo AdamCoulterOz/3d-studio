@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { hardwareSteps, maintenanceFor, maintenanceSteps, markMaintenanceDone, recordPrint, setupSteps, isDue } from "./equipment.js";
 import type { QueueCommand, QueueNotification } from "./home-assistant.js";
+import { nozzleId, nozzleLayout } from "../setup/model.js";
 import { planSetup, stepsText, type LibraryReel, type LoadedTray } from "./setup.js";
 import { QueueError, QueueStore, finishJob, newId, queueFor, resetJob, type PrinterQueue, type QueueJob, type QueueState, type SetupStep } from "./store.js";
 
@@ -14,6 +15,19 @@ import { QueueError, QueueStore, finishJob, newId, queueFor, resetJob, type Prin
  * unknown, and counts a copy as printed only after it saw the printer working
  * on it and then reach FINISH.
  */
+/** The size on each nozzle, by the printer's own numbers, once this job has printed: the sizes the job names, the rest as they were. */
+function fittedAfter(job: QueueJob, before: number[] | null): number[] | null {
+  const named = job.setup.nozzles;
+  if (!named?.length) return [...job.setup.nozzle_diameters];
+  const count = nozzleLayout(job.setup.model).length;
+  const sizes: Array<number | undefined> = Array.from({ length: count }, (_, id) => before?.length === count ? before[id] : undefined);
+  for (const nozzle of named) {
+    const id = nozzleId(job.setup.model, nozzle.nozzle);
+    if (id !== undefined && id < count) sizes[id] = nozzle.diameter_mm;
+  }
+  return sizes.every(size => size !== undefined) ? sizes as number[] : before;
+}
+
 export interface PrinterRef { name: string; serial: string; model: string }
 
 export type PrintResult = { ok: true } | { ok: false; outcome: "not-sent" | "rejected" | "unknown"; message: string };
@@ -359,7 +373,7 @@ export class QueueDispatcher {
             job.started_at = new Date(this.now()).toISOString();
             const equipment = state.equipment[printer.serial];
             if (equipment) {
-              equipment.installed_hotends_mm = [...job.setup.nozzle_diameters];
+              equipment.installed_hotends_mm = fittedAfter(job, equipment.installed_hotends_mm);
               if (job.setup.bed_type) equipment.installed_plate = job.setup.bed_type;
             }
           });

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { reportedNozzles } from "bambu-printer-mcp/dist/safety/printer-state.js";
-import { buildPlate, currentSetup, nozzleId, possibleSetup, sourceName, sourceTray, targetSetup } from "../dist/setup/model.js";
+import { buildPlate, currentSetup, nozzleId, possibleSetup, sourceName, sourceTray, targetSetup, trayFeeds } from "../dist/setup/model.js";
 import { SetupError, handlePrinterSetup, libraryReel, setupTools } from "../dist/setup/tools.js";
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -201,4 +201,12 @@ test("printer_setup answers current, possible and a change from one reading", as
 
 test("the tool's words name nothing of how the printer reports itself", () => {
   assert.doesNotMatch(JSON.stringify(setupTools), /tray|extruder|index|serial|rfid|deputy/i);
+});
+
+test("each AMS tray's nozzle is read from where the printer says the unit is plugged in", () => {
+  const report = { ams: { ams: [{ id: "0", info: "11002103" }, { id: "128", info: "10002004" }, { id: "1" }] } };
+  assert.deepEqual([...trayFeeds("x2d", report)], [[0, 1], [1, 1], [2, 1], [3, 1], [128, 0]]);
+  // A one-nozzle printer has nothing to tell apart.
+  assert.equal(trayFeeds("a1", report).size, 0);
+  assert.equal(trayFeeds("x2d", {}).size, 0);
 });
