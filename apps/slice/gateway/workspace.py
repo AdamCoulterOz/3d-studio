@@ -81,10 +81,12 @@ class Workspace:
     def _pending_file(self, studio_workspace):
         return self._setup_file(studio_workspace).with_name('setup.pending')
     def setup_pending(self, studio_workspace):
-        """True while a setup was started on this workspace and did not finish, so it must be applied again."""
-        return self._pending_file(studio_workspace).exists()
-    def mark_setup_pending(self, studio_workspace):
-        path=self._pending_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700); path.write_text('')
+        """The machine (preset, nozzle) of a setup that was started on this workspace and did not finish; None otherwise."""
+        try: value=json.loads(self._pending_file(studio_workspace).read_text())
+        except (OSError,ValueError): return None
+        return value if isinstance(value,list) else None
+    def mark_setup_pending(self, studio_workspace, machine):
+        path=self._pending_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700); path.write_text(json.dumps(list(machine)))
     def has_checkpoint(self, studio_workspace):
         workspace_id=self.slot(studio_workspace)
         return bool(self.backend.exists(workspace_id) and self.backend.describe(workspace_id).get('has_checkpoint'))
@@ -95,7 +97,7 @@ class Workspace:
     def is_fresh(self, studio_workspace):
         """True for a workspace with no setup yet that the slicer has never checkpointed, or whose first setup did not finish."""
         if self.stored_setup(studio_workspace) is not None: return False
-        return self.setup_pending(studio_workspace) or not self.has_checkpoint(studio_workspace)
+        return self.setup_pending(studio_workspace) is not None or not self.has_checkpoint(studio_workspace)
     def take_file(self, studio_workspace, path):
         """Copies a workspace file next to the open slicer workspace for Orca to open or import."""
         workspace_id=self.slot(studio_workspace)

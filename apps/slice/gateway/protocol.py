@@ -172,9 +172,12 @@ class Router:
         if args.get('printer_model') is not None or args.get('nozzle') is not None: raise WorkspaceError('pass setup, or printer_model and nozzle, not both')
         slot=self.workspace.slot(studio)
         stored=self.workspace.stored_setup(studio)
-        if stored is not None or not self.workspace.is_fresh(studio):
-            # A workspace that has been worked on keeps what it was set up for: re-applying would drop its filament choices.
-            result=self.workspace.open_studio(studio)
+        pending=self.workspace.setup_pending(studio)
+        running=self.workspace.is_open(studio)
+        if stored is not None or not self.workspace.is_fresh(studio) or (running and pending is None):
+            # A workspace that has been worked on keeps what it was set up for: re-applying would drop its filament choices,
+            # and one opened by hand may be on another machine.
+            result={'workspace':studio} if running else self.workspace.open_studio(studio)
             return dict(result,setup=stored,setup_applied=False,
                         note='This workspace was opened before and keeps its own setup and filaments.' if stored is not None
                         else 'This workspace was opened before without a setup; its printer and filaments are as it was left.')
@@ -185,11 +188,13 @@ class Router:
         try: planned=setup_plan.plan(setup,self.filaments)
         except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
         model=next(key for key,name in ORCA_MODELS.items() if name==planned['machine'][0])
+        if pending is not None and pending!=list(planned['machine']):
+            raise WorkspaceError(f'this workspace was started for {pending[0]} with a {pending[1]} mm nozzle and that setup did not finish; call slice_open with that setup again, or use a new workspace for another printer')
         # A setup that stopped part way is finished on the slicer as it stands: still running, or from its checkpoint.
-        if self.workspace.is_open(studio): result={'workspace':studio}
+        if running: result={'workspace':studio}
         elif self.workspace.has_checkpoint(studio): result=self.workspace.open_studio(studio)
         else: result=self.workspace.open_studio(studio,model,planned['machine'][1])
-        self.workspace.mark_setup_pending(studio)
+        self.workspace.mark_setup_pending(studio,planned['machine'])
         generation=self.workspace.authorize(slot)
         try:
             read=self._native_call(generation,request,headers,'settings_get',{'keys':['nozzle_type']})

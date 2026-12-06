@@ -219,13 +219,13 @@ class OpenTests(unittest.TestCase):
         router=self.router(FakePrint(x2d_setup())); self.fail_on='filament_set_colour'
         _,text=self.open(router,{'setup':'X2D'})
         self.assertIn('call slice_open with the same setup again',text)
-        self.assertTrue(self.w.setup_pending(WS)); self.assertEqual(self.w.state,'active')
+        self.assertEqual(self.w.setup_pending(WS),['Bambu Lab X2D','0.4']); self.assertEqual(self.w.state,'active')
         # Asked again while the slicer is still open: nothing is opened twice and no filament is added twice.
         self.fail_on=None; self.sent.clear()
         result,_=self.open(router,{'setup':'X2D'})
         self.assertTrue(result['setup_applied']); self.assertEqual(self.filaments,3)
         self.assertEqual([name for name,_ in self.sent].count('filament_add'),2)
-        self.assertFalse(self.w.setup_pending(WS)); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
+        self.assertIsNone(self.w.setup_pending(WS)); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
     def test_a_setup_that_stopped_is_still_applied_after_the_workspace_was_closed(self):
         router=self.router(FakePrint(x2d_setup())); self.fail_on='plate_set_settings'
         self.open(router,{'setup':'X2D'}); self.w.close(self.w.slot(WS))
@@ -234,6 +234,18 @@ class OpenTests(unittest.TestCase):
         result,_=self.open(router,{'setup':'X2D'})
         self.assertTrue(result['setup_applied']); self.assertNotIn('filament_add',[name for name,_ in self.sent])
         self.assertEqual(self.w.stored_setup(WS),x2d_setup())
+    def test_a_workspace_opened_by_hand_is_not_given_a_setup_for_another_machine(self):
+        router=self.router(FakePrint(x2d_setup()))
+        self.open(router,{'printer_model':'a1'}); self.sent.clear()
+        result,_=self.open(router,{'setup':'X2D'})
+        self.assertFalse(result['setup_applied']); self.assertIsNone(result['setup'])
+        self.assertEqual(self.sent,[]); self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertIsNone(self.w.stored_setup(WS))
+    def test_an_unfinished_setup_is_not_finished_for_another_machine(self):
+        router=self.router(FakePrint(x2d_setup())); self.fail_on='plate_set_settings'
+        self.open(router,{'setup':'X2D'}); self.fail_on=None
+        router.print_app=FakePrint(dict(x2d_setup(),nozzles=[dict(n,diameter_mm=0.6) for n in x2d_setup()['nozzles']]))
+        _,text=self.open(router,{'setup':'X2D'})
+        self.assertIn('did not finish',text); self.assertIsNone(self.w.stored_setup(WS))
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)
