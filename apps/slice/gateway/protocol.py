@@ -282,7 +282,10 @@ class Router:
                 items={i.get('key'):i for i in read.get('items') or [] if isinstance(i,dict)}
                 # The project may have been replaced since (project_open), so the machine it is on now is read, not assumed.
                 model=str((items.get('printer_model') or {}).get('value') or '')
-                size=str((items.get('nozzle_diameter') or {}).get('value') or '').split(',')[0].strip()
+                value=(items.get('nozzle_diameter') or {}).get('value')
+                # Every nozzle counts: a setup is planned with one size on all of them, so a project with any other size is another machine.
+                sizes=sorted({str(part).strip() for part in (value if isinstance(value,list) else str(value or '').split(','))})
+                size='/'.join(sizes)
                 if (model,size)!=tuple(planned['machine']):
                     raise _WrongMachine(f'the project in the slicer is on {model or "an unknown printer"} with a {size or "?"} mm nozzle, not {planned["machine"][0]} with {planned["machine"][1]} mm. Nothing was changed; start a new workspace for the new setup.')
                 item=items.get('nozzle_type')

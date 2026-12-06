@@ -317,6 +317,12 @@ class OpenTests(unittest.TestCase):
         _,text=self.set_setup(router,'X2D')
         self.assertIn('is on Bambu Lab A1',text); self.assertIn('Nothing was changed',text)
         self.assertEqual([name for name,_ in self.sent],['settings_get'])
+    def test_set_setup_counts_every_nozzle_of_the_project(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.machine=('Bambu Lab X2D','0.4,0.6'); self.sent.clear()
+        _,text=self.set_setup(router,'X2D')
+        self.assertIn('0.4/0.6 mm nozzle',text); self.assertIn('Nothing was changed',text)
+        self.assertEqual([name for name,_ in self.sent],['settings_get'])
     def test_set_setup_refuses_another_machine_and_a_workspace_without_a_setup(self):
         router=self.router(FakePrint(x2d_setup()))
         _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)
