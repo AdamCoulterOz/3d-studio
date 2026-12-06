@@ -20,7 +20,8 @@ PRINT_CHECK_SECONDS=35
 # Pages of 500 objects read before a check of the whole project gives up.
 OBJECT_PAGES=40
 # Dialogs in a row one slicer call may raise and have answered for it.
-DIALOG_ROUNDS=5
+DIALOG_ROUNDS=8
+DIALOG_WAIT_SECONDS=5
 class _SlicerRefused(WorkspaceError):
     """The slicer answered a call with a refusal: the call did nothing."""
 # The pinned Orca MCP build rejects native `wait` requests over 50 seconds.
@@ -194,12 +195,17 @@ class Router:
         if blocked_ok: return value if isinstance(value,dict) else {}
         job=None
         for _ in range(DIALOG_ROUNDS):
-            if not isinstance(value,dict) or value.get('status')!='blocked_by_dialog': break
+            status=value.get('status') if isinstance(value,dict) else None
+            # A job waiting behind a further dialog is reported by the wait as still running, not as blocked.
+            if status!='blocked_by_dialog' and not (status=='running' and job is not None): break
             dialogs=[d for d in value.get('dialogs') or [] if isinstance(d,dict)]
             if isinstance(value.get('job'),str): job=value['job']
             if answers and job and not dialogs:
-                # A wait that stopped on a further dialog may not list it; the app's state does.
+                # A wait that stopped on a further dialog does not list it; the app's state does.
                 dialogs=[d for d in self._native_call(generation,request,headers,'app_state',{}).get('dialogs') or [] if isinstance(d,dict)]
+            if status=='running' and not dialogs:
+                value=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':job,'timeout_s':DIALOG_WAIT_SECONDS},blocked_ok=True)
+                continue
             if not answers or not dialogs or job is None or any(d.get('title') not in answers for d in dialogs):
                 raise WorkspaceError(f'the slicer opened a dialog during {native}; answer it with dialog_answer')
             for dialog in dialogs:
@@ -210,7 +216,7 @@ class Router:
                 if button is None: raise WorkspaceError(f'the slicer opened a dialog during {native} with none of the expected buttons; answer it with dialog_answer')
                 self._native_call(generation,request,headers,'dialog_answer',{'button':button,'dialog':{'title':dialog['title']}})
                 answers.setdefault('given',[]).append({'dialog':dialog['title'],'message':dialog.get('message'),'answer':button})
-            value=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':job,'timeout_s':30},blocked_ok=True)
+            value=self._native_call(generation,request,headers,'app_wait',{'for':'job','job':job,'timeout_s':DIALOG_WAIT_SECONDS},blocked_ok=True)
         if job is not None and isinstance(value,dict) and value.get('status') in ('running','blocked_by_dialog'):
             raise WorkspaceError(f'the slicer did not finish {native} after its dialog was answered; read app_state')
         return value if isinstance(value,dict) else {}
