@@ -129,8 +129,9 @@ def nozzle_type_value(current, variants, extruders):
         if number in by and values[position]!=by[number]: values[position]=by[number]; changed=True
     return ','.join(values) if changed else None
 
-def steps(planned, nozzle_type=None):
-    """The slicer calls, in order, as (tool, arguments). `nozzle_type` is the settings_get item for that key, read first."""
+def steps(planned, nozzle_type=None, have=1):
+    """The slicer calls, in order, as (tool, arguments). `nozzle_type` is the settings_get item for that key, read first;
+    `have` is how many filaments the project holds now, so running the steps again adds none twice."""
     calls=[]
     if planned['build_plate']: calls.append(('project_set_settings',{'values':{'curr_bed_type':planned['build_plate']}}))
     printer={}
@@ -141,7 +142,7 @@ def steps(planned, nozzle_type=None):
     if all(flows): printer['nozzle_volume_type']=','.join(flows)
     if printer: calls.append(('settings_set',{'type':'printer','values':printer}))
     for filament in planned['filaments']:
-        if filament['filament']>1: calls.append(('filament_add',{}))
+        if filament['filament']>have: calls.append(('filament_add',{}))
         calls.append(('preset_select',{'type':'filament','name':filament['preset'],'filament_slot':filament['filament']}))
         if filament['colour']: calls.append(('filament_set_colour',{'filament_slot':filament['filament'],'colour':filament['colour']}))
     if len(planned['extruders'])>1 and planned['filaments']:

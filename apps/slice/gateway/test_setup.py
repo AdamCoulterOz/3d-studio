@@ -167,12 +167,13 @@ class OpenTests(unittest.TestCase):
         (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
-        self.fail_on=None
+        self.fail_on=None; self.filaments=1
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments']))
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
-        value={'items':[NOZZLE_TYPE]} if call['name']=='settings_get' else {'ok':True}
+        if call['name']=='filament_add': self.filaments+=1
+        value={'items':[NOZZLE_TYPE]} if call['name']=='settings_get' else {'items':[],'total':self.filaments} if call['name']=='filament_list' else {'ok':True}
         return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
     def router(self, print_app): return Router(self.w,self.cache,self.forward,studio_root=self.studio_root,print_app=print_app,filaments=self.index)
     def open(self, router, arguments):
@@ -184,7 +185,7 @@ class OpenTests(unittest.TestCase):
         result,_=self.open(self.router(print_app),{'setup':'X2D'})
         self.assertEqual(print_app.asked,['X2D'])
         self.assertEqual(self.backend.printer,('Bambu Lab X2D','0.4'))
-        self.assertEqual([name for name,_ in self.sent],['settings_get','project_set_settings','settings_set','preset_select','filament_set_colour','filament_add','preset_select','filament_set_colour','filament_add','preset_select','filament_set_colour','plate_set_settings'])
+        self.assertEqual([name for name,_ in self.sent],['settings_get','filament_list','project_set_settings','settings_set','preset_select','filament_set_colour','filament_add','preset_select','filament_set_colour','filament_add','preset_select','filament_set_colour','plate_set_settings'])
         self.assertTrue(result['setup_applied'])
         self.assertEqual(result['setup'],x2d_setup())
         self.assertEqual(result['filaments'][1],{'filament':2,'source':'ams1.slot4','nozzle':'left','material':'PLA','product':'PLA Matte','colour':'#F99963','reel_id':'reel-orange'})
@@ -214,6 +215,25 @@ class OpenTests(unittest.TestCase):
         _,text=self.open(self.router(FakePrint(x2d_setup())),{'setup':'X2D'})
         self.assertIn('the slicer refused preset_select: no such preset',text)
         self.assertIsNone(self.w.stored_setup(WS))
+    def test_a_setup_that_stopped_part_way_is_finished_by_asking_again(self):
+        router=self.router(FakePrint(x2d_setup())); self.fail_on='filament_set_colour'
+        _,text=self.open(router,{'setup':'X2D'})
+        self.assertIn('call slice_open with the same setup again',text)
+        self.assertTrue(self.w.setup_pending(WS)); self.assertEqual(self.w.state,'active')
+        # Asked again while the slicer is still open: nothing is opened twice and no filament is added twice.
+        self.fail_on=None; self.sent.clear()
+        result,_=self.open(router,{'setup':'X2D'})
+        self.assertTrue(result['setup_applied']); self.assertEqual(self.filaments,3)
+        self.assertEqual([name for name,_ in self.sent].count('filament_add'),2)
+        self.assertFalse(self.w.setup_pending(WS)); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
+    def test_a_setup_that_stopped_is_still_applied_after_the_workspace_was_closed(self):
+        router=self.router(FakePrint(x2d_setup())); self.fail_on='plate_set_settings'
+        self.open(router,{'setup':'X2D'}); self.w.close(self.w.slot(WS))
+        self.backend.describe=lambda i: {'recovery_required':False,'has_checkpoint':True}
+        self.fail_on=None; self.sent.clear()
+        result,_=self.open(router,{'setup':'X2D'})
+        self.assertTrue(result['setup_applied']); self.assertNotIn('filament_add',[name for name,_ in self.sent])
+        self.assertEqual(self.w.stored_setup(WS),x2d_setup())
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)

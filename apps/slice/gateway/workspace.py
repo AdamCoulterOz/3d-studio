@@ -76,10 +76,26 @@ class Workspace:
         path=self._setup_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         temporary=path.with_name('setup.'+secrets.token_hex(8)+'.tmp')
         temporary.write_text(json.dumps(setup)); os.replace(temporary,path)
-    def is_fresh(self, studio_workspace):
-        """True for a workspace the slicer has never checkpointed and that has no setup yet."""
+        try: os.unlink(self._pending_file(studio_workspace))
+        except FileNotFoundError: pass
+    def _pending_file(self, studio_workspace):
+        return self._setup_file(studio_workspace).with_name('setup.pending')
+    def setup_pending(self, studio_workspace):
+        """True while a setup was started on this workspace and did not finish, so it must be applied again."""
+        return self._pending_file(studio_workspace).exists()
+    def mark_setup_pending(self, studio_workspace):
+        path=self._pending_file(studio_workspace); path.parent.mkdir(parents=True,exist_ok=True,mode=0o700); path.write_text('')
+    def has_checkpoint(self, studio_workspace):
         workspace_id=self.slot(studio_workspace)
-        return self.stored_setup(studio_workspace) is None and not (self.backend.exists(workspace_id) and self.backend.describe(workspace_id).get('has_checkpoint'))
+        return bool(self.backend.exists(workspace_id) and self.backend.describe(workspace_id).get('has_checkpoint'))
+    def is_open(self, studio_workspace):
+        """True when the slicer is running on this workspace now."""
+        workspace_id=self.slot(studio_workspace)
+        with self.lock: return self.state=='active' and self.workspace_id is not None and secrets.compare_digest(workspace_id,self.workspace_id)
+    def is_fresh(self, studio_workspace):
+        """True for a workspace with no setup yet that the slicer has never checkpointed, or whose first setup did not finish."""
+        if self.stored_setup(studio_workspace) is not None: return False
+        return self.setup_pending(studio_workspace) or not self.has_checkpoint(studio_workspace)
     def take_file(self, studio_workspace, path):
         """Copies a workspace file next to the open slicer workspace for Orca to open or import."""
         workspace_id=self.slot(studio_workspace)

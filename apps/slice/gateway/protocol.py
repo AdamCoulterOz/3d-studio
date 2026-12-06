@@ -164,7 +164,7 @@ class Router:
         if status!=200 or result.get('isError'): raise WorkspaceError(f'the slicer refused {name}: {text}')
         try: value=json.loads(text)
         except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
-        if isinstance(value,dict) and value.get('status')=='blocked_by_dialog': raise WorkspaceError(f'the slicer opened a dialog during {name}; answer it with dialog_answer, then check the setup')
+        if isinstance(value,dict) and value.get('status')=='blocked_by_dialog': raise WorkspaceError(f'the slicer opened a dialog during {name}; answer it with dialog_answer')
         return value if isinstance(value,dict) else {}
     def _open(self, request, headers, studio, args):
         wanted=args.get('setup')
@@ -185,12 +185,20 @@ class Router:
         try: planned=setup_plan.plan(setup,self.filaments)
         except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
         model=next(key for key,name in ORCA_MODELS.items() if name==planned['machine'][0])
-        result=self.workspace.open_studio(studio,model,planned['machine'][1])
+        # A setup that stopped part way is finished on the slicer as it stands: still running, or from its checkpoint.
+        if self.workspace.is_open(studio): result={'workspace':studio}
+        elif self.workspace.has_checkpoint(studio): result=self.workspace.open_studio(studio)
+        else: result=self.workspace.open_studio(studio,model,planned['machine'][1])
+        self.workspace.mark_setup_pending(studio)
         generation=self.workspace.authorize(slot)
         try:
             read=self._native_call(generation,request,headers,'settings_get',{'keys':['nozzle_type']})
             item=next((i for i in read.get('items') or [] if isinstance(i,dict) and i.get('key')=='nozzle_type'),None)
-            for name,arguments in setup_plan.steps(planned,item): self._native_call(generation,request,headers,name,arguments)
+            listed=self._native_call(generation,request,headers,'filament_list',{})
+            have=listed.get('total') if isinstance(listed.get('total'),int) else len(listed['items']) if isinstance(listed.get('items'),list) else 1
+            for name,arguments in setup_plan.steps(planned,item,have): self._native_call(generation,request,headers,name,arguments)
+        except WorkspaceError as exc:
+            raise WorkspaceError(f'{exc}. The setup is not finished: once that is sorted out, call slice_open with the same setup again.') from exc
         finally: self.workspace.finish(generation)
         self.workspace.store_setup(studio,setup)
         return dict(result,setup=setup,setup_applied=True,**setup_plan.summary(planned))
