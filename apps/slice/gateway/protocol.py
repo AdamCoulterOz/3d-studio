@@ -207,8 +207,7 @@ class Router:
         try:
             read=self._native_call(generation,request,headers,'settings_get',{'keys':['nozzle_type']})
             item=next((i for i in read.get('items') or [] if isinstance(i,dict) and i.get('key')=='nozzle_type'),None)
-            listed=self._native_call(generation,request,headers,'filament_list',{})
-            have=listed.get('total') if isinstance(listed.get('total'),int) else len(listed['items']) if isinstance(listed.get('items'),list) else 1
+            have=max(1,len(self._project_filaments(generation,request,headers)))
             for name,arguments in setup_plan.steps(planned,item,have): self._native_call(generation,request,headers,name,arguments)
         except WorkspaceError as exc:
             raise WorkspaceError(f'{exc}. The setup is not finished: once that is sorted out, call slice_open with the same setup again.') from exc
@@ -259,41 +258,52 @@ class Router:
             ready.append(entry)
         failures=[{'plate':failure['source_plate_index']+1,'error':failure['error']} for failure in exported['failures']]
         return {'workspace':studio,'printer':printer,'plates':ready,'failures':failures}
+    def _project_filaments(self, generation, request, headers):
+        """The project's own filaments as the slicer lists them now: {filament, preset, material}, mixed ones left out."""
+        listed=self._native_call(generation,request,headers,'filament_list',{})
+        rows=[row for row in listed.get('filaments') or [] if isinstance(row,dict) and not row.get('mixed')]
+        return [{'filament':row.get('filament_slot',index+1),'preset':row.get('preset'),'material':row.get('type')} for index,row in enumerate(rows)]
     def _assign(self, request, headers, studio, entries):
         if not isinstance(entries,list) or not entries: raise WorkspaceError('assign is a list of {filament, object or role}')
         setup=self.workspace.stored_setup(studio); known=[]
         if isinstance(setup,dict):
             try: known=setup_plan.plan(setup,self.filaments)['filaments']
             except setup_plan.SetupError: known=[]
-        calls=[]; done=[]
-        for position,entry in enumerate(entries):
-            label=f'assign[{position}]'
-            if not isinstance(entry,dict): raise WorkspaceError(f'{label} is {{filament, object or role}}')
-            wanted=entry.get('filament'); role=entry.get('role','model')
-            if isinstance(wanted,str):
-                match=next((f for f in known if f['source']==wanted),None)
-                if match is None:
-                    raise WorkspaceError(f'{label}: no filament is loaded from {wanted} in this workspace\'s setup'+(': '+', '.join(f['source'] for f in known) if known else '; pass the filament number instead'))
-                number=match['filament']
-            elif isinstance(wanted,int) and not isinstance(wanted,bool) and wanted>=1:
-                number=wanted; match=next((f for f in known if f['filament']==number),None)
-            else: raise WorkspaceError(f'{label}.filament is a filament number from 1, or a source like ams1.slot4')
-            target={key:entry[key] for key in ('object','object_id','part','part_id') if entry.get(key) is not None}
-            has_object='object' in target or 'object_id' in target; has_part='part' in target or 'part_id' in target
-            if role not in ('model','support','support_interface'): raise WorkspaceError(f'{label}.role is model, support or support_interface')
-            if role=='model':
-                if not has_object: raise WorkspaceError(f'{label} needs the object the filament prints (object or object_id), or a role')
-                if has_part and 'object' not in target and 'part_id' not in target: raise WorkspaceError(f'{label}: a part index needs its object index')
-                arguments=dict(target,target='part' if has_part else 'object',values={'extruder':number})
-            else:
-                if has_part: raise WorkspaceError(f'{label}: supports are set for an object or the whole project, not a part')
-                key='support_filament' if role=='support' else 'support_interface_filament'
-                arguments=dict(target,target='object',values={key:number}) if has_object else {'type':'process','values':{key:number}}
-            calls.append(arguments)
-            done.append({**{k:v for k,v in target.items()},'role':role,'filament':number,
-                         **({'source':match['source'],'nozzle':match['nozzle'],'material':match['material']} if match else {})})
         generation=self.workspace.authorize(self.workspace.slot(studio))
         try:
+            # The project may have brought its own filaments (project_open), so the setup's numbering is checked against it.
+            project={row['filament']:row for row in self._project_filaments(generation,request,headers)}
+            calls=[]; done=[]
+            for position,entry in enumerate(entries):
+                label=f'assign[{position}]'
+                if not isinstance(entry,dict): raise WorkspaceError(f'{label} is {{filament, object or role}}')
+                wanted=entry.get('filament'); role=entry.get('role','model')
+                if isinstance(wanted,str):
+                    match=next((f for f in known if f['source']==wanted),None)
+                    if match is None:
+                        raise WorkspaceError(f'{label}: no filament is loaded from {wanted} in this workspace\'s setup'+(': '+', '.join(f['source'] for f in known) if known else '; pass the filament number instead'))
+                    number=match['filament']; row=project.get(number)
+                    if row is None or row['preset']!=match['preset']:
+                        raise WorkspaceError(f'{label}: filament {number} of this project is '+(f'{row["preset"]}' if row else 'missing')+f', not what {wanted} holds, so the project has its own filaments; read filament_list and pass the filament number')
+                elif isinstance(wanted,int) and not isinstance(wanted,bool) and wanted>=1:
+                    number=wanted; row=project.get(number)
+                    if row is None: raise WorkspaceError(f'{label}: this project has no filament {number}; it has {len(project)}')
+                    match=next((f for f in known if f['filament']==number and f['preset']==row['preset']),None)
+                else: raise WorkspaceError(f'{label}.filament is a filament number from 1, or a source like ams1.slot4')
+                target={key:entry[key] for key in ('object','object_id','part','part_id') if entry.get(key) is not None}
+                has_object='object' in target or 'object_id' in target; has_part='part' in target or 'part_id' in target
+                if role not in ('model','support','support_interface'): raise WorkspaceError(f'{label}.role is model, support or support_interface')
+                if role=='model':
+                    if not has_object: raise WorkspaceError(f'{label} needs the object the filament prints (object or object_id), or a role')
+                    if has_part and 'object' not in target and 'part_id' not in target: raise WorkspaceError(f'{label}: a part index needs its object index')
+                    arguments=dict(target,target='part' if has_part else 'object',values={'extruder':number})
+                else:
+                    if has_part: raise WorkspaceError(f'{label}: supports are set for an object or the whole project, not a part')
+                    key='support_filament' if role=='support' else 'support_interface_filament'
+                    arguments=dict(target,target='object',values={key:number}) if has_object else {'type':'process','values':{key:number}}
+                calls.append(arguments)
+                done.append({**target,'role':role,'filament':number,
+                             **({'source':match['source'],'nozzle':match['nozzle'],'material':match['material']} if match else {'material':row['material']})})
             for position,arguments in enumerate(calls):
                 try: self._native_call(generation,request,headers,'settings_set',arguments)
                 except WorkspaceError as exc:

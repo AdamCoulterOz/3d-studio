@@ -167,13 +167,14 @@ class OpenTests(unittest.TestCase):
         (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
-        self.fail_on=None; self.filaments=1
+        self.fail_on=None; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments']))
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
-        if call['name']=='filament_add': self.filaments+=1
-        value={'items':[NOZZLE_TYPE]} if call['name']=='settings_get' else {'items':[],'total':self.filaments} if call['name']=='filament_list' else {'ok':True}
+        if call['name']=='filament_add': self.rows.append({'filament_slot':len(self.rows)+1,'mixed':False,'preset':None,'type':'PLA'})
+        if call['name']=='preset_select': self.rows[call['arguments']['filament_slot']-1]['preset']=call['arguments']['name']
+        value={'items':[NOZZLE_TYPE]} if call['name']=='settings_get' else {'filaments':self.rows} if call['name']=='filament_list' else {'ok':True}
         return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps(value)}]}}).encode()
     def router(self, print_app): return Router(self.w,self.cache,self.forward,studio_root=self.studio_root,print_app=print_app,filaments=self.index)
     def open(self, router, arguments):
@@ -223,7 +224,7 @@ class OpenTests(unittest.TestCase):
         # Asked again while the slicer is still open: nothing is opened twice and no filament is added twice.
         self.fail_on=None; self.sent.clear()
         result,_=self.open(router,{'setup':'X2D'})
-        self.assertTrue(result['setup_applied']); self.assertEqual(self.filaments,3)
+        self.assertTrue(result['setup_applied']); self.assertEqual(len(self.rows),3)
         self.assertEqual([name for name,_ in self.sent].count('filament_add'),2)
         self.assertIsNone(self.w.setup_pending(WS)); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
     def test_a_setup_that_stopped_is_still_applied_after_the_workspace_was_closed(self):
@@ -254,7 +255,7 @@ class OpenTests(unittest.TestCase):
             return inner(generation,data,headers)
         router.forward=forward
         result,_=self.open(router,{'setup':'X2D'})
-        self.assertTrue(result['setup_applied']); self.assertEqual(self.filaments,3)
+        self.assertTrue(result['setup_applied']); self.assertEqual(len(self.rows),3)
         self.assertIn('being applied',answers[0][1])
     def test_a_reply_cut_short_counts_as_print_being_away(self):
         import http.client
@@ -267,7 +268,8 @@ class OpenTests(unittest.TestCase):
     def test_filaments_are_assigned_by_source_or_number(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'}); self.sent.clear()
         result,_=self.assign(router,[{'filament':'ams1.slot4','object':0},{'filament':1,'object':0,'part':2},{'filament':3,'role':'support_interface'},{'filament':3,'role':'support','object_id':7}])
-        self.assertEqual(self.sent,[('settings_set',{'object':0,'target':'object','values':{'extruder':2}}),
+        self.assertEqual(self.sent[0][0],'filament_list')
+        self.assertEqual(self.sent[1:],[('settings_set',{'object':0,'target':'object','values':{'extruder':2}}),
                                     ('settings_set',{'object':0,'part':2,'target':'part','values':{'extruder':1}}),
                                     ('settings_set',{'type':'process','values':{'support_interface_filament':3}}),
                                     ('settings_set',{'object_id':7,'target':'object','values':{'support_filament':3}})])
@@ -278,7 +280,15 @@ class OpenTests(unittest.TestCase):
                               ([{'filament':1}],'needs the object'),([{'filament':0,'object':0}],'filament number from 1'),
                               ([{'filament':1,'role':'support','object':0,'part':1}],'not a part')):
             _,text=self.assign(router,entries); self.assertIn(words,text)
-        self.assertEqual(self.sent,[])
+        self.assertEqual({name for name,_ in self.sent},{'filament_list'})
+    def test_a_project_with_its_own_filaments_is_not_assigned_by_source(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        self.rows[1]['preset']='Bambu PETG HF @BBL X2D'; self.rows[1]['type']='PETG'; self.sent.clear()
+        _,text=self.assign(router,[{'filament':'ams1.slot4','object':0}])
+        self.assertIn('the project has its own filaments',text); self.assertIn('Bambu PETG HF',text)
+        result,_=self.assign(router,[{'filament':2,'object':0}])
+        self.assertEqual(result['assigned'],[{'object':0,'role':'model','filament':2,'material':'PETG'}])
+        _,text=self.assign(router,[{'filament':9,'object':0}]); self.assertIn('no filament 9',text)
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)
