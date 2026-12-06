@@ -1,11 +1,11 @@
 Note (3D Studio): this folder came from the OrcaSlicer fork's deploy/orca, with its
 history. The fork has since been deleted: Orca's MCP is in upstream OrcaSlicer main,
-so the from-source build now pins upstream OrcaSlicer commit
-`e20db290c41acd72df61a58591706f24c2b05640` (main, 2026-12-04). That pin has not been
-built or qualified yet; the live Slice app still runs on the orca-base image built from
-the earlier fork merge `b1b1fb328d`. The orca-build workflow
+so the from-source build pins upstream OrcaSlicer commit
+`e20db290c41acd72df61a58591706f24c2b05640` (main, 2026-12-04). The orca-build workflow
 (.github/workflows/orca-build.yml) runs build-ci.sh and publishes the bundle as an
-orca-build-* prerelease that Dockerfile.release fetches.
+orca-build-* prerelease. The live Slice app builds from that release
+(apps/slice/Dockerfile, first release orca-build-83ba431); it no longer uses the
+orca-base image built from the earlier fork merge `b1b1fb328d`.
 
 Hosted OrcaSlicer MCP runtime
 
