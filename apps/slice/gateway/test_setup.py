@@ -447,6 +447,23 @@ class OpenTests(unittest.TestCase):
         sets=[arguments for name,arguments in self.sent if name=='settings_set' and arguments.get('type')!='printer']
         self.assertEqual(sets,[{'target':'object','object':0,'values':{'extruder':now}},{'target':'part','object':0,'part':0,'values':{'extruder':now}},{'target':'part','object':0,'part':1,'values':{'extruder':now}}])
         self.assertEqual(result['reassigned'][0]['used_by'],['object 0'])
+    def test_a_switch_left_on_a_dialog_keeps_its_record(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla}]
+        self.asks=[{'title':'Something else','message':'?','buttons':[{'label':'OK'}]}]
+        router.print_app=FakePrint(self.a1_setup())
+        _,text=self.set_setup(router,'A1')
+        self.assertIn('opened a dialog',text); self.assertIsNotNone(self.w.stored_move(WS))
+        # The agent answers the dialog, the switch ends, and the same call finishes the move from the record.
+        self.objects=[{'index':0,'name':'Body','filament':1}]
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text); self.assertEqual(result['reassigned'][0]['was'],pla)
+    def test_a_record_of_a_move_that_never_happened_is_not_reused(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        self.w.store_move(WS,{'from':['Bambu Lab X2D','0.4'],'to':['Bambu Lab A1','0.4'],'old':{'1':{'material':'ABS'}},'usage':{'objects':[{'object':9,'filament':1,'parts':[]}]}})
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text); self.assertNotIn('moved',result); self.assertIsNone(self.w.stored_move(WS))
     def test_a_recoloured_filament_is_not_taken_for_the_plans_reel(self):
         before=[{'filament':1,'preset':'P','material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red','source':'ams1.slot1'}]
         same=setup_plan.identities([{'filament':1,'preset':'P','material':'PLA','colour':'#ff0000'}],before)

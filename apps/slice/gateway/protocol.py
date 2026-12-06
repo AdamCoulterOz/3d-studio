@@ -21,6 +21,8 @@ PRINT_CHECK_SECONDS=35
 OBJECT_PAGES=40
 # Dialogs in a row one slicer call may raise and have answered for it.
 DIALOG_ROUNDS=5
+class _SlicerRefused(WorkspaceError):
+    """The slicer answered a call with a refusal: the call did nothing."""
 # The pinned Orca MCP build rejects native `wait` requests over 50 seconds.
 # Keep the public control schema honest so the composite never turns a caller's
 # otherwise valid request into a native validation error.
@@ -182,10 +184,10 @@ class Router:
         try: reply=json.loads(raw)
         except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
         refused=reply.get('error') if isinstance(reply,dict) else None
-        if isinstance(refused,dict): raise WorkspaceError(f'the slicer refused {name}: {refused.get("message") or "no reason given"}')
+        if isinstance(refused,dict): raise _SlicerRefused(f'the slicer refused {name}: {refused.get("message") or "no reason given"}')
         try: result=reply['result']; text=result['content'][0]['text']
         except (KeyError,IndexError,TypeError) as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
-        if status!=200 or result.get('isError'): raise WorkspaceError(f'the slicer refused {name}: {text}')
+        if status!=200 or result.get('isError'): raise _SlicerRefused(f'the slicer refused {name}: {text}')
         try: value=json.loads(text)
         except ValueError as exc: raise WorkspaceError(f'the slicer did not answer {name}') from exc
         # A wait made while answering dialogs hands a further dialog back to the loop that answers them.
@@ -337,6 +339,10 @@ class Router:
                 # A move to another printer that stopped part way left a record of what the objects printed with.
                 record=self.workspace.stored_move(studio)
                 moving=(model,size)!=tuple(planned['machine'])
+                # A record is only good while the project is where that move left it: still on the way to the machine it names,
+                # or on it. A project back on the machine it started from, or settled anywhere else, is read afresh.
+                if record is not None and ((moving and [model,size]==record.get('from')) or (not moving and record.get('to')!=list(planned['machine']))):
+                    self.workspace.clear_move(studio); record=None
                 if not moving and record is None:
                     # The same machine: a source that is still loaded keeps its filament number.
                     try: planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
@@ -345,7 +351,7 @@ class Router:
                     # Another printer or nozzle size: the slicer drops the project's filaments when its printer changes, so what
                     # every object prints with is written down first and put back on the new setup's filaments after.
                     rows=self._project_filaments(generation,request,headers)
-                    record={'from':[model,size],'old':setup_plan.identities(rows,before['filaments']),'usage':self._filament_usage(generation,request,headers)}
+                    record={'from':[model,size],'to':list(planned['machine']),'old':setup_plan.identities(rows,before['filaments']),'usage':self._filament_usage(generation,request,headers)}
                     self.workspace.store_move(studio,record)
                 if moving:
                     try:
@@ -354,11 +360,10 @@ class Router:
                         # A switch still running is waited for: filaments loaded before it ends would be dropped by it.
                         if switched.get('status')=='running' and isinstance(switched.get('job'),str):
                             self._native_call(generation,request,headers,'app_wait',{'for':'job','job':switched['job'],'timeout_s':30},blocked_ok=True)
-                    except WorkspaceError:
-                        # A switch the slicer refused left the project as it was: there is nothing to carry over.
-                        try: unchanged=self._project_machine(generation,request,headers)[:2]==(model,size)
-                        except WorkspaceError: unchanged=False
-                        if unchanged: self.workspace.clear_move(studio)
+                    except _SlicerRefused:
+                        # A switch the slicer refused outright did nothing: there is nothing to carry over. Any other stop
+                        # (a dialog left open, a wait that ran out) may still end in a switch, so the record stays.
+                        self.workspace.clear_move(studio)
                         raise
                     model_now,size_now,item=self._project_machine(generation,request,headers)
                     if (model_now,size_now)!=tuple(planned['machine']):
