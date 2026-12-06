@@ -458,7 +458,8 @@ class Router:
                 use(p['filament'],f'object {o["object"]} part {p["part"]}' if p['filament']!=o['filament'] else None,lambda now,o=o,p=p: {'target':'part','object':o['object'],'part':p['part'],'values':{'extruder':now}})
         for key,was in sorted((usage.get('supports') or {}).items()):
             use(was,'supports' if key=='support_filament' else 'support interface',lambda now,key=key: {'type':'process','values':{key:now}})
-        for arguments in calls: self._native_call(generation,request,headers,'settings_set',arguments)
+        # Putting a support material back on the interface makes the slicer offer its own settings for it: the project's are kept.
+        for arguments in calls: self._native_call(generation,request,headers,'settings_set',arguments,answers={'Suggestion':'no'})
         view=lambda was: {key:old.get(was,{}).get(key) for key in ('material','product','colour')}
         by={f['filament']:f for f in planned['filaments']}
         reassigned=[{'was':was,'now':mapping[was],'source':by[mapping[was]]['source'],**view(was),'used_by':labels} for was,labels in sorted(used.items()) if mapping.get(was) is not None]

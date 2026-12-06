@@ -173,7 +173,7 @@ class OpenTests(unittest.TestCase):
         self.backend=Backend(base/'art'); self.w=Workspace(self.backend,studio=StudioStore(self.studio_root)); self.sent=[]
         self.cache={('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}}
         self.machine=('Bambu Lab X2D','0.4,0.4'); self.fail_on=None; self.metas=[]; self.reject_bare=False; self.rows=[{'filament_slot':1,'mixed':False,'preset':'Generic PLA','type':'PLA'}]
-        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None; self.slow_switch=False; self.pending_switch=None; self.quiet_wait=False
+        self.asks=[]; self.objects=[]; self.outside=[]; self.supports={}; self.outside_pages=None; self.slow_switch=False; self.pending_switch=None; self.quiet_wait=False; self.suggest=False
     def tearDown(self): self.temp.cleanup()
     def forward(self, generation, data, headers):
         call=json.loads(data)['params']; self.sent.append((call['name'],call['arguments'])); self.metas.append(call.get('_meta'))
@@ -181,6 +181,9 @@ class OpenTests(unittest.TestCase):
         if call['name']==self.fail_on: return 200,json.dumps({'result':{'isError':True,'content':[{'type':'text','text':'no such preset'}]}}).encode()
         if call['name']=='filament_add': self.rows.append({'filament_slot':len(self.rows)+1,'mixed':False,'preset':None,'type':'PLA'})
         args=call['arguments']
+        if call['name']=='settings_set' and args.get('type')=='process' and self.suggest:
+            self.suggest=False
+            return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'blocked_by_dialog','job':'j5','dialogs':[{'title':'Suggestion','message':'?','buttons':[{'label':'Yes'},{'label':'No'}]}]})}]}}).encode()
         if call['name']=='preset_select' and args.get('type')=='printer' and self.slow_switch:
             self.pending_switch=args['name']
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'running','job':'j9'})}]}}).encode()
@@ -510,6 +513,21 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(blue[1],{'material':'PLA','product':None,'colour':'#0000FF','reel_id':None,'source':None})
         new=[{'filament':1,'material':'PLA','product':'Bambu Lab PLA Matte','colour':'#FF0000','reel_id':'red'},{'filament':2,'material':'PLA','product':'Bambu Lab PLA Basic','colour':'#0000FF','reel_id':'blue'}]
         self.assertEqual(setup_plan.carry(blue,new),{1:2}); self.assertEqual(setup_plan.carry(same,new),{1:1})
+    def test_a_product_code_decides_between_reels_the_printer_names_alike(self):
+        # Seen live: the A1's spool and the X2D's support reel are both reported as product "PLA", white.
+        was={1:{'material':'PLA','product':'PLA','product_id':'GFA01','colour':'#FFFFFF','reel_id':None,'source':'external'}}
+        new=[{'filament':6,'material':'PLA','product':'PLA','product_id':'GFS05','colour':'#FFFFFF','reel_id':None},
+             {'filament':2,'material':'PLA','product':'Bambu Lab PLA Matte','product_id':'GFA01','colour':'#FFFFFF','reel_id':'r'}]
+        self.assertEqual(setup_plan.carry(was,new),{1:2})
+        self.assertEqual(setup_plan.carry({1:dict(was[1],product_id=None)},new),{1:6})
+    def test_the_slicers_suggestion_while_carrying_supports_over_is_declined(self):
+        router=self.router(FakePrint(x2d_setup())); first,_=self.open(router,{'setup':'X2D'})
+        pla=next(f['filament'] for f in first['filaments'] if f['material']=='PLA')
+        self.objects=[{'index':0,'name':'Body','filament':pla}]; self.supports={'support_interface_filament':str(pla)}
+        self.suggest=True; router.print_app=FakePrint(self.a1_setup()); self.sent.clear()
+        result,text=self.set_setup(router,'A1')
+        self.assertIsNone(text)
+        self.assertIn(('dialog_answer',{'button':'no','dialog':{'title':'Suggestion'}}),self.sent)
     def test_objects_off_the_new_bed_are_found_on_every_page(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
         self.outside_pages={0:([{'index':3}],500),500:([{'index':700}],None)}
