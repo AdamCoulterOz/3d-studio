@@ -119,7 +119,7 @@ def plan(setup, index, numbers=None):
             skipped.append({'source':source['source'],'reason':f'the slicer has no filament preset for {reel.get("product") or reel.get("material") or "this reel"} on {printer_preset}'}); continue
         colour=reel.get('colour') if isinstance(reel.get('colour'),str) and re.fullmatch(r'#[0-9A-Fa-f]{6}',reel['colour']) else None
         filaments.append({'filament':None,'source':source['source'],'nozzle':feeds[0],'extruder':EXTRUDERS[feeds[0]],'preset':preset,
-                          'exact_preset':exact,'colour':colour,'reel_id':reel.get('reel_id'),'material':reel.get('material'),'product':reel.get('product')})
+                          'exact_preset':exact,'colour':colour,'reel_id':reel.get('reel_id'),'material':reel.get('material'),'product':reel.get('product'),'product_id':reel.get('product_id')})
     # Kept numbers first; every other source takes the lowest number nothing holds.
     taken=set()
     for filament in filaments:
@@ -186,15 +186,20 @@ def identities(rows, before):
     for row in rows:
         match=known.get(row['filament'])
         # A preset names a profile, not a reel: the plan's reel is trusted only while the project still shows its colour.
-        if match and match['preset']==row.get('preset') and (not match.get('colour') or not row.get('colour') or _same(match['colour'],row['colour'])): found[row['filament']]={key:match.get(key) for key in ('material','product','colour','reel_id','source')}
+        if match and match['preset']==row.get('preset') and (not match.get('colour') or not row.get('colour') or _same(match['colour'],row['colour'])): found[row['filament']]={key:match.get(key) for key in ('material','product','product_id','colour','reel_id','source')}
         else: found[row['filament']]={'material':row.get('material'),'product':None,'colour':row.get('colour'),'reel_id':None,'source':None}
     return found
 
 def carry(old, filaments):
     """Which filament of the new setup takes over from each old one: {old number: new number, or None when nothing fits}.
-    The same reel first, then the same product in the same colour, then the same material and colour, then the material."""
+    The same reel first, then the same product in the same colour (by the maker's product code, else by name), then the
+    same material and colour, then the material."""
+    colour=lambda was,f: bool(was.get('colour')) and _same(was['colour'],f.get('colour'))
+    # Two reels the printer both calls "PLA" can be different products; their codes say so when both are known.
+    other=lambda was,f: bool(was.get('product_id')) and bool(f.get('product_id')) and not _same(was['product_id'],f['product_id'])
     tests=(lambda was,f: bool(was.get('reel_id')) and was['reel_id']==f.get('reel_id'),
-           lambda was,f: bool(was.get('product')) and _same(was['product'],f.get('product')) and bool(was.get('colour')) and _same(was['colour'],f.get('colour')),
+           lambda was,f: bool(was.get('product_id')) and _same(was['product_id'],f.get('product_id')) and colour(was,f),
+           lambda was,f: bool(was.get('product')) and _same(was['product'],f.get('product')) and not other(was,f) and colour(was,f),
            lambda was,f: bool(was.get('material')) and _same(was['material'],f.get('material')) and bool(was.get('colour')) and _same(was['colour'],f.get('colour')),
            lambda was,f: bool(was.get('material')) and _same(was['material'],f.get('material')))
     return {number:next((f['filament'] for test in tests for f in filaments if test(was,f)),None) for number,was in old.items()}

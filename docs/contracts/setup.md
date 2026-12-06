@@ -85,8 +85,9 @@ Print's `printer_setup` answers three questions with this shape:
 - Slice: `slice_set_setup` with a setup for another printer model or nozzle size moves the project: it
   records what each object, part and the project's supports print with, switches the slicer's printer
   (printer changes dropped, process changes transferred), loads the new setup's filaments and puts each
-  use back on the matching filament (same reel, else product and colour, else material and colour, else
-  material). The reply has `moved {from, to}`, `process_preset`, `reassigned`, `unmatched`,
+  use back on the matching filament (same reel, else product and colour, by product code where both
+  have one and by name otherwise, else material and colour, else material). The slicer's own offer to
+  change support settings while supports are put back is declined. The reply has `moved {from, to}`, `process_preset`, `reassigned`, `unmatched`,
   `outside_bed` and `move_notes` in place of `changed_filaments` and `unused_filaments`. A move that
   stops part way keeps its record and is finished by the same call. The same holds for a project
   opened from a file made for another machine.
