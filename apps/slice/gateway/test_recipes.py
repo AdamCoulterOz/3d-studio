@@ -26,7 +26,7 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(recipes.support_interface_contact({1:'PLA',2:'PLA-S'},{1},2,now).get('support_interface_top_layers'),expected,now)
     def test_materials_that_bond_are_refused(self):
         for filaments,parts,interface,words in (({1:'PLA',2:'PLA'},{1},2,'bonds to PLA'),({1:'ABS',2:'PETG'},{1},2,'bonds to ABS'),({1:'PLA',2:'PLA-S'},{1,2},2,'also prints a part'),
-                                                ({1:'PLA'},{1},3,'no filament 3'),({1:'PLA',2:'PLA-S'},set(),2,'no objects yet'),({1:'PLA',2:'ABS',3:'PETG'},{1,2},3,'bonds to ABS')):
+                                                ({1:'PLA'},{1},3,'no filament 3'),({1:'HIPS',2:'HIPS'},{1},2,'same material as a part'),({1:'PLA-S',2:'PLA-S'},{1},2,'same material as a part'),({1:'PLA',2:'PLA-S'},set(),2,'no objects yet'),({1:'PLA',2:'ABS',3:'PETG'},{1,2},3,'bonds to ABS')):
             with self.assertRaises(RecipeError) as raised: recipes.support_interface_contact(filaments,parts,interface)
             self.assertIn(words,str(raised.exception))
     def test_values_compare_as_the_slicer_writes_them(self):
@@ -54,7 +54,7 @@ class RecipeToolTests(unittest.TestCase):
         (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
         self.w=Workspace(Backend(base/'art'),studio=StudioStore(self.studio_root)); self.sent=[]
         self.rows=[{'filament_slot':1,'mixed':False,'preset':'Bambu PLA Matte @BBL X2D 0.4 nozzle','type':'PLA'},{'filament_slot':2,'mixed':False,'preset':'Bambu Support For PLA @BBL X2D 0.4 nozzle','type':'PLA-S'}]
-        self.current=dict(DEFAULTS); self.changed=[]; self.dialog=True; self.objects=[{'index':0,'filament':1}]
+        self.current=dict(DEFAULTS); self.changed=[]; self.dialog=True; self.objects=[{'index':0,'filament':1}]; self.pages=None
         self.router=Router(self.w,{('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}},self.forward,studio_root=self.studio_root,filaments=self.index)
         self.w.open_studio(WS)
     def tearDown(self): self.temp.cleanup()
@@ -62,7 +62,9 @@ class RecipeToolTests(unittest.TestCase):
         call=json.loads(data)['params']; name,args=call['name'],call['arguments']; self.sent.append((name,args))
         if name=='filament_list': value={'filaments':self.rows}
         elif name=='settings_get': value={'items':[{'key':key} for key in self.changed]} if args.get('compare') else {'items':[{'key':key,'value':self.current[key]} for key in args['keys']]}
-        elif name=='object_list': value={'plates':[{'index':0,'objects':self.objects}],'outside':[]}
+        elif name=='object_list':
+            page=self.pages[args.get('offset',0)] if self.pages else (self.objects,None)
+            value={'plates':[{'index':0,'objects':page[0]}],'outside':[],**({'next_offset':page[1]} if page[1] else {})}
         elif name=='settings_set':
             self.current.update(args['values'])
             value={'status':'blocked_by_dialog','job':'j1','dialogs':[{'title':'Suggestion','message':'Change these settings automatically?'}]} if self.dialog else {'applied':args['values']}
@@ -108,6 +110,14 @@ class RecipeToolTests(unittest.TestCase):
         refused=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
         self.assertIn('object 0 has its own support_interface_filament',refused); self.assertNotIn('wall_loops',refused)
         self.assertNotIn('settings_set',[name for name,_ in self.sent])
+    def test_objects_on_later_pages_are_checked_too(self):
+        self.rows[1]=dict(self.rows[1],type='PETG',preset='Bambu PETG Matte @BBL X2D 0.4 nozzle'); self.rows.append(dict(self.rows[1],filament_slot=3))
+        self.pages={0:([{'index':0,'filament':1}],500),500:([{'index':500,'filament':3}],None)}
+        result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
+        self.assertIn('same material as a part',result); self.assertNotIn('settings_set',[name for name,_ in self.sent])
+        self.assertEqual([args.get('offset',0) for name,args in self.sent if name=='object_list'],[0,500])
+        self.pages={0:([{'index':0,'filament':1}],500),500:([{'index':500,'filament':1}],500)}
+        self.assertIn('too many objects',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}}))
     def test_a_parts_own_filament_counts_as_a_part_material(self):
         self.objects=[{'index':0,'filament':1,'parts':[{'type':'part','filament':2}]}]
         self.assertIn('also prints a part',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}}))

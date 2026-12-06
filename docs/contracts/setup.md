@@ -92,5 +92,6 @@ Print's `printer_setup` answers three questions with this shape:
   A project with no top interface layers (`support_interface_top_layers` 0) gets 2: that is never kept either.
   While the slicer is still applying the settings the reply is `applied: false` with the `job` to wait for.
   A recipe sets the project's settings and is refused while an object has its own value for one of them.
+  It checks every object of the project, and refuses an interface filament of the same material as a part.
 - Slice: `slice_open` while another workspace is open is refused with that workspace's ID: the slicer
   holds one workspace at a time.

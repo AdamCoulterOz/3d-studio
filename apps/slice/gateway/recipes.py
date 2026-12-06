@@ -45,6 +45,9 @@ def support_interface_contact(filaments, part_filaments, interface, top_layers=N
     if interface in part_filaments:
         raise RecipeError(f'filament {interface} ({material}) also prints a part, so it would bond to it; give the support interface its own filament')
     parts=sorted({base_material(filaments[number]) for number in part_filaments if number in filaments})
+    # A support material is only a support for other materials: a second reel of the part's own material bonds to it.
+    if is_support(material) and str(material or '').upper() in {str(filaments[number] or '').upper() for number in part_filaments if number in filaments}:
+        raise RecipeError(f'filament {interface} is {material}, the same material as a part, so it would bond to it. '+RECIPES['support_interface_contact']['needs'])
     if not parts: raise RecipeError('the project has no objects yet, so there is no part material to match the interface to; add the model first')
     if not is_support(material):
         bonding=[part for part in parts if (part,base_material(material)) not in NON_BONDING]

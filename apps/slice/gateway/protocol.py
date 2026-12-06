@@ -17,6 +17,8 @@ from workspace import WorkspaceError, _ExportUnsettled
 COMPOSITE_DEADLINE_SECONDS=105
 # The Print app answers a plate check well inside this; a check that would start later is left for the agent.
 PRINT_CHECK_SECONDS=35
+# Pages of 500 objects slice_recipe reads before it gives up checking a project.
+RECIPE_OBJECT_PAGES=40
 # The pinned Orca MCP build rejects native `wait` requests over 50 seconds.
 # Keep the public control schema honest so the composite never turns a caller's
 # otherwise valid request into a native validation error.
@@ -377,8 +379,14 @@ class Router:
                 except ValueError: interface=0
                 if interface<1: raise WorkspaceError('say which filament prints the support interface: options.interface is its number or its source, like external.right')
             elif not isinstance(interface,int) or isinstance(interface,bool) or interface<1: raise WorkspaceError('options.interface is a filament number from 1, or a source like external.right')
-            listed=self._native_call(generation,request,headers,'object_list',{'limit':500,'detail':True})
-            rows=[o for group in (listed.get('plates') or [])+[{'objects':listed.get('outside') or []}] if isinstance(group,dict) for o in group.get('objects') or [] if isinstance(o,dict)]
+            # Every object is checked, page by page: the settings apply to the whole project.
+            rows=[]; offset=0
+            for _ in range(RECIPE_OBJECT_PAGES):
+                listed=self._native_call(generation,request,headers,'object_list',{'limit':500,'detail':True,**({'offset':offset} if offset else {})})
+                rows+=[o for group in (listed.get('plates') or [])+[{'objects':listed.get('outside') or []}] if isinstance(group,dict) for o in group.get('objects') or [] if isinstance(o,dict)]
+                offset=listed.get('next_offset')
+                if not isinstance(offset,int) or isinstance(offset,bool) or offset<1: break
+            else: raise WorkspaceError(f'{name}: the project has too many objects to check ({len(rows)} read so far), so nothing was changed')
             number=lambda value: isinstance(value,int) and not isinstance(value,bool) and value>=1
             # A part with its own filament prints with that one, so it counts as a part material too.
             parts={o['filament'] for o in rows if number(o.get('filament'))}|{p['filament'] for o in rows for p in o.get('parts') or [] if isinstance(p,dict) and p.get('type') in (None,'part','model_part') and number(p.get('filament'))}
