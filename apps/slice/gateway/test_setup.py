@@ -289,6 +289,30 @@ class OpenTests(unittest.TestCase):
         result,_=self.assign(router,[{'filament':2,'object':0}])
         self.assertEqual(result['assigned'],[{'object':0,'role':'model','filament':2,'material':'PETG'}])
         _,text=self.assign(router,[{'filament':9,'object':0}]); self.assertIn('no filament 9',text)
+    def set_setup(self, router, wanted):
+        status,raw=router.handle(json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'slice_set_setup','arguments':{'workspace':WS,'setup':wanted}}}).encode(),{})
+        result=json.loads(raw)['result']; text=result['content'][0]['text']
+        return (None,text) if result.get('isError') else (json.loads(text),None)
+    def test_an_open_workspace_can_be_moved_to_a_planned_setup(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'}); self.sent.clear()
+        planned=x2d_setup(); planned['build_plate']='engineering'
+        loaded=[source for source in planned['sources'] if source.get('reel')]
+        loaded[0]['reel'],loaded[1]['reel']=loaded[1]['reel'],loaded[0]['reel']
+        router.print_app=FakePrint(planned)
+        result,_=self.set_setup(router,{'printer':'X2D','change':{'build_plate':'engineering'}})
+        self.assertEqual(result['setup']['build_plate'],'engineering'); self.assertEqual(self.w.stored_setup(WS),planned)
+        self.assertEqual(result['changed_filaments'],[1,2]); self.assertEqual(result['unused_filaments'],[])
+        self.assertNotIn('filament_add',[name for name,_ in self.sent]); self.assertEqual(len(self.rows),3)
+        self.assertIn(('project_set_settings',{'values':{'curr_bed_type':'Engineering Plate'}}),self.sent)
+    def test_set_setup_refuses_another_machine_and_a_workspace_without_a_setup(self):
+        router=self.router(FakePrint(x2d_setup()))
+        _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)
+        self.open(router,{'setup':'X2D'}); self.sent.clear()
+        router.print_app=FakePrint(dict(x2d_setup(),nozzles=[dict(n,diameter_mm=0.6) for n in x2d_setup()['nozzles']]))
+        _,text=self.set_setup(router,'X2D'); self.assertIn('Start a new workspace',text)
+        self.assertEqual(self.sent,[]); self.assertEqual(self.w.stored_setup(WS),x2d_setup())
+        self.w.close(self.w.slot(WS)); router.print_app=FakePrint(x2d_setup())
+        _,text=self.set_setup(router,'X2D'); self.assertIn('not open',text)
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)

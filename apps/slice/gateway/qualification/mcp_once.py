@@ -3,7 +3,7 @@
 import argparse, http.client, json, os, socket, sys, uuid
 from pathlib import Path
 
-ALLOWED = {'slice_open','slice_status','slice_take_file','slice_ready_plates','slice_assign','slice_save_project','slice_close',
+ALLOWED = {'slice_open','slice_status','slice_take_file','slice_ready_plates','slice_set_setup','slice_assign','slice_save_project','slice_close',
            'get_app_state','list_presets','select_preset','select_objects','run_action',
            'list_objects','list_plates','slice','wait','get_slice_stats','export','open_files'}
 class UnixHTTP(http.client.HTTPConnection):
