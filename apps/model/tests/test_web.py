@@ -32,6 +32,32 @@ def test_tidy_glb_sets_materials_and_drops_points():
     assert tidy_glb(b"not a glb") == b"not a glb"
 
 
+def test_tidy_glb_draws_edge_lines_as_bars():
+    # One line primitive: a 10 mm segment and a zero-length one, by index.
+    points = struct.pack("<9f", 0, 0, 0, 10, 0, 0, 5, 5, 5)
+    order = struct.pack("<4H", 0, 1, 2, 2)
+    src = _glb({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 44}],
+                "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}],
+                "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [10, 5, 5]},
+                              {"bufferView": 1, "componentType": 5123, "count": 4, "type": "SCALAR"}],
+                "meshes": [{"primitives": [{"mode": 1, "attributes": {"POSITION": 0}, "indices": 1}]}]}, points + order)
+    out = tidy_glb(src)
+    n = struct.unpack_from("<I", out, 12)[0]
+    g = json.loads(out[20:20 + n])
+    size, kind = struct.unpack_from("<I4s", out, 20 + n)
+    binary = out[28 + n:28 + n + size]
+    assert kind == b"BIN\0" and struct.unpack_from("<I", out, 8)[0] == len(out) and g["buffers"][0]["byteLength"] == len(binary)
+    prim = g["meshes"][0]["primitives"][0]
+    assert prim["mode"] == 4 and prim["material"] == 1
+    pos, idx = g["accessors"][prim["attributes"]["POSITION"]], g["accessors"][prim["indices"]]
+    # The zero-length segment is dropped; the other is one bar of 6 points and 6 triangles around the line.
+    assert (pos["count"], idx["count"]) == (6, 18)
+    assert pos["min"][0] == 0 and pos["max"][0] == 10 and 0 < pos["max"][1] < 0.1 and -0.1 < pos["min"][1] < 0
+    view = g["bufferViews"][idx["bufferView"]]
+    assert max(struct.unpack_from("<18I", binary, view["byteOffset"])) == 5
+    assert binary[:44] == points + order
+
+
 def test_designs_and_models(engine, tmp_path):
     d = tmp_path / "workspaces" / WS / "design" / "part"
     d.mkdir(parents=True)
