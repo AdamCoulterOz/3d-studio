@@ -51,7 +51,7 @@ class RecipeToolTests(unittest.TestCase):
         (base/'profiles').mkdir(); self.index=profiles(base/'profiles')
         self.w=Workspace(Backend(base/'art'),studio=StudioStore(self.studio_root)); self.sent=[]
         self.rows=[{'filament_slot':1,'mixed':False,'preset':'Bambu PLA Matte @BBL X2D 0.4 nozzle','type':'PLA'},{'filament_slot':2,'mixed':False,'preset':'Bambu Support For PLA @BBL X2D 0.4 nozzle','type':'PLA-S'}]
-        self.current=dict(DEFAULTS); self.changed=[]; self.dialog=True
+        self.current=dict(DEFAULTS); self.changed=[]; self.dialog=True; self.objects=[{'index':0,'filament':1}]
         self.router=Router(self.w,{('tools/list',False):{'tools':[]},('initialize',False):{},('server/discover',True):{},('tools/list',True):{'tools':[]}},self.forward,studio_root=self.studio_root,filaments=self.index)
         self.w.open_studio(WS)
     def tearDown(self): self.temp.cleanup()
@@ -59,7 +59,7 @@ class RecipeToolTests(unittest.TestCase):
         call=json.loads(data)['params']; name,args=call['name'],call['arguments']; self.sent.append((name,args))
         if name=='filament_list': value={'filaments':self.rows}
         elif name=='settings_get': value={'items':[{'key':key} for key in self.changed]} if args.get('compare') else {'items':[{'key':key,'value':self.current[key]} for key in args['keys']]}
-        elif name=='object_list': value={'plates':[{'index':0,'objects':[{'index':0,'filament':1}]}],'outside':[]}
+        elif name=='object_list': value={'plates':[{'index':0,'objects':self.objects}],'outside':[]}
         elif name=='settings_set':
             self.current.update(args['values'])
             value={'status':'blocked_by_dialog','job':'j1','dialogs':[{'title':'Suggestion','message':'Change these settings automatically?'}]} if self.dialog else {'applied':args['values']}
@@ -94,6 +94,15 @@ class RecipeToolTests(unittest.TestCase):
         self.current['support_interface_filament']='1'
         result=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
         self.assertTrue(result['applied']); self.assertEqual(self.current['support_interface_filament'],'2')
+    def test_an_objects_own_value_for_a_recipe_setting_is_refused(self):
+        # slice_assign {object, role: support_interface} gives an object its own interface filament, which would win.
+        self.objects=[{'index':0,'filament':1,'overrides':['support_interface_filament','wall_loops']}]
+        refused=self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}})
+        self.assertIn('object 0 has its own support_interface_filament',refused); self.assertNotIn('wall_loops',refused)
+        self.assertNotIn('settings_set',[name for name,_ in self.sent])
+    def test_a_parts_own_filament_counts_as_a_part_material(self):
+        self.objects=[{'index':0,'filament':1,'parts':[{'type':'part','filament':2}]}]
+        self.assertIn('also prints a part',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact','options':{'interface':2}}))
     def test_the_interface_defaults_to_the_one_already_set_and_refusals_are_plain(self):
         self.assertIn('say which filament',self.call('slice_recipe',{'workspace':WS,'recipe':'support_interface_contact'}))
         self.current['support_interface_filament']='2'; self.dialog=False

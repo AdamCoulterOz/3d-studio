@@ -377,9 +377,17 @@ class Router:
                 except ValueError: interface=0
                 if interface<1: raise WorkspaceError('say which filament prints the support interface: options.interface is its number or its source, like external.right')
             elif not isinstance(interface,int) or isinstance(interface,bool) or interface<1: raise WorkspaceError('options.interface is a filament number from 1, or a source like external.right')
-            listed=self._native_call(generation,request,headers,'object_list',{'limit':500})
+            listed=self._native_call(generation,request,headers,'object_list',{'limit':500,'detail':True})
             rows=[o for group in (listed.get('plates') or [])+[{'objects':listed.get('outside') or []}] if isinstance(group,dict) for o in group.get('objects') or [] if isinstance(o,dict)]
-            parts={o['filament'] for o in rows if isinstance(o.get('filament'),int) and not isinstance(o.get('filament'),bool)}
+            number=lambda value: isinstance(value,int) and not isinstance(value,bool) and value>=1
+            # A part with its own filament prints with that one, so it counts as a part material too.
+            parts={o['filament'] for o in rows if number(o.get('filament'))}|{p['filament'] for o in rows for p in o.get('parts') or [] if isinstance(p,dict) and p.get('type') in (None,'part','model_part') and number(p.get('filament'))}
+            # The recipe sets the project's settings. An object with its own value for one of them would print with that
+            # value instead, unchecked, so the recipe is refused until the override is gone.
+            own=sorted({(o.get('index'),key) for o in rows for key in o.get('overrides') or [] if key in keys},key=str)
+            if own:
+                raise WorkspaceError(f'{name}: '+'; '.join(f'object {index} has its own {key}' for index,key in own)+'. The recipe sets these for the whole project and an object\'s own value would win. '
+                                     'Remove each with settings_set {target: "object", object, values: {<setting>: null}}, then call the recipe again')
             try:
                 values=recipes.support_interface_contact({number:row['material'] for number,row in project.items()},parts,interface)
                 # The interface filament is the caller's own choice here, never a setting to keep: the rest of the group was
