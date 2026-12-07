@@ -128,8 +128,8 @@ export function parser() {
           const d = text.charCodeAt(at + 2);
           if (d === 50) absoluteE = true; else if (d === 51) absoluteE = false;
         }
-      } else if (c === 84 || c === 116) {                                                       // T<n>: Bambu also uses T255, T1000 and the like as commands
-        const m = /^[Tt](\d+)\s*(?:;|$)/.exec(text.slice(at, end).trimEnd());
+      } else if (c === 84 || c === 116) {                                                       // T<n>, or T<n> H<hotend> on two-nozzle printers. Bambu also uses T255, T1000 and the like as commands
+        const m = /^[Tt](\d+)(?:\s|;|$)/.exec(text.slice(at, end));
         if (m && +m[1] < 32) tool = +m[1];
       }
       at = end + 1;
