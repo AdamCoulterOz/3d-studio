@@ -229,6 +229,18 @@ test("a saved summary is handed back without the AI, and nothing is read when no
   reads = 0;
   assert.equal(await s.saved([{ site: "printables", id: "2" }]), undefined);
   assert.equal(reads, 0, "no saved summary means no site reads");
+
+  // A summary saved while looking at one copy matches from the other copy too.
+  const two = { ...adapter, async details(id) { return { site: "printables", id, url: "", title: `Box ${id}`, description: "A box", stats: {}, images: [], videos: [] }; } };
+  const fp = (id) => fingerprint({ title: `Box ${id}`, description: "A box" }, files);
+  const { createHash } = await import("node:crypto");
+  const dir2 = mkdtempSync(path.join(tmpdir(), "ms-"));
+  writeFileSync(path.join(dir2, "summaries.json"), JSON.stringify({
+    "printables:4+printables:5": { version: SUMMARY_VERSION, fingerprint: createHash("sha256").update([fp("5"), fp("4")].join("+")).digest("hex"), createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Pair" } },
+  }));
+  const s2 = new Summarizer(new ModelSearch([two]), noAi, dir2);
+  assert.equal((await s2.saved([{ site: "printables", id: "4" }, { site: "printables", id: "5" }])).summary.title, "Pair");
+  assert.equal((await s2.saved([{ site: "printables", id: "5" }, { site: "printables", id: "4" }])).summary.title, "Pair");
 });
 
 test("model ids are read from both /models reply shapes", async () => {

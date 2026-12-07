@@ -10,7 +10,7 @@ import { AiError } from "./chatgpt.js";
 import { parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
 import { keyOf, type Group, type Matcher } from "./matcher.js";
-import { SITES, SiteError, type SiteId } from "./types.js";
+import { SITES, SiteError, type ModelDetail, type SiteId } from "./types.js";
 import { addToWorkspace, MAX_FILES } from "./to-workspace.js";
 import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 
@@ -71,20 +71,14 @@ export interface McpOptions {
   maxWorkspaceFileBytes?: number;
 }
 
-/** How long get_model waits to check a saved summary still matches before leaving it out. */
-const SAVED_SUMMARY_BUDGET_MS = 5000;
-
-/** A summary saved earlier for these copies, if it still matches. Never makes a new one. */
-async function savedSummary(summarizer: Summarizer | undefined, refs: { site: SiteId; id: string }[]) {
+/**
+ * A summary saved earlier for these copies, if it still matches. Never makes a new one, and
+ * finishes its own reads before get_model answers, so nothing is left running afterwards.
+ */
+async function savedSummary(summarizer: Summarizer | undefined, refs: { site: SiteId; id: string }[], known: ModelDetail) {
   if (!summarizer) return undefined;
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), SAVED_SUMMARY_BUDGET_MS); });
-  try {
-    const hit = await Promise.race([summarizer.saved(refs).catch(() => undefined), late]);
-    return hit ? { made_at: hit.createdAt, summary: hit.summary } : undefined;
-  } finally {
-    clearTimeout(timer);
-  }
+  const hit = await summarizer.saved(refs, known).catch(() => undefined);
+  return hit ? { made_at: hit.createdAt, summary: hit.summary } : undefined;
 }
 
 const copyOf = (m: { site: SiteId; id: string; url: string; title: string }) => ({ site: m.site, id: m.id, url: m.url, title: m.title });
@@ -169,7 +163,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         void opts.matcher?.noteDetail(detail).catch(() => undefined);
         const g = await opts.matcher?.groupOf(ref);
         const out: Record<string, unknown> = g ? { ...detail, also_on: g.members.filter((m) => m.key !== keyOf(ref)).map(copyOf), same_because: g.why } : { ...detail };
-        const saved = await savedSummary(opts.summarizer, g ? g.members.map((m) => ({ site: m.site, id: m.id })) : [ref]);
+        const saved = await savedSummary(opts.summarizer, g ? g.members.map((m) => ({ site: m.site, id: m.id })) : [ref], detail);
         if (saved) out.saved_summary = saved;
         return ok(out);
       }),
