@@ -156,7 +156,7 @@ export function showDesign(el, id, wanted) {
       if (e.pointerId !== drag.id) return;
       e.stopPropagation();
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
-      drag.moved = true; from = drag.at;
+      if (!drag.moved) { drag.moved = true; from = drag.at; to = null; }   // a new measurement: the last one's end point goes
       to = pick(e.clientX, e.clientY) || to; shown();
     } else if (onModel(e) && e.pointerType === "mouse") place("hover", pick(e.clientX, e.clientY));
     else place("hover", null);
