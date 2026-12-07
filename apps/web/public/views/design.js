@@ -3,7 +3,7 @@
 // list of designs, the checks and the rendered views open from buttons floating on it.
 // The 3D view is Google's <model-viewer>, loaded from its CDN the first time this screen opens.
 
-import { $, $$, esc, icon, clock, ago, api, wsFile } from "../lib.js";
+import { $, $$, esc, icon, clock, ago, api, wsFile, fillWindow } from "../lib.js";
 import * as state from "../state.js";
 import { openViewer } from "./photos.js";
 
@@ -63,15 +63,7 @@ export function showDesign(el, id, wanted) {
   // pockets get different shades. The even "neutral" one made a one-colour part look flat.
   const mv = $("#mv", el), stage = $("#dStage", el);
 
-  // The view fills the window between the bars: under the top bar and the step bar, or above the step bar on a phone, where it sits at the bottom.
-  const fit = () => {
-    const top = $(".top")?.getBoundingClientRect(), steps = $(".steps"), bar = steps && !steps.hidden ? steps.getBoundingClientRect() : null;
-    const below = bar && getComputedStyle(steps).position === "fixed";
-    stage.style.top = Math.max(0, Math.round(Math.max(top ? top.bottom : 0, bar && !below ? bar.bottom : 0))) + "px";
-    stage.style.bottom = (below ? Math.round(innerHeight - bar.top) : 0) + "px";
-  };
-  fit(); addEventListener("resize", fit);
-  const sizes = new ResizeObserver(fit); for (const bar of $$(".top, .steps")) sizes.observe(bar);
+  const unfill = fillWindow(stage);
 
   // The server gives each model an "edges" material. Hiding edges makes it clear.
   const applyEdges = async () => {
@@ -259,5 +251,5 @@ export function showDesign(el, id, wanted) {
   events = new EventSource(`${base}/updates`);
   events.onmessage = () => { clearTimeout(timer); timer = setTimeout(() => { load(); state.refreshWorkspace(); }, 300); };
   const stop = state.watch(paint);
-  return () => { alive = false; stop(); events.close(); clearTimeout(timer); cancelAnimationFrame(frame); sizes.disconnect(); removeEventListener("resize", fit); removeEventListener("keydown", keys); };
+  return () => { alive = false; stop(); events.close(); clearTimeout(timer); cancelAnimationFrame(frame); unfill(); removeEventListener("keydown", keys); };
 }

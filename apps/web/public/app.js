@@ -5,6 +5,7 @@
 //   #/w/<id>                   a workspace's overview
 //   #/w/<id>/find[/...]        find a model for it
 //   #/w/<id>/design[/<name>]   its designs, in 3D
+//   #/w/<id>/slice/<plate file>  one sliced plate's preview
 //   #/w/<id>/slice             its sliced plates
 //   #/w/<id>/print             its prints
 //   #/browse[/...]             look for models without a workspace
@@ -130,7 +131,7 @@ function go() {
   else if (route.name === "printers") { document.title = "Printers · 3D Studio"; leave = showPrinters(view); }
   else if (route.step === "") leave = showOverview(view, route.ws);
   else if (route.step === "design") leave = showDesign(view, route.ws, route.rest[0]);
-  else if (route.step === "slice") leave = showSlice(view, route.ws);
+  else if (route.step === "slice") leave = showSlice(view, route.ws, route.rest);
   else if (route.step === "print") leave = showPrint(view, route.ws);
 
   const y = scrollAt.get(location.hash) || 0;

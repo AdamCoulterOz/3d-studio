@@ -22,10 +22,14 @@ Everything is on one site, `https://studio.adamcoulter.au`, behind one sign-in.
 lab-app removes the first path part before the request reaches the app, so the page calls
 `/workspace/api/workspaces` and Workspace sees `/api/workspaces`. Slice has no web API yet: the Slice
 screen reads the sliced plates from the workspace's `slice/` folder through Workspace.
+A plate's preview (`#/w/<id>/slice/<plate file>`) is made in the browser from that same file: the page
+downloads the `.gcode.3mf` through Workspace's `file` call, unzips it, and reads the print moves from
+`Metadata/plate_<N>.gcode`, the filaments and totals from `Metadata/slice_info.config` and the settings
+from `Metadata/project_settings.config`. No app parses G-code for the page.
 
 The web app's routes are all after the `#`, so they never clash with these paths:
 `#/` (workspaces), `#/w/<id>` (overview), `#/w/<id>/find`, `#/w/<id>/design[/<name>]`,
-`#/w/<id>/slice`, `#/w/<id>/print`, `#/browse`, `#/saved`, `#/printers`, `#/settings`. Links the
+`#/w/<id>/slice[/<plate file>]`, `#/w/<id>/print`, `#/browse`, `#/saved`, `#/printers`, `#/settings`. Links the
 MCP tools give to people (`web_url`, `viewer_url`) point at these.
 
 ## Rules every API follows
@@ -37,7 +41,7 @@ MCP tools give to people (`web_url`, `viewer_url`) point at these.
   `x-studio: 1` (Browse also accepts its older `x-requested-with: model-search`) and come from the
   same site, so another website open in the same browser can't make it.
 - **Errors** are JSON with a `message` or `error` written for a person. The page shows it as it is.
-- **No file bytes through the page** except downloads and uploads the person asks for. Apps pass a
+- **No file bytes through the page** except downloads and uploads the person asks for, and a plate the person opens to preview. Apps pass a
   workspace ID and a path, as in [workspaces.md](workspaces.md).
 
 ## Workspace (`/workspace`)
