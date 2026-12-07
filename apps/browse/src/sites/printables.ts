@@ -172,7 +172,8 @@ export class Printables implements SiteAdapter {
         const ext = /\.([a-z0-9]+)$/i.exec(f.name ?? "")?.[1]?.toLowerCase();
         out.push({
           id: `${type}:${f.id}`,
-          name: f.name,
+          // Download packs come without a name.
+          name: f.name || (type === "pack" ? `${String(f.fileType ?? "all").toLowerCase()}-files-${id}.zip` : `file-${f.id}`),
           kind: kind === "model" && ext === "3mf" ? "model" : kind,
           format: type === "pack" ? "zip" : ext,
           size: f.fileSize ?? undefined,

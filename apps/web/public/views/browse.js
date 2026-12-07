@@ -259,6 +259,22 @@ function galleryGo(i) {
   $$("#thumbs button").forEach((b, k) => b.classList.toggle("on", k === gallery.at));
   const nextUp = gallery.pics[(gallery.at + 1) % n]; new Image().src = nextUp.preview || nextUp.url;
 }
+/** Draw the photo gallery with these photos (the listing's, or the chosen variant's). */
+function setGallery(pics) {
+  const el = $("#gal"); if (!el) return;
+  gallery.pics = pics || []; gallery.at = 0;
+  el.innerHTML = gallery.pics.length ? `<div class="stage"><img id="stageImg" referrerpolicy="no-referrer" alt="">
+      ${gallery.pics.length > 1 ? `<button class="arrow prev" id="gPrev" aria-label="Previous photo">${icon("left")}</button><button class="arrow next" id="gNext" aria-label="Next photo">${icon("right")}</button>` : ""}
+      <button class="big" id="gBig">${icon("grow")} View big</button><span class="pos" id="stagePos"></span></div>
+    ${gallery.pics.length > 1 ? `<div class="thumbs" id="thumbs">${gallery.pics.map((p, i) => `<button data-i="${i}" aria-label="Photo ${i + 1}"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(p.preview || p.url)}" data-full="${esc(p.url)}" alt=""></button>`).join("")}</div>` : ""}` : '<div class="stage"></div>';
+  if (!gallery.pics.length) return;
+  galleryGo(0);
+  const big = () => openViewer(gallery.pics, gallery.at, (i) => galleryGo(i));
+  $("#stageImg").onclick = big; $("#gBig").onclick = big;
+  $("#gPrev")?.addEventListener("click", () => galleryGo(gallery.at - 1));
+  $("#gNext")?.addEventListener("click", () => galleryGo(gallery.at + 1));
+  $$("#thumbs button").forEach((b) => b.onclick = () => galleryGo(+b.dataset.i));
+}
 function videoEmbed(url) {
   const yt = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/.exec(url);
   if (yt) return `<iframe src="https://www.youtube-nocookie.com/embed/${esc(yt[1])}" allowfullscreen loading="lazy"></iframe>`;
@@ -287,12 +303,8 @@ async function showModel(site, id) {
   if (g) setGroups([g]);
   // With several copies, the summary and the comments cover all of them (this copy first).
   const gq = g ? "keys=" + encodeURIComponent([key, ...g.members.map((x) => x.key).filter((k) => k !== key)].join(",")) : q;
-  gallery.pics = m.images || []; gallery.at = 0;
   view.querySelector(".model").innerHTML = `
-    <div class="gal">${gallery.pics.length ? `<div class="stage"><img id="stageImg" referrerpolicy="no-referrer" alt="">
-        ${gallery.pics.length > 1 ? `<button class="arrow prev" id="gPrev" aria-label="Previous photo">${icon("left")}</button><button class="arrow next" id="gNext" aria-label="Next photo">${icon("right")}</button>` : ""}
-        <button class="big" id="gBig">${icon("grow")} View big</button><span class="pos" id="stagePos"></span></div>
-      ${gallery.pics.length > 1 ? `<div class="thumbs" id="thumbs">${gallery.pics.map((p, i) => `<button data-i="${i}" aria-label="Photo ${i + 1}"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(p.preview || p.url)}" data-full="${esc(p.url)}" alt=""></button>`).join("")}</div>` : ""}` : '<div class="stage"></div>'}</div>
+    <div class="gal" id="gal"></div>
     <div>
       <div class="m-head"><h1 id="mTitle">${esc(m.title)}</h1><p class="tagline hidden" id="mTagline"></p>
         <div class="byline">${m.author?.name ? `<span>by ${m.author.url ? `<a href="${esc(m.author.url)}" target="_blank" rel="noopener">${esc(m.author.name)}</a>` : esc(m.author.name)}</span>` : ""}
@@ -315,14 +327,7 @@ async function showModel(site, id) {
       <div class="block" id="comments"><h2>Comments${s.comments ? ` <span class="chip">${num(s.comments)}</span>` : ""}</h2><div id="commentList"><button class="btn" id="loadComments">Show comments</button></div></div>
     </div>`;
   $$("[data-save]", view).forEach(paintHeart);
-  if (gallery.pics.length) {
-    galleryGo(0);
-    const big = () => openViewer(gallery.pics, gallery.at, (i) => galleryGo(i));
-    $("#stageImg").onclick = big; $("#gBig").onclick = big;
-    $("#gPrev")?.addEventListener("click", () => galleryGo(gallery.at - 1));
-    $("#gNext")?.addEventListener("click", () => galleryGo(gallery.at + 1));
-    $$("#thumbs button").forEach((b) => b.onclick = () => galleryGo(+b.dataset.i));
-  }
+  setGallery(m.images || []);
   $("#toFiles").onclick = (e) => { e.preventDefault(); $("#files").scrollIntoView({ behavior: "smooth" }); };
   $("#loadComments").onclick = () => loadComments(gq);
   // Moving between copies keeps the way back to the results.
@@ -398,7 +403,6 @@ function summaryHtml(r) {
     ${printNotes ? `<div class="block"><h2>Printing</h2>${printNotes}</div>` : ""}
     ${buildBits ? `<div class="block"><h2>Building it</h2>${buildBits}</div>` : ""}
     ${s.description?.length ? `<div class="block prose"><h2>About this model</h2>${s.description.map((x) => `${x.heading ? `<h3>${esc(x.heading)}</h3>` : ""}${paras(x.body)}`).join("")}</div>` : ""}
-    ${s.copies?.length > 1 ? `<div class="block"><h2>Differences between sites</h2><dl class="rows">${s.copies.map((x) => `<dt>${esc(SITE[x.site] || x.site)}</dt><dd>${esc(x.notes)}</dd>`).join("")}</dl></div>` : ""}
     ${about || d.tags?.length ? `<div class="block"><h2>Details</h2>${about}${d.tags?.length ? `<div style="margin-top:14px">${d.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}</div>` : ""}
     <p class="foot-note">${icon("spark")} ${r.cached ? "Summary" : "New summary"} written ${esc(day(r.createdAt))} by ${esc(r.model)} from the listing, its files and ${s.comments_read ?? 0} comments${r.copies?.length > 1 ? ` across ${r.copies.length} copies` : ""}.
       <a class="link" href="#" id="sumRefresh">Write a new one</a> · <a class="link" href="#" id="sumJson">Show the data</a></p><pre id="sumRaw" class="raw hidden"></pre>`;
@@ -412,7 +416,12 @@ async function loadSummary(state, refresh) {
     if (!alive()) return;
     if (!r.summary?.verdict) throw new Error("The summary came back in an older shape. Write a new one.");
     state.summary = r.summary;
+    state.variants = r.variants || [];
+    // Start on the variant this listing belongs to, else the recommended one.
+    const here = state.variants.findIndex((v) => v.listings.some((l) => l.site === state.site && String(l.id) === String(state.id)));
+    state.variant = here >= 0 ? here : Math.max(0, state.variants.findIndex((v) => v.recommended));
     el.innerHTML = summaryHtml(r);
+    if (state.variants.length) setGallery(state.variants[state.variant].photos);
     if (r.summary.title) $("#mTitle").textContent = r.summary.title;
     if (r.summary.title && r.summary.title !== state.m.title) $("#mTitle").title = "Listed as: " + state.m.title;
     const tg = $("#mTagline"); tg.textContent = r.summary.tagline || ""; tg.classList.toggle("hidden", !r.summary.tagline);
@@ -430,33 +439,101 @@ async function loadSummary(state, refresh) {
   }
 }
 
+const NEEDED = { required: ["Print these", "good"], alternative: ["Pick one", ""], optional: ["Optional", ""], reference: ["For reference", ""] };
+const canAdd = () => Boolean(workspaces.list?.length && $("#wsAddAll"));
+
+/** One file row. `q` is its own listing ("site=..&id=.."), which may not be the page's. */
+function fileRow(f, n, q) {
+  const dt = f.details || {}, bits = [size(f.size), dt.printTime, dt.weightGrams ? dt.weightGrams + " g" : "", dt.needsAms ? "needs AMS" : "", dt.rating ? dt.rating + " rated" : "", f.needsSignIn && !f.unavailable ? "needs a sign-in" : ""].filter(Boolean);
+  const tag = NEEDED[n?.needed];
+  return `<div class="file"><div class="ext">${esc(f.format || f.kind || "")}</div><div class="info"><div class="name">${esc(f.name || f.note || "File")}${tag ? ` <span class="chip ${tag[1]}">${tag[0]}</span>` : ""}</div>
+    ${n?.purpose ? `<div>${esc(n.purpose)}${n.notes ? ` <span class="muted">${esc(n.notes)}</span>` : ""}</div>` : f.name && f.note && !f.unavailable ? `<div class="muted">${esc(f.note)}</div>` : ""}
+    ${f.unavailable ? `<div class="muted">Not downloadable: ${esc(f.unavailable)}</div>` : ""}
+    ${bits.length ? `<div class="meta">${bits.map(esc).join(" · ")}</div>` : ""}</div>
+    ${f.unavailable ? "" : `<div class="row-btns">${canAdd() ? `<button class="btn sm" data-ws-file="${esc(f.id)}" data-ws-q="${esc(q)}" title="Save this file into the chosen workspace">Add</button>` : ""}
+    <a class="btn sm" href="browse/api/download?${q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div>`}</div>`;
+}
+const qOf = (site, id) => `site=${site}&id=${encodeURIComponent(id)}`;
+function wireFileButtons(state, el) {
+  $$("[data-ws-file]", el).forEach((b) => b.onclick = () => {
+    const q = new URLSearchParams(b.dataset.wsQ);
+    addToWs(state, [{ site: q.get("site"), id: q.get("id"), files: [b.dataset.wsFile] }]);
+  });
+}
+
 function paintFiles(state) {
-  const el = $("#fileList"); if (!el || state.files == null) return;
+  const el = $("#fileList"); if (!el) return;
+  if (state.variants?.length) return paintVariants(state);
+  if (state.files == null) return;
   if (state.filesError) { el.innerHTML = `<p class="error">${esc(state.filesError)}</p>`; return; }
   if (!state.files.length) { el.innerHTML = '<p class="muted">No files listed.</p>'; return; }
-  const notes = state.summary?.files || [], byName = new Map(notes.map((n) => [String(n.name).toLowerCase(), n]));
-  const rows = state.files.map((f, i) => ({ f, n: byName.get(String(f.name).toLowerCase()) || (notes.length === state.files.length ? notes[i] : null) }));
-  // Print profiles and model files are listed apart; within each, the summary's advice orders them.
-  const needed = { required: ["Print these", "good"], alternative: ["Pick one", ""], optional: ["Optional", ""], reference: ["For reference", ""] };
   const order = ["required", "alternative", "optional", "reference", ""];
-  const sections = [["Print profiles", (f) => f.kind === "profile"], ["Model files", (f) => f.kind !== "profile"]];
-  const fileRow = ({ f, n }) => {
-    const dt = f.details || {}, bits = [size(f.size), dt.printTime, dt.weightGrams ? dt.weightGrams + " g" : "", dt.needsAms ? "needs AMS" : "", dt.rating ? dt.rating + " rated" : "", f.needsSignIn && !f.unavailable ? "needs a sign-in" : ""].filter(Boolean);
-    const tag = needed[n?.needed];
-    return `<div class="file"><div class="ext">${esc(f.format || f.kind || "")}</div><div class="info"><div class="name">${esc(f.name || f.note || "File")}${tag ? ` <span class="chip ${tag[1]}">${tag[0]}</span>` : ""}</div>
-      ${n?.purpose ? `<div>${esc(n.purpose)}${n.notes ? ` <span class="muted">${esc(n.notes)}</span>` : ""}</div>` : f.name && f.note && !f.unavailable ? `<div class="muted">${esc(f.note)}</div>` : ""}
-      ${f.unavailable ? `<div class="muted">Not downloadable: ${esc(f.unavailable)}</div>` : ""}
-      ${bits.length ? `<div class="meta">${bits.map(esc).join(" · ")}</div>` : ""}</div>
-      ${f.unavailable ? "" : `<div class="row-btns">${workspaces.list?.length && $("#wsAddAll") ? `<button class="btn sm" data-ws-file="${esc(f.id)}" title="Save this file into the chosen workspace">Add</button>` : ""}
-      <a class="btn sm" href="browse/api/download?${state.q}&file=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">${icon("down")} Download</a></div>`}</div>`;
-  };
   const rank = (r) => order.indexOf(r.n?.needed || "") >>> 0;
-  el.innerHTML = (state.summary?.file_guide ? `<p style="margin-bottom:12px">${esc(state.summary.file_guide)}</p>` : "") +
-    sections.map(([title, inSection]) => {
-      const g = rows.filter((r) => inSection(r.f)).sort((a, b) => rank(a) - rank(b));
-      return g.length ? `<h3>${title}</h3><div class="files">${g.map(fileRow).join("")}</div>` : "";
-    }).join("");
-  $$("[data-ws-file]", el).forEach((b) => b.onclick = () => addToWs(state, [b.dataset.wsFile]));
+  const rows = state.files.map((f) => ({ f, n: null }));
+  const sections = [["Print profiles", (f) => f.kind === "profile"], ["Model files", (f) => f.kind !== "profile"]];
+  el.innerHTML = sections.map(([title, inSection]) => {
+    const g = rows.filter((r) => inSection(r.f)).sort((a, b) => rank(a) - rank(b));
+    return g.length ? `<h3>${title}</h3><div class="files">${g.map((r) => fileRow(r.f, r.n, state.q)).join("")}</div>` : "";
+  }).join("");
+  wireFileButtons(state, el);
+}
+
+// ---------- variants ----------
+// The summary sorts every copy of the model into variants. Picking one shows its photos,
+// its own details, its files and its print profiles (each with its files inline).
+function profileHtml(p) {
+  const facts = [["Printer", p.printer], ["Material", p.material], ["Layer", p.layer_height], ["Time", p.print_time], ["Filament", p.filament_used], ["Plates", p.plates]].filter(([, v]) => v != null && v !== "");
+  const q = qOf(p.site, p.model_id);
+  return `<div class="profile"><div class="p-head"><b>${esc(p.name)}</b><span class="muted small">on ${esc(SITE[p.site] || p.site)}</span></div>
+    ${facts.length ? `<div class="p-facts">${facts.map(([k, v]) => `<span><span class="k">${k}</span> ${esc(v)}</span>`).join("")}</div>` : ""}
+    ${p.notes ? `<p class="small">${esc(p.notes)}</p>` : ""}
+    ${p.also_fits?.length ? `<p class="muted small">Also works on ${esc(p.also_fits.join(", "))}</p>` : ""}
+    ${p.plate_list?.length ? `<div class="plates">${p.plate_list.map((x) => `<figure>${x.picture ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(x.picture)}" data-big="${esc(x.picture)}" alt="Plate ${x.index}">` : ""}<figcaption>Plate ${x.index}${x.name ? `: ${esc(x.name)}` : ""}${x.objects?.length ? `<span class="muted"> · ${esc(x.objects.join(", "))}</span>` : ""}</figcaption></figure>`).join("")}</div>` : ""}
+    <div class="files">${p.files.map((x) => fileRow(x.file, { ...x, purpose: x.purpose || (x.file.kind === "profile" ? "Opens in Bambu Studio or OrcaSlicer with its settings and plates" : "") }, q)).join("")}</div></div>`;
+}
+function paintVariants(state) {
+  const el = $("#fileList"); if (!el) return;
+  const vs = state.variants, v = vs[state.variant] || vs[0];
+  $("#files h2").textContent = vs.length > 1 ? `${vs.length} variants` : "Files";
+  const jump = $("#toFiles"); if (jump && vs.length > 1) jump.innerHTML = `${icon("down")} Variants and files`;
+  const add = $("#wsAddAll"); if (add) add.title = vs.length > 1 ? "The files of the variant shown below" : "The model and print-profile files";
+  const order = ["required", "alternative", "optional", "reference", undefined];
+  const files = [...v.files].sort((a, b) => (order.indexOf(a.needed) >>> 0) - (order.indexOf(b.needed) >>> 0));
+  const rows = (pairs) => pairs.length ? `<dl class="rows">${pairs.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join("")}</dl>` : "";
+  el.innerHTML = `
+    ${vs.length > 1 ? `${state.summary?.choosing ? `<p style="margin-bottom:10px">${esc(state.summary.choosing)}</p>` : ""}
+      <div class="variant-tabs" role="tablist">${vs.map((x, i) => `<button role="tab" class="btn sm${i === state.variant ? " on" : ""}" data-variant="${i}" aria-selected="${i === state.variant}">${x.recommended ? `${icon("spark")} ` : ""}${esc(x.name)}</button>`).join("")}</div>` : ""}
+    <div class="variant">
+      ${vs.length > 1 ? `<h3 style="margin-top:0">${esc(v.name)}${v.recommended ? ' <span class="chip good">Start here</span>' : ""}</h3>` : ""}
+      ${v.summary ? `<p>${esc(v.summary)}</p>` : ""}${v.best_for ? `<p class="muted small" style="margin-top:4px">Best for: ${esc(v.best_for)}</p>` : ""}
+      ${rows(v.details.map((d) => [d.label, d.value]))}
+      ${v.hardware.length ? `<h3>Parts to buy</h3>${list(v.hardware)}` : ""}
+      ${v.watch_outs.length ? `<div class="callout" style="margin-top:12px"><h3 style="margin-top:0">Watch out</h3>${list(v.watch_outs)}</div>` : ""}
+      <p class="muted small" style="margin-top:10px">Posted on ${v.listings.map((l) => `<a class="link" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.title)}">${esc(SITE[l.site] || l.site)}${l.author ? ` by ${esc(l.author)}` : ""}</a>`).join(", ")}</p>
+      ${v.profiles.length ? `<h3>Print profiles</h3>${v.profiles.map(profileHtml).join("")}` : ""}
+      ${files.length ? `<h3>Model files</h3><div class="files">${files.map((x) => fileRow(x.file, x, qOf(x.site, x.model_id))).join("")}</div>` : ""}
+      ${!files.length && !v.profiles.length ? '<p class="muted">No files listed for this variant.</p>' : ""}
+    </div>`;
+  $$("[data-variant]", el).forEach((b) => b.onclick = () => {
+    state.variant = +b.dataset.variant;
+    paintVariants(state);
+    setGallery(vs[state.variant].photos);
+  });
+  $$(".plates img", el).forEach((img) => img.onclick = () => openViewer([{ url: img.dataset.big }], 0));
+  wireFileButtons(state, el);
+}
+/** What "Add files" saves: the chosen variant's downloadable files, per listing. */
+function variantBatches(state) {
+  const v = state.variants?.[state.variant];
+  if (!v) return null;
+  const by = new Map();
+  for (const x of [...v.files, ...v.profiles.flatMap((p) => p.files)]) {
+    if (x.file.unavailable || x.file.kind === "pack") continue;
+    const k = x.site + ":" + x.model_id;
+    if (!by.has(k)) by.set(k, { site: x.site, id: x.model_id, files: [] });
+    by.get(k).files.push(x.file.id);
+  }
+  return [...by.values()];
 }
 
 // ---------- 3D Studio workspaces ----------
@@ -486,16 +563,22 @@ async function paintWsBar(state_) {
   $("#wsAddAll").onclick = () => addToWs(state_);
   paintFiles(state_);
 }
-async function addToWs(state_, files) {
+async function addToWs(state_, batches) {
   const target = WS || $("#wsPick2")?.value; if (!target) return;
   const ws = workspaces.list.find((w) => w.id === target);
+  // No list given: the chosen variant's files, or else every file of this listing.
+  batches = batches || variantBatches(state_) || [{ site: state_.site, id: state_.id }];
+  if (!batches.length) { toast("This variant has no files to add."); return; }
   const buttons = $$("#wsAddAll, [data-ws-file]"); buttons.forEach((b) => b.disabled = true);
   toast(`Adding to ${ws?.name || target}…`);
   try {
-    const r = await api("browse/api/workspace/add", { body: { site: state_.site, id: state_.id, workspace: target, files } });
-    const n = r.added.length;
-    const had = (r.already || []).length;
-    toast(`${n ? `Added ${n} file${n === 1 ? "" : "s"} to ${ws?.name || r.workspace}.` : had ? "" : "Nothing was added."}${had ? ` ${had === 1 ? "1 file was" : `${had} files were`} already there, so ${had === 1 ? "it wasn't" : "they weren't"} copied again.` : ""}${r.skipped.length ? ` Skipped ${r.skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.` : ""}`);
+    const added = [], already = [], skipped = [];
+    for (const b of batches) {
+      const r = await api("browse/api/workspace/add", { body: { site: b.site, id: b.id, workspace: target, files: b.files } });
+      added.push(...r.added); already.push(...(r.already || [])); skipped.push(...r.skipped);
+    }
+    const n = added.length, had = already.length;
+    toast(`${n ? `Added ${n} file${n === 1 ? "" : "s"} to ${ws?.name || target}.` : had ? "" : "Nothing was added."}${had ? ` ${had === 1 ? "1 file was" : `${had} files were`} already there, so ${had === 1 ? "it wasn't" : "they weren't"} copied again.` : ""}${skipped.length ? ` Skipped ${skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.` : ""}`);
     if (WS) state.refreshWorkspace();
     state.loadWorkspaces(true);
   } catch (err) { toast(err.message); }

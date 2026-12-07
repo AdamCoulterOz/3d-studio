@@ -12,6 +12,7 @@ import { send } from "./http.js";
 import { INSTRUCTIONS, SUMMARY_SCHEMA, SUMMARY_VERSION } from "./summary-schema.js";
 import type { ModelSearch } from "./service.js";
 import type { Comment, ModelDetail, ModelFile, SiteId } from "./types.js";
+import { resolveVariants, type Variant } from "./variants.js";
 
 const MAX_COMMENT_PAGES = 25;
 const MAX_COMMENTS = 600;
@@ -28,6 +29,8 @@ export interface ModelSummaryResult {
   createdAt: string;
   model: string;
   summary: Record<string, unknown>;
+  /** The summary's variants joined to the real listings, files and photos. */
+  variants?: Variant[];
 }
 
 type Ref = { site: SiteId; id: string };
@@ -51,17 +54,20 @@ export function fingerprint(detail: Pick<ModelDetail, "title" | "description">, 
   return createHash("sha256").update(JSON.stringify({ t: detail.title.trim(), d: (detail.description ?? "").trim(), f: list })).digest("hex");
 }
 
+/** One fingerprint for every copy together, whatever order the copies come in. */
 function groupFingerprint(copies: { detail: ModelDetail; files: ModelFile[] }[]): string {
   if (copies.length === 1) return fingerprint(copies[0].detail, copies[0].files);
-  return createHash("sha256").update(copies.map((c) => fingerprint(c.detail, c.files)).join("+")).digest("hex");
+  return createHash("sha256").update(copies.map((c) => fingerprint(c.detail, c.files)).sort().join("+")).digest("hex");
 }
 
-/** Whether the copies, in some order, give this fingerprint (copies are saved in the order they were viewed). */
-function anyOrderMatches(copies: { detail: ModelDetail; files: ModelFile[] }[], fp: string): boolean {
-  if (copies.length === 1) return groupFingerprint(copies) === fp;
-  const each = copies.map((c) => fingerprint(c.detail, c.files));
-  const orders = (xs: string[]): string[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
-  return orders(each).some((o) => createHash("sha256").update(o.join("+")).digest("hex") === fp);
+/** File details without picture links, which only cost room in the AI's input. */
+function forAi(details: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!details) return undefined;
+  const { photos: _photos, plateList, ...rest } = details as Record<string, any>;
+  return {
+    ...rest,
+    ...(Array.isArray(plateList) ? { plates_hold: plateList.map((p: any) => [p.name, p.objects?.join(", ")].filter(Boolean).join(": ")).filter(Boolean) } : {}),
+  };
 }
 
 function commentLines(list: Comment[], depth = 0): string[] {
@@ -174,7 +180,7 @@ export class Summarizer {
   async cachedGroup(refs: Ref[]): Promise<ModelSummaryResult | undefined> {
     const copies = await Promise.all(refs.map((r) => this.read(r)));
     const hit = (await this.load())[cacheKey(refs)];
-    if (hit && hit.version === SUMMARY_VERSION && anyOrderMatches(copies, hit.fingerprint)) return this.result(refs, true, hit);
+    if (hit && hit.version === SUMMARY_VERSION && groupFingerprint(copies) === hit.fingerprint) return this.result(refs, true, hit, copies);
     return undefined;
   }
 
@@ -193,7 +199,7 @@ export class Summarizer {
       const files = await this.svc.site(r.site).files(r.id).catch(() => [] as ModelFile[]);
       return { ref: r, detail: known, files };
     }));
-    return anyOrderMatches(copies, hit.fingerprint) ? this.result(refs, true, hit) : undefined;
+    return groupFingerprint(copies) === hit.fingerprint ? this.result(refs, true, hit, copies) : undefined;
   }
 
   summarize(site: SiteId, id: string, opts: { refresh?: boolean } = {}): Promise<ModelSummaryResult> {
@@ -212,8 +218,9 @@ export class Summarizer {
     return job;
   }
 
-  private result(refs: Ref[], cached: boolean, e: CacheEntry): ModelSummaryResult {
-    return { site: refs[0].site, id: refs[0].id, ...(refs.length > 1 ? { copies: refs } : {}), cached, createdAt: e.createdAt, model: e.model, summary: e.summary };
+  private result(refs: Ref[], cached: boolean, e: CacheEntry, copies: { ref: Ref; detail: ModelDetail; files: ModelFile[] }[]): ModelSummaryResult {
+    const variants = resolveVariants(e.summary, copies);
+    return { site: refs[0].site, id: refs[0].id, ...(refs.length > 1 ? { copies: refs } : {}), cached, createdAt: e.createdAt, model: e.model, summary: e.summary, ...(variants.length ? { variants } : {}) };
   }
 
   private async read(ref: Ref): Promise<{ ref: Ref; detail: ModelDetail; files: ModelFile[] }> {
@@ -241,7 +248,7 @@ export class Summarizer {
     const fp = groupFingerprint(copies);
     const key = cacheKey(refs);
     const hit = (await this.load())[key];
-    if (!refresh && hit && hit.version === SUMMARY_VERSION && anyOrderMatches(copies, hit.fingerprint)) return this.result(refs, true, hit);
+    if (!refresh && hit && hit.version === SUMMARY_VERSION && groupFingerprint(copies) === hit.fingerprint) return this.result(refs, true, hit, copies);
 
     const perCopy = Math.ceil(MAX_COMMENTS / copies.length);
     const comments = await Promise.all(copies.map((c) => this.allComments(c.ref, perCopy)));
@@ -261,9 +268,9 @@ export class Summarizer {
         print_settings: detail.printSettings,
         extra: detail.extra,
       };
-      const fileList = files.map((f) => ({ name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: f.details, ...(f.unavailable ? { unavailable: f.unavailable } : {}) }));
+      const fileList = files.map((f) => ({ name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: forAi(f.details), ...(f.unavailable ? { unavailable: f.unavailable } : {}) }));
       const label = many ? `COPY ${i + 1} OF ${copies.length} (${ref.site}) ` : "";
-      return `${label}LISTING:\n${JSON.stringify(listing, null, 1)}\n\n${label}DESCRIPTION:\n${detail.description ?? "(none)"}\n\n${label}FILES:\n${JSON.stringify(fileList, null, 1)}\n\n`;
+      return `${label}LISTING KEY: ${ref.site}:${ref.id}\n\n${label}LISTING:\n${JSON.stringify(listing, null, 1)}\n\n${label}DESCRIPTION:\n${detail.description ?? "(none)"}\n\n${label}FILES:\n${JSON.stringify(fileList, null, 1)}\n\n`;
     });
     const room = Math.max(0, MAX_INPUT_CHARS - heads.join("").length - 400 * copies.length);
     const share = Math.floor(room / copies.length);
@@ -297,7 +304,7 @@ export class Summarizer {
     }
     const entry: CacheEntry = { version: SUMMARY_VERSION, fingerprint: fp, createdAt: new Date().toISOString(), model, summary };
     await this.store(key, entry);
-    return this.result(refs, false, entry);
+    return this.result(refs, false, entry, copies);
   }
 
   private settingsCache?: { summaryModel?: string };

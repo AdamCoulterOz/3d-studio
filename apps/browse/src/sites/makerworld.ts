@@ -65,6 +65,23 @@ export interface MakerWorldLogin {
   signOut(): Promise<void>;
 }
 
+/** A profile's plates: number, name, picture and the objects on it. */
+function platesOf(instance: any): { index: number; name?: string; picture?: string; objects?: string[] }[] {
+  const plates: any[] = instance?.extention?.modelInfo?.plates ?? [];
+  return plates.map((p, i) => ({
+    index: Number(p?.index ?? i + 1),
+    name: p?.name || undefined,
+    picture: [p?.thumbnail?.url, p?.top_picture?.url].find((u) => typeof u === "string" && /^https:/.test(u)),
+    objects: Array.isArray(p?.objects) && p.objects.length ? p.objects.map((o: any) => String(o?.name ?? o)).filter(Boolean).slice(0, 30) : undefined,
+  }));
+}
+
+/** "X2D, 0.4 mm nozzle" from a MakerWorld compatibility entry. */
+function printerOf(c: any): string | undefined {
+  if (!c?.devProductName) return undefined;
+  return c.nozzleDiameter ? `${c.devProductName}, ${c.nozzleDiameter} mm nozzle` : String(c.devProductName);
+}
+
 export class MakerWorld implements SiteAdapter, MakerWorldLogin {
   readonly id = "makerworld" as const;
   readonly label = "MakerWorld";
@@ -182,11 +199,16 @@ export class MakerWorld implements SiteAdapter, MakerWorldLogin {
         details: {
           printTime: full.prediction ? `${Math.floor(full.prediction / 3600)}h ${Math.round((full.prediction % 3600) / 60)}m` : undefined,
           weightGrams: full.weight ?? undefined,
-          plates: i.detail?.plates?.length ?? undefined,
+          plates: platesOf(full).length || undefined,
+          plateList: platesOf(full).length ? platesOf(full) : undefined,
+          printer: printerOf(full.extention?.modelInfo?.compatibility),
+          alsoFits: [...new Set(((full.extention?.modelInfo?.otherCompatibility ?? []) as any[]).map((c) => c?.devProductName).filter((n): n is string => typeof n === "string" && n !== ""))],
+          profileNote: String(full.summary ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 600) || undefined,
+          photos: ((full.pictures ?? []) as any[]).map((p) => p?.url).filter((u): u is string => typeof u === "string" && /^https:/.test(u)),
           needsAms: full.needAms ?? undefined,
           filaments: (full.instanceFilaments ?? []).map((f: any) => `${f.type ?? ""} ${f.color ?? ""}`.trim()),
           downloads: full.downloadCount ?? undefined,
-          rating: typeof full.score === "number" ? `${Math.round(full.score * 100)}%` : undefined,
+          rating: typeof full.score === "number" && full.score > 0 ? `${Math.round(full.score * 100)}%` : undefined,
           default: full.isDefault ?? undefined,
         },
       });

@@ -179,7 +179,7 @@ test("chatgpt sign-in builds a PKCE request and refuses a state it did not issue
 });
 
 test("summary cache follows title, description and files only", async () => {
-  const { fingerprint, parseSse, Summarizer } = await import("../dist/summary.js");
+  const { fingerprint, parseSse, Summarizer, SUMMARY_VERSION } = await import("../dist/summary.js");
   const files = [{ id: "b", name: "b.stl", size: 2 }, { id: "a", name: "a.stl", size: 1 }];
   const base = fingerprint({ title: "Box", description: "A box" }, files);
   assert.equal(fingerprint({ title: "Box", description: "A box" }, [...files].reverse()), base);
@@ -198,7 +198,7 @@ test("summary cache follows title, description and files only", async () => {
     async files() { return files; },
     async comments() { throw new Error("comments should not be read on a cache hit"); },
   };
-  writeFileSync(path.join(dir, "summaries.json"), JSON.stringify({ "printables:1": { version: 2, fingerprint: base, createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Box" } } }));
+  writeFileSync(path.join(dir, "summaries.json"), JSON.stringify({ "printables:1": { version: SUMMARY_VERSION, fingerprint: base, createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Box" } } }));
   const s = new Summarizer(new ModelSearch([adapter]), { bearer: async () => { throw new Error("AI should not be called on a cache hit"); } }, dir);
   const r = await s.summarize("printables", "1");
   assert.equal(r.cached, true);
@@ -230,13 +230,13 @@ test("a saved summary is handed back without the AI, and nothing is read when no
   assert.equal(await s.saved([{ site: "printables", id: "2" }]), undefined);
   assert.equal(reads, 0, "no saved summary means no site reads");
 
-  // A summary saved while looking at one copy matches from the other copy too.
+  // A summary saved while looking at one copy matches from the other copy too (copies in any order).
   const two = { ...adapter, async details(id) { return { site: "printables", id, url: "", title: `Box ${id}`, description: "A box", stats: {}, images: [], videos: [] }; } };
   const fp = (id) => fingerprint({ title: `Box ${id}`, description: "A box" }, files);
   const { createHash } = await import("node:crypto");
   const dir2 = mkdtempSync(path.join(tmpdir(), "ms-"));
   writeFileSync(path.join(dir2, "summaries.json"), JSON.stringify({
-    "printables:4+printables:5": { version: SUMMARY_VERSION, fingerprint: createHash("sha256").update([fp("5"), fp("4")].join("+")).digest("hex"), createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Pair" } },
+    "printables:4+printables:5": { version: SUMMARY_VERSION, fingerprint: createHash("sha256").update([fp("5"), fp("4")].sort().join("+")).digest("hex"), createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Pair" } },
   }));
   const s2 = new Summarizer(new ModelSearch([two]), noAi, dir2);
   assert.equal((await s2.saved([{ site: "printables", id: "4" }, { site: "printables", id: "5" }])).summary.title, "Pair");
@@ -283,7 +283,68 @@ test("the summary shape is valid for strict structured output", async () => {
     if (node.enum) assert.ok(node.enum.length > 1 && new Set(node.enum).size === node.enum.length, `${at} choices`);
   })(SUMMARY_SCHEMA, "summary");
   assert.ok(objects > 8);
-  for (const key of ["verdict", "print", "build", "design", "files", "community", "copies"]) assert.ok(SUMMARY_SCHEMA.properties[key], key);
+  for (const key of ["verdict", "print", "build", "design", "community", "choosing", "variants"]) assert.ok(SUMMARY_SCHEMA.properties[key], key);
+  const variant = SUMMARY_SCHEMA.properties.variants.items.properties;
+  for (const key of ["name", "listings", "files", "profiles"]) assert.ok(variant[key], `variant.${key}`);
+  assert.ok(variant.profiles.items.properties.files, "profiles carry their own files");
+  // OpenAI's strict mode allows at most 10 levels of nesting.
+  const depth = (n) => !n || typeof n !== "object" ? 0 : n.properties ? 1 + Math.max(0, ...Object.values(n.properties).map(depth)) : n.items ? depth(n.items) : 0;
+  assert.ok(depth(SUMMARY_SCHEMA) <= 10, `nesting ${depth(SUMMARY_SCHEMA)}`);
+});
+
+test("variants join the AI's names to the real listings, files and photos", async () => {
+  const { resolveVariants, variantsForAgent } = await import("../dist/variants.js");
+  const img = (u) => ({ url: u, kind: "image" });
+  const copies = [
+    { ref: { site: "printables", id: "1" }, detail: { site: "printables", id: "1", url: "https://p/1", title: "Case", author: { name: "Ann" }, stats: {}, images: [img("p1a"), img("p1b")], videos: [] },
+      files: [{ id: "stl:10", name: "Front.stl", kind: "model" }, { id: "stl:11", name: "back.stl", kind: "model" }, { id: "gcode:12", name: "front_0.2mm_PETG.gcode", kind: "gcode" }] },
+    { ref: { site: "makerworld", id: "9" }, detail: { site: "makerworld", id: "9", url: "https://m/9", title: "Case remix", stats: {}, images: [img("m9a"), img("p1a")], videos: [] },
+      files: [
+        { id: "profile:5", name: "X2D PETG.3mf", kind: "profile", details: { printer: "X2D, 0.4 mm nozzle", printTime: "3h 13m", weightGrams: 44, plates: 2, alsoFits: ["A1, 0.4 mm nozzle"], plateList: [{ index: 1, name: "front", objects: ["front"] }, { index: 2, name: "back" }], photos: ["https://m/p5.jpg"] } },
+        { id: "profile:6", name: "A1 PLA.3mf", kind: "profile", details: {} },
+        { id: "raw:case.stl", name: "case.stl", kind: "model", unavailable: "only in profiles" },
+      ] },
+    { ref: { site: "thingiverse", id: "7" }, detail: { site: "thingiverse", id: "7", url: "https://t/7", title: "Case", stats: {}, images: [img("t7")], videos: [] }, files: [{ id: "file:1", name: "front.stl", kind: "model" }] },
+  ];
+  const summary = { variants: [
+    { name: "Original", summary: "The first one.", best_for: null, recommended: false, listings: ["printables:1", "Thingiverse:7", "nowhere:1"], details: [{ label: "Board", value: "Pi 4" }, { label: "", value: "x" }], hardware: ["2 x M3"], watch_outs: [],
+      files: [{ listing: "printables:1", name: "front.STL", purpose: "Front", needed: "required", notes: null }, { listing: "printables:1", name: "missing.stl", purpose: "?", needed: "optional", notes: null }],
+      profiles: [{ name: "MK4 PETG", listing: "printables:1", printer: "MK4", material: "PETG", layer_height: "0.2 mm", print_time: null, filament_used: null, plates: null, notes: null, files: [{ name: "front_0.2mm_PETG.gcode", purpose: "Front part" }] }] },
+    { name: "Remix", summary: "With a screen.", best_for: "OLED", recommended: true, listings: ["makerworld:9"], details: [], hardware: [], watch_outs: ["Needs AMS"], files: [],
+      profiles: [{ name: "X2D PETG", listing: "makerworld:9", printer: null, material: "PETG", layer_height: null, print_time: null, filament_used: null, plates: null, notes: null, files: [] }] },
+  ] };
+  const v = resolveVariants(summary, copies);
+  assert.equal(v.length, 2);
+  const [a, b] = v;
+  assert.deepEqual(a.listings.map((l) => `${l.site}:${l.id}`), ["printables:1", "thingiverse:7"], "unknown keys are dropped, case is ignored");
+  assert.deepEqual(a.details, [{ label: "Board", value: "Pi 4" }]);
+  assert.equal(a.files[0].file.id, "stl:10", "names match without case");
+  assert.equal(a.files[0].needed, "required");
+  assert.deepEqual(a.files.map((f) => f.file.id), ["stl:10", "stl:11", "file:1"], "files the AI left out are kept under their listing's variant");
+  assert.equal(a.profiles[0].files[0].file.id, "gcode:12");
+  assert.deepEqual(a.photos.map((p) => p.url), ["p1a", "p1b", "t7"]);
+  assert.equal(a.recommended, false);
+  assert.equal(b.recommended, true);
+  const x2d = b.profiles.find((p) => p.name === "X2D PETG");
+  assert.equal(x2d.files[0].file.id, "profile:5", "a profile with no files named gets the file named like it");
+  assert.equal(x2d.printer, "X2D, 0.4 mm nozzle", "facts the AI left empty come from the site");
+  assert.equal(x2d.print_time, "3h 13m");
+  assert.equal(x2d.plate_list.length, 2);
+  assert.ok(b.profiles.some((p) => p.files[0].file.id === "profile:6"), "a profile the AI left out is still listed");
+  assert.ok(b.files.some((f) => f.file.id === "raw:case.stl"));
+  assert.deepEqual(b.photos.map((p) => p.url), ["m9a", "p1a", "https://m/p5.jpg"]);
+
+  const agent = variantsForAgent(v);
+  assert.equal(agent[1].profiles[0].files[0].file_id, "profile:5");
+  assert.deepEqual(agent[1].profiles[0].plate_contents, ["front: front", "back"]);
+  assert.equal(agent[1].files.find((f) => f.file_id === "raw:case.stl").unavailable, "only in profiles");
+  assert.equal(agent[0].photo_count, 3);
+
+  // A listing no variant claims still shows, and with no variants at all there is nothing to show.
+  const only = resolveVariants({ variants: [{ name: "A", listings: ["printables:1"] }] }, copies);
+  assert.deepEqual(only.map((x) => x.listings[0].site), ["printables", "makerworld", "thingiverse"]);
+  assert.equal(only[0].recommended, true, "the first variant is recommended when none is");
+  assert.deepEqual(resolveVariants({}, copies), []);
 });
 
 test("the Saved list adds, keeps its order, and removes", async () => {

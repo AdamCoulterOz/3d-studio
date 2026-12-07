@@ -19,7 +19,7 @@ import type { Summarizer } from "./summary.js";
 import { keyOf, splitKey, type Matcher } from "./matcher.js";
 import type { MakerWorld } from "./sites/makerworld.js";
 import type { Thingiverse } from "./sites/thingiverse.js";
-import { SITES, SiteError, type SiteId } from "./types.js";
+import { MAX_COPIES, SITES, SiteError, type SiteId } from "./types.js";
 
 export interface WebOptions {
   /** Signs the short-lived Thingiverse sign-in state cookie. */
@@ -152,7 +152,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
 
       // Several copies of one model, as "site:id,site:id".
       const refs = () => {
-        const list = (url.searchParams.get("keys") ?? "").split(",").filter(Boolean).slice(0, 8).map(splitKey);
+        const list = (url.searchParams.get("keys") ?? "").split(",").filter(Boolean).slice(0, MAX_COPIES).map(splitKey);
         return list.length ? list : [ref()];
       };
 
@@ -182,7 +182,7 @@ export function createWebHandler(svc: ModelSearch, mw: MakerWorld, tv: Thingiver
       if (p === "/api/match/merge" && req.method === "POST") {
         if (!opts.matcher) return send(res, 404, { error: "Matching is not set up on this server." });
         const { keys } = await readJson(req);
-        const list = (Array.isArray(keys) ? keys : []).map(String).slice(0, 8).map(splitKey);
+        const list = (Array.isArray(keys) ? keys : []).map(String).slice(0, MAX_COPIES).map(splitKey);
         return send(res, 200, { group: await opts.matcher.merge(list) });
       }
       if (p === "/api/match/split" && req.method === "POST") {
