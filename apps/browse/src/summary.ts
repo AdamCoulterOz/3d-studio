@@ -171,6 +171,17 @@ export class Summarizer {
     return undefined;
   }
 
+  /**
+   * A summary saved earlier, when one still matches the listing. Never calls the AI, and
+   * reads nothing from the sites unless a saved summary exists for these copies.
+   */
+  async saved(refs: Ref[]): Promise<ModelSummaryResult | undefined> {
+    if (!refs.length) return undefined;
+    const hit = (await this.load())[cacheKey(refs)];
+    if (!hit || hit.version !== SUMMARY_VERSION) return undefined;
+    return this.cachedGroup(refs);
+  }
+
   summarize(site: SiteId, id: string, opts: { refresh?: boolean } = {}): Promise<ModelSummaryResult> {
     return this.summarizeGroup([{ site, id }], opts);
   }

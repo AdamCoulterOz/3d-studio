@@ -6,7 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { request } from "./http.js";
 import { previewUrl, sniffImageType } from "./text.js";
-import { AiError, type ChatGPT } from "./chatgpt.js";
+import { AiError } from "./chatgpt.js";
 import { parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
 import { keyOf, type Group, type Matcher } from "./matcher.js";
@@ -65,11 +65,26 @@ export interface McpOptions {
   maxInlineBytes: number;
   maxImageBytes: number;
   summarizer?: Summarizer;
-  chatgpt?: ChatGPT;
   matcher?: Matcher;
   /** The shared 3D Studio workspaces, when this server can write to them. */
   workspaces?: WorkspaceStore;
   maxWorkspaceFileBytes?: number;
+}
+
+/** How long get_model waits to check a saved summary still matches before leaving it out. */
+const SAVED_SUMMARY_BUDGET_MS = 5000;
+
+/** A summary saved earlier for these copies, if it still matches. Never makes a new one. */
+async function savedSummary(summarizer: Summarizer | undefined, refs: { site: SiteId; id: string }[]) {
+  if (!summarizer) return undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), SAVED_SUMMARY_BUDGET_MS); });
+  try {
+    const hit = await Promise.race([summarizer.saved(refs).catch(() => undefined), late]);
+    return hit ? { made_at: hit.createdAt, summary: hit.summary } : undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const copyOf = (m: { site: SiteId; id: string; url: string; title: string }) => ({ site: m.site, id: m.id, url: m.url, title: m.title });
@@ -100,7 +115,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       instructions:
         "Search Printables, MakerWorld and Thingiverse together. Start with search_models, then get_model for full details, " +
         "list_model_files for the downloadable files, list_comments for what makers said, and view_images to look at photos. " +
-        "summarize_model gives one structured summary of a model, its files and its comments. " +
+        "Read and judge the listing, photos and comments yourself; get_model also carries a saved_summary when the 3D Studio page has one for that model. " +
         "A model posted on several sites shows once, with the other copies under also_on; merge_models and split_model fix wrong or missed matches. " +
         "To bring a model's files into a 3D Studio workspace, call add_to_workspace with the workspace ID: this server saves them into " +
         "the workspace's sources/ folder itself, so no file passes through you. Respect each model's licence when suggesting what to do with it. " +
@@ -140,7 +155,10 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
     "get_model",
     {
       title: "Get model details",
-      description: "Full details of one model: description, author, licence, stats, tags, category, image and video links, remix sources and print settings.",
+      description:
+        "Full details of one model: description, author, licence, stats, tags, category, image and video links, remix sources and print settings. " +
+        "When the 3D Studio page already has a summary of this model that still matches the listing, it comes back as saved_summary (with when it was made). " +
+        "It is a helper, not evidence: still read the comments and look at the photos yourself.",
       inputSchema: modelRef,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -150,7 +168,10 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         const detail = await svc.site(ref.site).details(ref.id);
         void opts.matcher?.noteDetail(detail).catch(() => undefined);
         const g = await opts.matcher?.groupOf(ref);
-        return ok(g ? { ...detail, also_on: g.members.filter((m) => m.key !== keyOf(ref)).map(copyOf), same_because: g.why } : detail);
+        const out: Record<string, unknown> = g ? { ...detail, also_on: g.members.filter((m) => m.key !== keyOf(ref)).map(copyOf), same_because: g.why } : { ...detail };
+        const saved = await savedSummary(opts.summarizer, g ? g.members.map((m) => ({ site: m.site, id: m.id })) : [ref]);
+        if (saved) out.saved_summary = saved;
+        return ok(out);
       }),
   );
 
@@ -321,35 +342,6 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       }),
   );
 
-  if (opts.summarizer) {
-    const summarizer = opts.summarizer;
-    server.registerTool(
-      "summarize_model",
-      {
-        title: "Summarize a model",
-        description:
-          "Read a model's whole listing, files and every comment, and return one structured JSON summary: a clean title and description, " +
-          "details and print settings, what each file is for, and what the community says (overall sentiment, positives, issues with fixes, tips). " +
-          "Uses the person's ChatGPT sign-in and also looks at a few photos. When the same model is on several sites, one summary covers every copy " +
-          "(all their comments, text, files and photos) and says what differs between copies. " +
-          "Cached until a title, description or files list changes; refresh: true makes a new one. A new summary can take a minute.",
-        inputSchema: {
-          ...modelRef,
-          refresh: z.boolean().default(false).describe("Ignore the cached summary and make a new one."),
-          this_copy_only: z.boolean().default(false).describe("Summarise only this site's copy."),
-        },
-        annotations: { readOnlyHint: true, openWorldHint: true },
-      },
-      (a) =>
-        guard(async () => {
-          const ref = resolve(a);
-          const g = a.this_copy_only ? undefined : await opts.matcher?.groupOf(ref);
-          const refs = g ? [ref, ...g.members.filter((m) => m.key !== keyOf(ref)).map((m) => ({ site: m.site, id: m.id }))] : [ref];
-          return ok(await summarizer.summarizeGroup(refs, { refresh: a.refresh }));
-        }),
-    );
-  }
-
   if (opts.matcher) {
     const matcher = opts.matcher;
     const one = z.object(modelRef);
@@ -389,7 +381,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
-    () => guard(async () => ok({ web_page: opts.webUrl ?? "(not configured)", sites: await svc.statuses(), chatgpt: opts.chatgpt ? await opts.chatgpt.status() : undefined })),
+    () => guard(async () => ok({ web_page: opts.webUrl ?? "(not configured)", sites: await svc.statuses() })),
   );
 
   return server;
