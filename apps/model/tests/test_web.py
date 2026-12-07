@@ -72,6 +72,8 @@ def test_designs_and_models(engine, tmp_path):
     glb = c.get(f"/api/w/{WS}/object?name=part")
     assert glb.status_code == 200 and glb.content[:4] == b"glTF"
     assert c.get(f"/api/w/{WS}/object?name=unbuilt").status_code == 404
+    assert c.get(f"/api/w/{WS}/snap?name=part").json() == {"vertices": [], "edges": []}
+    assert c.get(f"/api/w/{WS}/snap?name=unbuilt").status_code == 404
     head = c.head(f"/api/w/{WS}/updates")
     assert head.status_code == 200 and head.headers["content-type"] == "text/event-stream"
     # No pages: apps/web draws them.

@@ -611,7 +611,8 @@ export function show(ctx) {
   paintMergeBar();
   for (const v of ["search", "model", "saved", "settings"]) $("#v-" + v).classList.toggle("hidden", v !== view);
   const wsName = WS ? state.workspaces.list?.find((w) => w.id === WS)?.name || state.open.data?.name : null;
-  $("#heroTitle").textContent = wsName ? `Find a model for ${wsName}` : "Find something to print";
+  // Inside a workspace the step bar already says this is Find, so the big heading is left out.
+  $(".hero").classList.toggle("bare", Boolean(wsName));
   let title = WS ? "Find" : "Browse";
   if (view === "model") { modelView(parts[1], parts[2]); }
   else if (view === "saved") { showSaved(); title = "Saved"; }

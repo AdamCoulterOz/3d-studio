@@ -20,6 +20,8 @@
 .hero { text-align: center; padding: 9vh 0 28px; }
 .hero h1 { font-size: clamp(28px, 4.2vw, 44px); letter-spacing: -.025em; line-height: 1.1; }
 .hero p { color: var(--soft); margin-top: 10px; }
+.hero.bare { padding-top: 12px; }
+.hero.bare h1, .hero.bare > p { display: none; }
 .recent { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 22px; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 13.5px; color: var(--soft); }
 .filters .sp { flex: 1; }
