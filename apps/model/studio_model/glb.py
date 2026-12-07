@@ -22,7 +22,7 @@ import numpy as np
 FACE = {"name": "faces", "pbrMetallicRoughness": {"baseColorFactor": [0.078, 0.270, 0.367, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.55}, "doubleSided": True}
 EDGE = {"name": "edges", "pbrMetallicRoughness": {"baseColorFactor": [0.004, 0.012, 0.016, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0},
         "extensions": {"KHR_materials_unlit": {}}}
-EDGE_WIDTH = 0.0026   # an edge bar's width, as a share of the model's diagonal: about 2 px with the model fitted to the view
+EDGE_WIDTH = 0.001   # an edge bar's width, as a share of the model's diagonal: about 1 px with the model fitted to the view
 CREASE_DEGREES = 28   # two mesh faces meeting at more than this make an edge
 MAX_SEGMENTS = 400_000   # more edge pieces than this are not drawn
 MAX_SNAP = 60_000         # nor, past this, sent to the page for measuring
