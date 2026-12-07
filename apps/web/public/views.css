@@ -75,6 +75,22 @@ button.new { font: inherit; cursor: pointer; }
 .rule { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .rule line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
 .rule-label { position: absolute; z-index: 1; transform: translate(-50%, -160%); pointer-events: none; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: var(--shadow); }
+/* Slice preview: the same full window, with the printed lines on a canvas. */
+.stage3d canvas.paths { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.stage3d canvas.paths:active { cursor: grabbing; }
+.pop.wide { width: 360px; }
+.pop [data-plate][aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.toolbar.layers { width: min(560px, 100%); align-items: center; }
+.toolbar.layers input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.showrow { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+.showrow input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; margin: 0; }
+.sw { width: 14px; height: 14px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent); }
+.fil { display: flex; align-items: center; gap: 10px; padding: 6px 0; min-width: 0; }
+.fil b { display: block; overflow-wrap: anywhere; font-size: 14px; }
+dl.set { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 12px; margin: 6px 0 0; font-size: 14px; }
+dl.set dt { color: var(--soft); overflow-wrap: anywhere; } dl.set dd { margin: 0; overflow-wrap: anywhere; }
+dl.set [hidden] { display: none; }
+.plate a.thumb { text-decoration: none; }
 .pick { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); text-decoration: none; min-width: 0; }
 .pick:hover { background: var(--sunken); }
 .pick.on { background: var(--accent-soft); }

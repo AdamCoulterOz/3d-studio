@@ -22,7 +22,7 @@ test("serves the page and its files with a content security policy", async () =>
     assert.match(page.headers.get("content-type"), /text\/html/);
     assert.match(page.headers.get("content-security-policy"), /default-src 'self'/);
     assert.match(await page.text(), /<script type="module" src="app\.js">/);
-    for (const f of ["/app.js", "/lib.js", "/state.js", "/studio.css", "/views/browse.js", "/views/design.js", "/icon.svg"]) {
+    for (const f of ["/app.js", "/lib.js", "/state.js", "/studio.css", "/views/browse.js", "/views/design.js", "/views/preview.js", "/lib/gcode.js", "/lib/gcode-worker.js", "/lib/toolpath.js", "/lib/zip.js", "/icon.svg"]) {
       const r = await fetch(s.url + f);
       assert.equal(r.status, 200, f);
     }

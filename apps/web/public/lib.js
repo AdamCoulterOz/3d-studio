@@ -89,3 +89,19 @@ export function hue(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c
 
 export const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
 export const wsFile = (id, path, view) => `workspace/api/w/${id}/file?path=${encodeURIComponent(path)}${view ? "&view=1" : ""}`;
+
+/**
+ * Makes a screen's stage fill the window between the bars: under the top bar and the step bar, or above the
+ * step bar on a phone, where it sits at the bottom. Returns a function that stops following them.
+ */
+export function fillWindow(stage) {
+  const fit = () => {
+    const top = $(".top")?.getBoundingClientRect(), steps = $(".steps"), bar = steps && !steps.hidden ? steps.getBoundingClientRect() : null;
+    const below = bar && getComputedStyle(steps).position === "fixed";
+    stage.style.top = Math.max(0, Math.round(Math.max(top ? top.bottom : 0, bar && !below ? bar.bottom : 0))) + "px";
+    stage.style.bottom = (below ? Math.round(innerHeight - bar.top) : 0) + "px";
+  };
+  fit(); addEventListener("resize", fit);
+  const sizes = new ResizeObserver(fit); for (const bar of $$(".top, .steps")) sizes.observe(bar);
+  return () => { sizes.disconnect(); removeEventListener("resize", fit); };
+}
