@@ -10,7 +10,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/3d-studio
-    REF: "eddc7061f8a0f3453d54d10b32990cdb4d4676ee"
+    REF: "d8c417eaa9904ff0c4eeafe09a814057a9941501"
     DIR: apps/web
 web:
   port: 3001
