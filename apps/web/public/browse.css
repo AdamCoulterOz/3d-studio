@@ -181,3 +181,19 @@ pre.raw { white-space: pre-wrap; font-size: 12px; background: var(--sunken); pad
   #browse .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   #browse .card .body { padding: 9px 10px 10px; }
 }
+
+/* Variants and their print profiles */
+.variant-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.variant-tabs .btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.variant-tabs .btn svg { width: 14px; height: 14px; }
+.variant .rows { margin-top: 12px; }
+.variant .files { margin-top: 8px; }
+.profile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px 14px; margin-top: 10px; }
+.profile .p-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.profile .p-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; font-size: 13.5px; }
+.profile .p-facts .k { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+.profile .files .file { background: var(--sunken); border-color: transparent; }
+.plates { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin: 8px 0; }
+.plates figure { margin: 0; font-size: 12px; }
+.plates img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--sunken); border-radius: var(--r-sm); cursor: zoom-in; display: block; }
+.plates figcaption { margin-top: 4px; overflow-wrap: anywhere; }

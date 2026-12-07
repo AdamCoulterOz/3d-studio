@@ -5,7 +5,7 @@
 // Bump SUMMARY_VERSION whenever the shape changes: summaries saved under an
 // older version are made again the next time they are asked for.
 
-export const SUMMARY_VERSION = 2;
+export const SUMMARY_VERSION = 3;
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
@@ -95,12 +95,6 @@ export const SUMMARY_SCHEMA = obj({
     tags: d(strs, "Up to ten useful tags, lower case, no duplicates."),
   }),
 
-  files: list(
-    { name: str, purpose: str, needed: pick("required", "optional", "alternative", "reference"), notes: nstr },
-    "Every file in the files lists, in order and with the exact same name, with what it is for. A file marked unavailable can't be downloaded: say so in its notes and point to what to download instead.",
-  ),
-  file_guide: d(nstr, "One or two sentences on which files to print for a normal build, when there is a choice to make. Only suggest files that can be downloaded."),
-
   community: obj({
     overall: pick("positive", "mostly_positive", "mixed", "mostly_negative", "negative", "not_enough_feedback"),
     summary: d(str, "What makers say overall, in two to four sentences."),
@@ -115,21 +109,53 @@ export const SUMMARY_SCHEMA = obj({
     { heading: nstr, body: str },
     "The designer's description, cleaned up and split into short sections in plain language. Keep the facts; drop filler, emoji and self-promotion.",
   ),
-  copies: list(
-    { site: str, url: str, notes: str },
-    "One entry per listing given, in order: what is different about that copy (files, versions, settings, extras), or that it matches the others.",
+  choosing: d(nstr, "When there is more than one variant: one or two sentences on how to pick between them. Otherwise null."),
+  variants: list(
+    {
+      name: d(str, "A short, plain name for this variant, e.g. 'Original (Pi 4, TC358743)' or 'With screw holes'. Never just a site name."),
+      summary: d(str, "One or two sentences: what this variant is and how it differs from the others."),
+      best_for: d(nstr, "Who or what this variant suits, when there is a reason to pick it."),
+      recommended: d(bool, "True for the one variant most makers should start with; false for every other."),
+      listings: d(strs, "The listing keys (as given, like 'printables:119650') this variant comes from. The same variant posted on several sites lists every one."),
+      details: list({ label: str, value: str }, "Facts specific to this variant only: boards or parts it fits, size, changes, settings. Short label and value."),
+      hardware: d(strs, "Non-printed parts this variant needs, with quantities when stated."),
+      watch_outs: d(strs, "Problems or limits that apply to this variant only."),
+      files: list(
+        { listing: d(str, "The listing key the file is on."), file_id: d(str, "The file's id exactly as listed."), name: d(str, "The file name as listed."), purpose: str, needed: pick("required", "optional", "alternative", "reference"), notes: nstr },
+        "This variant's model files (meshes, CAD, zips), with what each is for. Ready-to-print files go under profiles instead.",
+      ),
+      profiles: list(
+        {
+          name: d(str, "A short name for the profile, e.g. 'X2D, PETG, 0.2 mm'."),
+          listing: d(str, "The listing key the profile is on."),
+          printer: d(nstr, "The printer the profile is made for, when stated."),
+          material: nstr,
+          layer_height: nstr,
+          print_time: nstr,
+          filament_used: nstr,
+          plates: nint,
+          notes: d(nstr, "Anything else worth knowing about this profile, e.g. what the plates hold."),
+          files: list({ file_id: d(str, "The file's id exactly as listed."), name: d(str, "The file name as listed."), purpose: str }, "The ready-to-print files of this profile: a MakerWorld print profile 3MF, G-code, or a sliced project."),
+        },
+        "Ready-to-print profiles for this variant (MakerWorld print profiles, G-code, sliced projects).",
+      ),
+    },
+    "The distinct versions of the design, across every listing. Copies of the same thing on several sites are one variant. A listing that offers clearly different versions (e.g. sizes, boards, with or without a part) can be split into several variants. Every listing belongs to at least one variant.",
   ),
   comments_read: int,
 });
 
 export const INSTRUCTIONS = `You summarise one 3D-printable model for a maker deciding whether to print it.
-The same model is sometimes posted on more than one site. You then get every copy's listing, files and comments: treat them as one model, combine what all of them say, and use "copies" to note what differs between them.
+The same model is sometimes posted on more than one site. You then get every copy's listing, files and comments: treat them as one model, combine what all of them say, and use "variants" to show the versions and what differs between them.
 Use only the listing text, files lists, comments and photos given. Never invent settings, sizes, parts or files. Use the photos to understand what the model is and how it looks printed.
 Write in plain, simple English, in short sentences. No emoji, no marketing words.
 When something isn't stated, use null, an empty list, or the "unknown" choice. Don't guess to fill a field.
 Keep values short enough to show in a small box: "0.2 mm", "15%", "PETG", "About 3 h 20 min".
 "verdict" is your honest read for a maker: weigh the designer's claims against what makers actually report.
-For "files", cover every listed file, with its exact name, and say what each one is for (e.g. the main part, a variant size, a test piece, a print profile). A file that appears on several copies is listed once.
+Each listing has a key like "printables:119650". Use those keys exactly in "listings" and "listing".
+For "variants", sort the listings into the distinct versions of the design. Listings that are the same thing posted on several sites make one variant. Remixes that change the design (another board, extra holes, vents, a screen) are their own variants. Put the variant most makers should start with first and mark it recommended.
+Cover every listed file, with its listing key, its id exactly as listed and its name. A file several variants need (a shared base, say) goes under each of those variants. Put model files under the variant's "files", ready-to-print files (print profiles, G-code, sliced projects) under its "profiles". A file marked unavailable can't be downloaded: say so in its notes and point to what to download instead.
+The overall fields (verdict, overview, print, build, community and so on) describe the model as a whole, across every variant.
 For "community", read every comment from every copy. Group repeated points and count roughly how many comments raise each one in "mentions".
 Put real problems (failed prints, bad fit, missing parts, errors in the files) in "issues", with any fix makers suggested.
 Ignore spam, thanks-only and off-topic comments, but count them in comments_read.

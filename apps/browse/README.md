@@ -41,7 +41,7 @@ If Thingiverse still answers with a bot check, the service reports Thingiverse a
 | Tool | What it does |
 |---|---|
 | `search_models` | Searches the chosen sites. Returns summaries, a status line for each site, and a `next` cursor. |
-| `get_model` | Gets full details by `site` + `id`, or by any model page `url`. When the web page has already made a summary of the model and the listing still matches it, adds it as `saved_summary`. It never makes a new summary, so it never waits on the AI. |
+| `get_model` | Gets full details by `site` + `id`, or by any model page `url`. When the web page has already made a summary of the model and the listing still matches it, adds it as `saved_summary`, with its `variants`: the distinct versions of the design across every copy, each with its files and print profiles (file ids included). It never makes a new summary, so it never waits on the AI. |
 | `list_model_files` | Lists the downloadable files. Each has a `file_id` and `needsSignIn`. |
 | `add_to_workspace` | Saves a model's files straight into a 3D Studio workspace's `sources/` folder, recording the model, link and licence in the workspace log. Only offered when `BROWSE_WORKSPACE_ROOT` is set. The web page has the same as an "Add files to workspace" button. |
 | `get_download_link` | Gets a fresh direct HTTPS link to one file. |
@@ -103,6 +103,8 @@ Secret files and the state folder must be owned by UID 1000. Keep secret files a
 Summaries use the person's ChatGPT plan through OpenAI's "Sign in with ChatGPT" for open-source tools (a public OAuth client with PKCE, registered on first use). Its redirect must be on `127.0.0.1`, which can't reach a server, so the web page opens the sign-in in a new tab. After approving, that tab lands on an error page at `http://127.0.0.1:1455/auth/callback?…`. Paste that address into the page, and the server finishes the sign-in with the PKCE verifier it kept. The tokens are kept in the private sign-in file and renewed by the server. If no one has signed in, `OPENAI_API_KEY` is used instead.
 
 The web app asks for a model's summary when you open it. The MCP server never makes one: Claude reads the listing and comments itself, and `get_model` passes on a saved summary when there is one. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
+
+A summary sorts every copy of a model into variants (for example the original, a remix for another board, a wall-mount version). Each variant has its own details, files and print profiles, and each profile lists its own files. The AI names the listings and files; the server joins those names back to the real listings, so every file keeps its real id and each variant shows its own listings' photos. Files the AI left out still show, under the variant of their listing.
 
 ## Security notes
 

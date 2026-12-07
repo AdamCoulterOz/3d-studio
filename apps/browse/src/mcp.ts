@@ -10,7 +10,8 @@ import { AiError } from "./chatgpt.js";
 import { parseModelUrl, type ModelSearch } from "./service.js";
 import type { Summarizer } from "./summary.js";
 import { keyOf, type Group, type Matcher } from "./matcher.js";
-import { SITES, SiteError, type ModelDetail, type SiteId } from "./types.js";
+import { MAX_COPIES, SITES, SiteError, type ModelDetail, type SiteId } from "./types.js";
+import { variantsForAgent } from "./variants.js";
 import { addToWorkspace, MAX_FILES } from "./to-workspace.js";
 import { WorkspaceError, type WorkspaceStore } from "@studio/workspace-store";
 
@@ -78,7 +79,10 @@ export interface McpOptions {
 async function savedSummary(summarizer: Summarizer | undefined, refs: { site: SiteId; id: string }[], known: ModelDetail) {
   if (!summarizer) return undefined;
   const hit = await summarizer.saved(refs, known).catch(() => undefined);
-  return hit ? { made_at: hit.createdAt, summary: hit.summary } : undefined;
+  if (!hit) return undefined;
+  // The variants (with real file ids) replace the AI's raw variants list, which names files only.
+  const { variants: _raw, ...summary } = hit.summary;
+  return { made_at: hit.createdAt, summary, ...(hit.variants?.length ? { variants: variantsForAgent(hit.variants) } : {}) };
 }
 
 const copyOf = (m: { site: SiteId; id: string; url: string; title: string }) => ({ site: m.site, id: m.id, url: m.url, title: m.title });
@@ -109,7 +113,8 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       instructions:
         "Search Printables, MakerWorld and Thingiverse together. Start with search_models, then get_model for full details, " +
         "list_model_files for the downloadable files, list_comments for what makers said, and view_images to look at photos. " +
-        "Read and judge the listing, photos and comments yourself; get_model also carries a saved_summary when the 3D Studio page has one for that model. " +
+        "Read and judge the listing, photos and comments yourself; get_model also carries a saved_summary when the 3D Studio page has one for that model, " +
+        "including its variants (the distinct versions of the design across every copy) with their files and print profiles. " +
         "A model posted on several sites shows once, with the other copies under also_on; merge_models and split_model fix wrong or missed matches. " +
         "To bring a model's files into a 3D Studio workspace, call add_to_workspace with the workspace ID: this server saves them into " +
         "the workspace's sources/ folder itself, so no file passes through you. Respect each model's licence when suggesting what to do with it. " +
@@ -152,6 +157,8 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
       description:
         "Full details of one model: description, author, licence, stats, tags, category, image and video links, remix sources and print settings. " +
         "When the 3D Studio page already has a summary of this model that still matches the listing, it comes back as saved_summary (with when it was made). " +
+        "Its variants list sorts every copy of the model into the distinct versions of the design, each with its own files and print profiles; " +
+        "their file_id, site and id work with get_download_link, download_file and add_to_workspace. " +
         "It is a helper, not evidence: still read the comments and look at the photos yourself.",
       inputSchema: modelRef,
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -346,7 +353,7 @@ export function buildMcpServer(svc: ModelSearch, opts: McpOptions): McpServer {
         description:
           "Say that two or more models (on different sites, or the same site) are the same model, when search didn't spot it. " +
           "From then on they show as one result with also_on, and comments and summaries cover every copy. Saved on the server.",
-        inputSchema: { models: z.array(one).min(2).max(8).describe("Each as url, or site + id.") },
+        inputSchema: { models: z.array(one).min(2).max(MAX_COPIES).describe("Each as url, or site + id.") },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       (a) => guard(async () => ok({ group: await matcher.merge(a.models.map(resolve)) })),

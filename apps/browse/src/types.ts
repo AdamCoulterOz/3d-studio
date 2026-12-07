@@ -138,3 +138,6 @@ export class SiteError extends Error {
     super(message);
   }
 }
+
+/** The most copies of one model that are grouped, summarised or merged together. */
+export const MAX_COPIES = 16;

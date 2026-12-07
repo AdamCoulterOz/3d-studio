@@ -67,6 +67,18 @@ sign-in leaves through `/auth/thingiverse/start` and comes back to `/auth/thingi
 which sends the browser to the web app with a message for the Sign-ins screen (`/#notice=...`).
 The shapes are in [`apps/browse/src/web.ts`](../../apps/browse/src/web.ts).
 
+`POST /api/summary?keys=site:id,...` (up to 16 copies of one model) answers with the AI's `summary`
+plus `variants`: the summary's variants joined to the real listings by the server. Each variant has
+`name`, `summary`, `best_for`, `recommended`, `details` (label and value), `hardware`, `watch_outs`,
+`listings` (site, id, url, title, author), `photos` (its listings' photos, then its profiles'),
+`files` and `profiles`. A file entry is `{site, model_id, file, purpose, needed, notes}`, where `file`
+is the listing's own file (with the `id` that `/api/download` and `/api/workspace/add` take). A
+profile has `name`, `site`, `model_id`, the printer, material, layer height, print time, filament
+and plates, `also_fits` and `plate_list` (MakerWorld plates: number, name, picture, objects), and its
+own `files`. Every listing and file shows up in some variant, even ones the AI left out. The
+summary's shape is in [`apps/browse/src/summary-schema.ts`](../../apps/browse/src/summary-schema.ts)
+and the join in [`apps/browse/src/variants.ts`](../../apps/browse/src/variants.ts).
+
 ## Model (`/model`)
 
 | Call | What it does |
