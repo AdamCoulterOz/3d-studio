@@ -34,16 +34,47 @@ button.new { font: inherit; cursor: pointer; }
 .dropzone { position: fixed; inset: 0; z-index: 45; background: color-mix(in srgb, var(--accent) 22%, transparent); backdrop-filter: blur(3px); display: grid; place-items: center; font-weight: 600; font-size: 18px; text-align: center; pointer-events: none; }
 .dropzone svg.i { width: 34px; height: 34px; }
 
-/* Design */
-.design { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.stage3d { position: relative; height: min(68vh, 720px); min-height: 340px; border-radius: var(--r); background: var(--stage); border: 1px solid var(--line); overflow: hidden; }
-.stage3d model-viewer { width: 100%; height: 100%; background: transparent; --poster-color: transparent; --progress-bar-color: var(--accent); }
-.stage3d .tools { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
-.stage3d .tools .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.stage3d .dims { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
-.stage3d .dims .chip { background: var(--surface); box-shadow: var(--shadow); }
+/* Design: the 3D view fills the window under the bars (design.js sets top and bottom); everything else floats on it. */
+.stage3d { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 5; background: var(--stage); overflow: hidden; }
+.stage3d model-viewer { width: 100%; height: 100%; background: transparent; --poster-color: transparent; --progress-bar-color: var(--accent); --min-hotspot-opacity: 1; }
+.stage3d.measuring model-viewer { cursor: crosshair; }
 .stage3d .empty { position: absolute; inset: 0; display: grid; place-items: center; }
-.designs { padding: 8px; }
+.float { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 8px; pointer-events: none; max-height: calc(100% - 24px); }
+.float > * { pointer-events: auto; }
+.float.tl { left: max(12px, env(safe-area-inset-left)); top: 12px; align-items: flex-start; max-width: calc(50% - 16px); }
+.float.tr { right: max(12px, env(safe-area-inset-right)); top: 12px; align-items: flex-end; max-width: calc(50% - 16px); }
+.float.bc { left: 12px; right: 12px; bottom: 12px; align-items: center; }
+.fbtns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.fbtn { box-shadow: var(--shadow); padding: 8px 12px; max-width: 100%; min-width: 0; font-weight: 600; }
+.fbtn .name { overflow: hidden; text-overflow: ellipsis; }
+.fbtn .n { font-size: 12px; background: var(--sunken); color: var(--soft); border-radius: 999px; padding: 0 7px; }
+.fbtn svg.i { flex: none; }
+.fbtn[aria-expanded="true"] { border-color: var(--accent); }
+.fbtn.good { color: var(--good); } .fbtn.bad { color: var(--bad); }
+.pop { width: 300px; max-width: calc(100vw - 24px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.float.tr .pop { align-self: flex-end; }
+.pop.designs { padding: 6px; }
+.readout { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; pointer-events: none; }
+.readout .chip { background: var(--surface); box-shadow: var(--shadow); color: var(--text); font-variant-numeric: tabular-nums; }
+.readout .chip.accent { background: var(--accent); color: var(--on-accent); }
+.toolbar { display: flex; gap: 6px; padding: 6px; max-width: 100%; overflow-x: auto; scrollbar-width: none; border-radius: 999px; background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.toolbar::-webkit-scrollbar { display: none; }
+.toolbar .btn { flex: none; }
+.toolbar .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.toolbar .seg { display: flex; flex: none; }
+.toolbar .seg .btn { border-radius: 0; margin-left: -1px; padding: 5px 9px; }
+.toolbar .seg .btn:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+.toolbar .seg .btn:last-child { border-radius: 0 999px 999px 0; }
+.toolbar .seg .btn[aria-pressed="true"] { position: relative; }
+/* Measuring: a dot on each picked point (the viewer keeps them on the model), a line and a length between them. */
+.stage3d .dot { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; }
+.stage3d .dot[hidden] { display: none; }
+.stage3d .dot.hover { background: #fff; border-color: var(--accent); }
+.stage3d .dot[data-kind="corner"] { border-radius: 2px; }
+.stage3d .dot[data-kind="face"] { width: 9px; height: 9px; }
+.rule { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.rule line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; }
+.rule-label { position: absolute; z-index: 1; transform: translate(-50%, -160%); pointer-events: none; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: var(--shadow); }
 .pick { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); text-decoration: none; min-width: 0; }
 .pick:hover { background: var(--sunken); }
 .pick.on { background: var(--accent-soft); }
@@ -55,7 +86,7 @@ button.new { font: inherit; cursor: pointer; }
 .problems { margin: 8px 0 0; padding-left: 18px; color: var(--bad); font-size: 14px; display: grid; gap: 4px; }
 .renders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .renders img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 7px; background: var(--stage); cursor: zoom-in; display: block; }
-.dl { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 100%; }
+.dl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 /* The heading keeps a readable width; download buttons drop below it instead of squeezing it. */
 .head .grow { min-width: min(100%, 300px); }
 
@@ -81,14 +112,10 @@ button.new { font: inherit; cursor: pointer; }
 
 @media (max-width: 1100px) {
   .pipe { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .design { grid-template-columns: minmax(0, 1fr) 280px; }
-  .design .designs { grid-column: 1 / -1; display: flex; gap: 6px; overflow-x: auto; }
-  .design .designs .label { display: none; }
-  .design .designs .pick { flex: none; max-width: 240px; }
 }
 @media (max-width: 640px) {
-  .pipe, .design, .plates, .printers { grid-template-columns: minmax(0, 1fr); }
-  .stage3d { height: 52vh; }
+  .pipe, .plates, .printers { grid-template-columns: minmax(0, 1fr); }
+  .fbtn { padding: 7px 10px; font-size: 14px; }
   .plate { grid-template-columns: 96px minmax(0, 1fr); }
   .log time { width: 84px; }
 }

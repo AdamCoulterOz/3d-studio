@@ -78,7 +78,7 @@ export function showOverview(el, id) {
     const none = (text) => `<p class="muted small" style="margin-top:8px">${text}</p>`;
 
     el.innerHTML = `
-      <div class="head"><div class="grow"><h1>${esc(w.name)}</h1>${w.notes ? `<p>${esc(w.notes)}</p>` : ""}</div>
+      <div class="head"><div class="grow"></div>
         <label class="btn" title="Add files from your computer">${icon("up")}Add files<input type="file" id="pick" multiple hidden></label><button class="btn ghost" id="rename">Rename</button></div>
       <div class="card nextup"><div class="ico">${icon(n.icon)}</div><div class="grow"><b>${esc(n.title)}</b><div class="small soft">${esc(n.text)}</div></div>
         <a class="btn primary" href="${link(n.go[1])}">${esc(n.go[0])} ${icon("arrow")}</a></div>

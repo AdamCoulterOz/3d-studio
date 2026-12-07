@@ -10,7 +10,7 @@ export function showSlice(el, id) {
   const paint = () => {
     if (state.open.id !== id) return;
     const w = state.open.data;
-    const head = `<div class="head"><div class="grow"><h1>Slice</h1><p>Plates sliced for your printer and filament, ready to print.</p></div></div>`;
+    const head = "";
     if (!w) { el.innerHTML = head + (state.open.error ? `<div class="empty"><p class="error">${esc(state.open.error)}</p></div>` : `<div class="grid plates">${'<div class="sk" style="height:180px"></div>'.repeat(2)}</div>`); return; }
     document.title = `Slice · ${w.name} · 3D Studio`;
     if (!w.plates.length) {

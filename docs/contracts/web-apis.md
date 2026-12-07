@@ -68,7 +68,8 @@ The shapes are in [`apps/browse/src/web.ts`](../../apps/browse/src/web.ts).
 | Call | What it does |
 |---|---|
 | `GET /api/w/<id>/designs` | The workspace's designs: name, parameters, sizes, checks, renders, when built. |
-| `GET /api/w/<id>/object?name=` | A design's GLB for the 3D view. |
+| `GET /api/w/<id>/object?name=` | A design's GLB for the 3D view, in millimetres with Y up (CAD Z): faces in one tone or in the part's own colour, edges as thin bars under the material named `edges`. A mesh design gets its sharp creases as edges. |
+| `GET /api/w/<id>/snap?name=` | What a measurement can snap to, in the GLB's coordinates: `vertices` as `[x, y, z]` and `edges` as straight pieces `[x1, y1, z1, x2, y2, z2]`. Both are empty for a model too big to send. |
 | `GET /api/w/<id>/updates` | An event stream (`text/event-stream`): one event each time a design is built. The page reconnects by itself. |
 
 ## Print (`/print`)

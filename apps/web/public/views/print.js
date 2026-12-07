@@ -52,7 +52,7 @@ export function showPrint(el, id) {
   const paint = () => {
     const w = state.open.id === id ? state.open.data : null;
     document.title = `Print · ${w?.name || "Workspace"} · 3D Studio`;
-    const head = `<div class="head"><div class="grow"><h1>Print</h1><p>This job's prints. Nothing is sent to a printer until you say it is ready.</p></div><a class="btn" href="#/printers">All printers</a></div>`;
+    const head = `<div class="head"><div class="grow"></div><a class="btn" href="#/printers">All printers</a></div>`;
     if (state.print.available === false) { el.innerHTML = head + offline(); return; }
     if (state.print.available == null) { el.innerHTML = head + (state.print.error ? `<div class="empty"><p class="error">${esc(state.print.error)}</p></div>` : '<div class="sk" style="height:220px"></div>'); return; }
     const busy = state.print.printers.filter((p) => p.job?.workspace === id), mine = state.print.queue.filter((q) => q.workspace === id);
