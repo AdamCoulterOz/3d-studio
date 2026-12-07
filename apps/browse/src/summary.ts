@@ -56,6 +56,14 @@ function groupFingerprint(copies: { detail: ModelDetail; files: ModelFile[] }[])
   return createHash("sha256").update(copies.map((c) => fingerprint(c.detail, c.files)).join("+")).digest("hex");
 }
 
+/** Whether the copies, in some order, give this fingerprint (copies are saved in the order they were viewed). */
+function anyOrderMatches(copies: { detail: ModelDetail; files: ModelFile[] }[], fp: string): boolean {
+  if (copies.length === 1) return groupFingerprint(copies) === fp;
+  const each = copies.map((c) => fingerprint(c.detail, c.files));
+  const orders = (xs: string[]): string[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
+  return orders(each).some((o) => createHash("sha256").update(o.join("+")).digest("hex") === fp);
+}
+
 function commentLines(list: Comment[], depth = 0): string[] {
   const out: string[] = [];
   for (const c of list) {
@@ -165,10 +173,27 @@ export class Summarizer {
 
   async cachedGroup(refs: Ref[]): Promise<ModelSummaryResult | undefined> {
     const copies = await Promise.all(refs.map((r) => this.read(r)));
-    const fp = groupFingerprint(copies);
     const hit = (await this.load())[cacheKey(refs)];
-    if (hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fp) return this.result(refs, true, hit);
+    if (hit && hit.version === SUMMARY_VERSION && anyOrderMatches(copies, hit.fingerprint)) return this.result(refs, true, hit);
     return undefined;
+  }
+
+  /**
+   * A summary saved earlier, when one still matches the listing. Never calls the AI, and
+   * reads nothing from the sites unless a saved summary exists for these copies. `known`
+   * is a listing the caller already read, so it is not read again. The copies can come
+   * in any order: a summary saved while looking at one copy matches from every copy.
+   */
+  async saved(refs: Ref[], known?: ModelDetail): Promise<ModelSummaryResult | undefined> {
+    if (!refs.length) return undefined;
+    const hit = (await this.load())[cacheKey(refs)];
+    if (!hit || hit.version !== SUMMARY_VERSION) return undefined;
+    const copies = await Promise.all(refs.map(async (r) => {
+      if (!known || known.site !== r.site || known.id !== r.id) return this.read(r);
+      const files = await this.svc.site(r.site).files(r.id).catch(() => [] as ModelFile[]);
+      return { ref: r, detail: known, files };
+    }));
+    return anyOrderMatches(copies, hit.fingerprint) ? this.result(refs, true, hit) : undefined;
   }
 
   summarize(site: SiteId, id: string, opts: { refresh?: boolean } = {}): Promise<ModelSummaryResult> {
@@ -216,7 +241,7 @@ export class Summarizer {
     const fp = groupFingerprint(copies);
     const key = cacheKey(refs);
     const hit = (await this.load())[key];
-    if (!refresh && hit && hit.version === SUMMARY_VERSION && hit.fingerprint === fp) return this.result(refs, true, hit);
+    if (!refresh && hit && hit.version === SUMMARY_VERSION && anyOrderMatches(copies, hit.fingerprint)) return this.result(refs, true, hit);
 
     const perCopy = Math.ceil(MAX_COMMENTS / copies.length);
     const comments = await Promise.all(copies.map((c) => this.allComments(c.ref, perCopy)));

@@ -81,7 +81,6 @@ const mcpOptions = {
   maxInlineBytes: Number(env.MODEL_SEARCH_MAX_INLINE_BYTES ?? 25 * 1024 * 1024),
   maxImageBytes: Number(env.MODEL_SEARCH_MAX_IMAGE_BYTES ?? 4 * 1024 * 1024),
   summarizer,
-  chatgpt,
   matcher,
 };
 

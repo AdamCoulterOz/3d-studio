@@ -41,15 +41,14 @@ If Thingiverse still answers with a bot check, the service reports Thingiverse a
 | Tool | What it does |
 |---|---|
 | `search_models` | Searches the chosen sites. Returns summaries, a status line for each site, and a `next` cursor. |
-| `get_model` | Gets full details by `site` + `id`, or by any model page `url`. |
+| `get_model` | Gets full details by `site` + `id`, or by any model page `url`. When the web page has already made a summary of the model and the listing still matches it, adds it as `saved_summary`. It never makes a new summary, so it never waits on the AI. |
 | `list_model_files` | Lists the downloadable files. Each has a `file_id` and `needsSignIn`. |
 | `add_to_workspace` | Saves a model's files straight into a 3D Studio workspace's `sources/` folder, recording the model, link and licence in the workspace log. Only offered when `BROWSE_WORKSPACE_ROOT` is set. The web page has the same as an "Add files to workspace" button. |
 | `get_download_link` | Gets a fresh direct HTTPS link to one file. |
 | `download_file` | Downloads a file through the server and returns it inline (25 MB cap by default), with its SHA-256. |
 | `list_comments` | Lists comments and replies, one page at a time. |
 | `view_images` | Returns pictures as images, using each CDN's resize so they stay small. Also lists the video links. |
-| `summarize_model` | Reads a model's listing, files, photos and every comment (across every copy of the same model), and returns one structured JSON summary: a verdict, an overview, a fixed set of print, build and design attributes, what each file is for, what the community says (positives, issues with fixes, tips, questions) and things to know before printing. The shape is in `src/summary-schema.ts`. Cached until the title, description or files list changes. |
-| `site_status` | Shows which sites are signed in (and ChatGPT), the last error for each, and the address of the Sign-ins screen. |
+| `site_status` | Shows which sites are signed in, the last error for each, and the address of the Sign-ins screen. |
 
 ## Running it
 
@@ -103,7 +102,7 @@ Secret files and the state folder must be owned by UID 1000. Keep secret files a
 
 Summaries use the person's ChatGPT plan through OpenAI's "Sign in with ChatGPT" for open-source tools (a public OAuth client with PKCE, registered on first use). Its redirect must be on `127.0.0.1`, which can't reach a server, so the web page opens the sign-in in a new tab. After approving, that tab lands on an error page at `http://127.0.0.1:1455/auth/callback?…`. Paste that address into the page, and the server finishes the sign-in with the PKCE verifier it kept. The tokens are kept in the private sign-in file and renewed by the server. If no one has signed in, `OPENAI_API_KEY` is used instead.
 
-The web app asks for a model's summary when you open it. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
+The web app asks for a model's summary when you open it. The MCP server never makes one: Claude reads the listing and comments itself, and `get_model` passes on a saved summary when there is one. Summaries are saved in `summaries.json` in the state folder and reused until the model's title, description or files list changes.
 
 ## Security notes
 

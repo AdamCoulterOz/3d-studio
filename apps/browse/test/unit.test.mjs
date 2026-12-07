@@ -206,6 +206,43 @@ test("summary cache follows title, description and files only", async () => {
   assert.equal((await s.cached("printables", "1")).cached, true);
 });
 
+test("a saved summary is handed back without the AI, and nothing is read when none is saved", async () => {
+  const { Summarizer, SUMMARY_VERSION } = await import("../dist/summary.js");
+  const { fingerprint } = await import("../dist/summary.js");
+  const files = [{ id: "a", name: "a.stl", size: 1 }];
+  let reads = 0;
+  const adapter = {
+    ...fakeAdapter("printables"),
+    async details(id) { reads++; return { site: "printables", id, url: "", title: "Box", description: "A box", stats: {}, images: [], videos: [] }; },
+    async files() { return files; },
+    async comments() { throw new Error("comments are never read for a saved summary"); },
+  };
+  const noAi = { bearer: async () => { throw new Error("the AI is never called for a saved summary"); } };
+  const dir = mkdtempSync(path.join(tmpdir(), "ms-"));
+  writeFileSync(path.join(dir, "summaries.json"), JSON.stringify({
+    "printables:1": { version: SUMMARY_VERSION, fingerprint: fingerprint({ title: "Box", description: "A box" }, files), createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Box" } },
+    "printables:3": { version: SUMMARY_VERSION, fingerprint: "stale", createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Old" } },
+  }));
+  const s = new Summarizer(new ModelSearch([adapter]), noAi, dir);
+  assert.equal((await s.saved([{ site: "printables", id: "1" }])).summary.title, "Box");
+  assert.equal(await s.saved([{ site: "printables", id: "3" }]), undefined, "a summary of an older listing is left out");
+  reads = 0;
+  assert.equal(await s.saved([{ site: "printables", id: "2" }]), undefined);
+  assert.equal(reads, 0, "no saved summary means no site reads");
+
+  // A summary saved while looking at one copy matches from the other copy too.
+  const two = { ...adapter, async details(id) { return { site: "printables", id, url: "", title: `Box ${id}`, description: "A box", stats: {}, images: [], videos: [] }; } };
+  const fp = (id) => fingerprint({ title: `Box ${id}`, description: "A box" }, files);
+  const { createHash } = await import("node:crypto");
+  const dir2 = mkdtempSync(path.join(tmpdir(), "ms-"));
+  writeFileSync(path.join(dir2, "summaries.json"), JSON.stringify({
+    "printables:4+printables:5": { version: SUMMARY_VERSION, fingerprint: createHash("sha256").update([fp("5"), fp("4")].join("+")).digest("hex"), createdAt: "2026-12-03T00:00:00Z", model: "m", summary: { title: "Pair" } },
+  }));
+  const s2 = new Summarizer(new ModelSearch([two]), noAi, dir2);
+  assert.equal((await s2.saved([{ site: "printables", id: "4" }, { site: "printables", id: "5" }])).summary.title, "Pair");
+  assert.equal((await s2.saved([{ site: "printables", id: "5" }, { site: "printables", id: "4" }])).summary.title, "Pair");
+});
+
 test("model ids are read from both /models reply shapes", async () => {
   const { modelIds } = await import("../dist/summary.js");
   assert.deepEqual(modelIds({ models: [{ slug: "gpt-6.2-sol", visibility: "list" }, { slug: "hidden-one", visibility: "hide" }, { slug: "gpt-6.1-sol" }] }), ["gpt-6.2-sol", "gpt-6.1-sol"]);
