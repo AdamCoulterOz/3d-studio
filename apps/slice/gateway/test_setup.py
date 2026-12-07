@@ -107,6 +107,14 @@ class PlanTests(unittest.TestCase):
                              (lambda s: s.update(nozzles=[]),'names no nozzles')]:
             setup=x2d_setup(); change(setup)
             with self.assertRaisesRegex(SetupError,words): setup_plan.plan(setup,self.index)
+    def test_a_one_nozzle_printer_gets_its_nozzle_material_whatever_its_variants_are_called(self):
+        extruders=[{'extruder':1,'material':'stainless_steel'}]
+        # The slicer names no variants, names them without an extruder number, or lists several for the one extruder.
+        self.assertEqual(setup_plan.nozzle_type_value('undefine',None,extruders),'stainless_steel')
+        self.assertEqual(setup_plan.nozzle_type_value('undefine,undefine',['Direct Drive Standard','Direct Drive High Flow'],extruders),'stainless_steel,stainless_steel')
+        # Two nozzles with nothing to tell their variants apart are still left alone.
+        two=[{'extruder':1,'material':'hardened_steel'},{'extruder':2,'material':'hardened_steel'}]
+        self.assertIsNone(setup_plan.nozzle_type_value('undefine,undefine',None,two))
     def test_a_one_nozzle_printer_needs_no_nozzle_map(self):
         setup={'printer':'A1','model':'a1','build_plate':'textured_pei','nozzles':[{'nozzle':'main','diameter_mm':0.4,'material':'stainless_steel','flow':'standard'}],
                'sources':[{'source':'external','feeds':['main'],'state':'ready','reel':reel('PLA','PLA Matte','GFA01','#FFFFFF')}]}
@@ -541,12 +549,24 @@ class OpenTests(unittest.TestCase):
         router.print_app=FakePrint(self.a1_setup())
         result,text=self.set_setup(router,'A1')
         self.assertIsNone(text); self.assertEqual(result['outside_bed'],[3,700])
-    def test_set_setup_needs_a_setup_and_an_open_workspace(self):
+    def test_set_setup_needs_an_open_workspace(self):
         router=self.router(FakePrint(x2d_setup()))
-        _,text=self.set_setup(router,'X2D'); self.assertIn('no setup yet',text)
+        _,text=self.set_setup(router,'X2D'); self.assertIn('not open',text)
         self.open(router,{'setup':'X2D'})
         self.w.close(self.w.slot(WS))
         _,text=self.set_setup(router,'X2D'); self.assertIn('not open',text)
+    def test_a_workspace_opened_without_a_setup_can_be_given_one(self):
+        # Opened before setups existed: the project's own filaments are matched to the setup's by what they are.
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'printer_model':'x2d'})
+        self.assertIsNone(self.w.stored_setup(WS))
+        again,_=self.open(router,{'setup':'X2D'}); self.assertIn('slice_set_setup',again['note'])
+        self.objects=[{'index':0,'name':'Body','filament':1}]
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text); self.assertEqual(self.w.stored_setup(WS)['printer'],'X2D')
+        pla=[f['filament'] for f in result['filaments'] if f['material']=='PLA']
+        self.assertEqual([(entry['was'],entry['used_by']) for entry in result['reassigned']],[(1,['object 0'])])
+        self.assertIn(result['reassigned'][0]['now'],pla)
+        self.assertNotIn(('preset_select',{'type':'printer','name':'Bambu Lab X2D 0.4 nozzle'}),self.sent)
     def test_opening_without_a_setup_still_works(self):
         result,_=self.open(self.router(None),{'printer_model':'a1'})
         self.assertEqual(self.backend.printer,('Bambu Lab A1','0.4')); self.assertNotIn('setup',result)

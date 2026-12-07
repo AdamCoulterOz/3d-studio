@@ -138,12 +138,15 @@ def plan(setup, index, numbers=None):
 def nozzle_type_value(current, variants, extruders):
     """The printer's nozzle_type setting with each extruder's known material written into all of that extruder's variants."""
     values=[v.strip() for v in str(current).split(',')]
-    if not isinstance(variants,list) or len(variants)!=len(values): return None
     by={e['extruder']:e['material'] for e in extruders if e['material']}
+    # A one-nozzle printer has one extruder whatever its variants are called, or when the slicer names none.
+    single=len(extruders)==1
+    if single and (not isinstance(variants,list) or len(variants)!=len(values)): variants=[None]*len(values)
+    if not isinstance(variants,list) or len(variants)!=len(values): return None
     changed=False
     for position,label in enumerate(variants):
         found=re.match(r'extruder (\d+)',str(label))
-        number=int(found.group(1)) if found else (1 if len(values)==1 else None)
+        number=int(found.group(1)) if found else (1 if single or len(values)==1 else None)
         if number in by and values[position]!=by[number]: values[position]=by[number]; changed=True
     return ','.join(values) if changed else None
 

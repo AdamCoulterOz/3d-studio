@@ -106,6 +106,10 @@ Print's `printer_setup` answers three questions with this shape:
   `outside_bed` and `move_notes` in place of `changed_filaments` and `unused_filaments`. A move that
   stops part way keeps its record and is finished by the same call. The same holds for a project
   opened from a file made for another machine.
+- Slice: a workspace that was opened without a setup (by `printer_model` and `nozzle`, or before setups
+  existed) takes one with `slice_set_setup`. Its project's own filaments are matched to the setup's by
+  material, product and colour, as in a move, and every object, part and support is put on the match.
+- Slice: a one-nozzle printer's `nozzle_type` is set from the setup whatever the slicer calls its variants.
 - Slice: `slice_recipes` lists recipes; `slice_recipe {workspace, recipe, options}` sets the group of
   process settings a recipe stands for (`apps/slice/gateway/recipes.py`). It refuses when the
   project's materials do not suit the recipe. A setting the project already changed to another value is
