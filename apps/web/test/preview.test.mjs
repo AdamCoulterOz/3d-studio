@@ -81,6 +81,23 @@ G1 X0 Y0
   assert.equal(kindCounts(r.buffer, r.count)[KINDS.indexOf("Prime tower")], 1);
 });
 
+test("a two-nozzle printer's filament change names the hotend too", () => {
+  const r = parse(bytes(`M83
+; CHANGE_LAYER
+; Z_HEIGHT: 0.2
+; FEATURE: Outer wall
+T1 H0
+G1 X10 Y0 E.4
+T3 H1 ; the other nozzle
+G1 X20 Y0 E.4
+T1000 H1
+SYNC T25
+G1 X30 Y0 E.4
+`));
+  assert.deepEqual(lines(r).map((l) => l.tool), [1, 3, 3]);
+  assert.deepEqual(r.tools, [1, 3]);
+});
+
 test("OrcaSlicer's comments, absolute extrusion and arcs", () => {
   const r = parse(bytes(`G90
 M82
