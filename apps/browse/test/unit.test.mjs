@@ -308,7 +308,7 @@ test("variants join the AI's names to the real listings, files and photos", asyn
   ];
   const summary = { variants: [
     { name: "Original", summary: "The first one.", best_for: null, recommended: false, listings: ["printables:1", "Thingiverse:7", "nowhere:1"], details: [{ label: "Board", value: "Pi 4" }, { label: "", value: "x" }], hardware: ["2 x M3"], watch_outs: [],
-      files: [{ listing: "printables:1", name: "front.STL", purpose: "Front", needed: "required", notes: null }, { listing: "printables:1", name: "missing.stl", purpose: "?", needed: "optional", notes: null }],
+      files: [{ listing: "printables:1", file_id: "", name: "front.STL", purpose: "Front", needed: "required", notes: null }, { listing: "printables:1", file_id: "nope", name: "missing.stl", purpose: "?", needed: "optional", notes: null }],
       profiles: [{ name: "MK4 PETG", listing: "printables:1", printer: "MK4", material: "PETG", layer_height: "0.2 mm", print_time: null, filament_used: null, plates: null, notes: null, files: [{ name: "front_0.2mm_PETG.gcode", purpose: "Front part" }] }] },
     { name: "Remix", summary: "With a screen.", best_for: "OLED", recommended: true, listings: ["makerworld:9"], details: [], hardware: [], watch_outs: ["Needs AMS"], files: [],
       profiles: [{ name: "X2D PETG", listing: "makerworld:9", printer: null, material: "PETG", layer_height: null, print_time: null, filament_used: null, plates: null, notes: null, files: [] }] },
@@ -345,6 +345,16 @@ test("variants join the AI's names to the real listings, files and photos", asyn
   assert.deepEqual(only.map((x) => x.listings[0].site), ["printables", "makerworld", "thingiverse"]);
   assert.equal(only[0].recommended, true, "the first variant is recommended when none is");
   assert.deepEqual(resolveVariants({}, copies), []);
+
+  // Files are found by id first (two files can share a name), and a shared file can sit in several variants.
+  const twins = [{ ref: { site: "printables", id: "2" }, detail: { site: "printables", id: "2", url: "u", title: "Box", stats: {}, images: [], videos: [] },
+    files: [{ id: "stl:1", name: "base.stl", kind: "model", note: "Small" }, { id: "stl:2", name: "base.stl", kind: "model", note: "Large" }, { id: "stl:3", name: "lid.stl", kind: "model" }] }];
+  const [small, large] = resolveVariants({ variants: [
+    { name: "Small", listings: ["printables:2"], files: [{ listing: "printables:2", file_id: "stl:1", name: "base.stl" }, { listing: "printables:2", file_id: "stl:3", name: "lid.stl" }] },
+    { name: "Large", listings: ["printables:2"], files: [{ listing: "printables:2", file_id: "stl:2", name: "base.stl" }, { listing: "printables:2", file_id: "stl:3", name: "lid.stl" }] },
+  ] }, twins);
+  assert.deepEqual(small.files.map((f) => f.file.id), ["stl:1", "stl:3"]);
+  assert.deepEqual(large.files.map((f) => f.file.id), ["stl:2", "stl:3"]);
 });
 
 test("the Saved list adds, keeps its order, and removes", async () => {

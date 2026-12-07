@@ -121,7 +121,7 @@ export const SUMMARY_SCHEMA = obj({
       hardware: d(strs, "Non-printed parts this variant needs, with quantities when stated."),
       watch_outs: d(strs, "Problems or limits that apply to this variant only."),
       files: list(
-        { listing: d(str, "The listing key the file is on."), name: d(str, "The exact file name as listed."), purpose: str, needed: pick("required", "optional", "alternative", "reference"), notes: nstr },
+        { listing: d(str, "The listing key the file is on."), file_id: d(str, "The file's id exactly as listed."), name: d(str, "The file name as listed."), purpose: str, needed: pick("required", "optional", "alternative", "reference"), notes: nstr },
         "This variant's model files (meshes, CAD, zips), with what each is for. Ready-to-print files go under profiles instead.",
       ),
       profiles: list(
@@ -135,7 +135,7 @@ export const SUMMARY_SCHEMA = obj({
           filament_used: nstr,
           plates: nint,
           notes: d(nstr, "Anything else worth knowing about this profile, e.g. what the plates hold."),
-          files: list({ name: d(str, "The exact file name as listed."), purpose: str }, "The ready-to-print files of this profile: a MakerWorld print profile 3MF, G-code, or a sliced project."),
+          files: list({ file_id: d(str, "The file's id exactly as listed."), name: d(str, "The file name as listed."), purpose: str }, "The ready-to-print files of this profile: a MakerWorld print profile 3MF, G-code, or a sliced project."),
         },
         "Ready-to-print profiles for this variant (MakerWorld print profiles, G-code, sliced projects).",
       ),
@@ -154,7 +154,7 @@ Keep values short enough to show in a small box: "0.2 mm", "15%", "PETG", "About
 "verdict" is your honest read for a maker: weigh the designer's claims against what makers actually report.
 Each listing has a key like "printables:119650". Use those keys exactly in "listings" and "listing".
 For "variants", sort the listings into the distinct versions of the design. Listings that are the same thing posted on several sites make one variant. Remixes that change the design (another board, extra holes, vents, a screen) are their own variants. Put the variant most makers should start with first and mark it recommended.
-Cover every listed file once, with its exact name and listing key: model files under the variant's "files", ready-to-print files (print profiles, G-code, sliced projects) under its "profiles". A file marked unavailable can't be downloaded: say so in its notes and point to what to download instead.
+Cover every listed file, with its listing key, its id exactly as listed and its name. A file several variants need (a shared base, say) goes under each of those variants. Put model files under the variant's "files", ready-to-print files (print profiles, G-code, sliced projects) under its "profiles". A file marked unavailable can't be downloaded: say so in its notes and point to what to download instead.
 The overall fields (verdict, overview, print, build, community and so on) describe the model as a whole, across every variant.
 For "community", read every comment from every copy. Group repeated points and count roughly how many comments raise each one in "mentions".
 Put real problems (failed prints, bad fit, missing parts, errors in the files) in "issues", with any fix makers suggested.

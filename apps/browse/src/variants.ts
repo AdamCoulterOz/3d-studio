@@ -65,7 +65,10 @@ const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is st
 const obj = (x: unknown): Record<string, any> => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, any>) : {});
 
 /** Find a listed file by the name the AI gave: exact, then case-insensitive, then without the extension. */
-function findFile(files: ModelFile[], name: unknown): ModelFile | undefined {
+function findFile(files: ModelFile[], name: unknown, id?: unknown): ModelFile | undefined {
+  // The id is exact: two files can share a name in different folders.
+  const byId = typeof id === "string" && id ? files.find((f) => f.id === id) : undefined;
+  if (byId) return byId;
   const want = norm(name);
   if (!want) return undefined;
   const bare = (s: string) => s.replace(/\.[a-z0-9]{1,6}$/i, "");
@@ -94,7 +97,7 @@ export function resolveVariants(summary: Record<string, unknown> | undefined, co
     const files: VariantFile[] = [];
     for (const f of Array.isArray(v.files) ? v.files.map(obj) : []) {
       const c = lookup(f.listing) ?? (listings.length === 1 ? listings[0] : undefined);
-      const file = c && findFile(c.files, f.name);
+      const file = c && findFile(c.files, f.name, f.file_id);
       if (!c || !file || files.some((x) => x.file.id === file.id && x.site === c.ref.site && x.model_id === c.ref.id)) continue;
       if (!listings.includes(c)) listings.push(c);
       files.push(fileOf(c, file, { purpose: f.purpose || undefined, needed: f.needed || undefined, notes: f.notes ?? null }));
@@ -105,7 +108,7 @@ export function resolveVariants(summary: Record<string, unknown> | undefined, co
       if (!c) continue;
       const pf: VariantFile[] = [];
       for (const f of Array.isArray(p.files) ? p.files.map(obj) : []) {
-        const file = findFile(c.files, f.name);
+        const file = findFile(c.files, f.name, f.file_id);
         if (file && !pf.some((x) => x.file.id === file.id)) pf.push(fileOf(c, file, { purpose: f.purpose || undefined }));
       }
       // A profile whose files the AI left out gets the file named like it.

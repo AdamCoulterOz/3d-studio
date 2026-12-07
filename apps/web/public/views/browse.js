@@ -527,8 +527,10 @@ function variantBatches(state) {
   const v = state.variants?.[state.variant];
   if (!v) return null;
   const by = new Map();
-  for (const x of [...v.files, ...v.profiles.flatMap((p) => p.files)]) {
-    if (x.file.unavailable || x.file.kind === "pack") continue;
+  const all = [...v.files, ...v.profiles.flatMap((p) => p.files)].filter((x) => !x.file.unavailable);
+  // Zip packs only when there is nothing else to add, as the listing's own default does.
+  const singles = all.filter((x) => x.file.kind !== "pack");
+  for (const x of singles.length ? singles : all) {
     const k = x.site + ":" + x.model_id;
     if (!by.has(k)) by.set(k, { site: x.site, id: x.model_id, files: [] });
     by.get(k).files.push(x.file.id);

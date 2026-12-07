@@ -268,7 +268,7 @@ export class Summarizer {
         print_settings: detail.printSettings,
         extra: detail.extra,
       };
-      const fileList = files.map((f) => ({ name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: forAi(f.details), ...(f.unavailable ? { unavailable: f.unavailable } : {}) }));
+      const fileList = files.map((f) => ({ id: f.id, name: f.name, kind: f.kind, format: f.format, size: f.size, note: f.note, details: forAi(f.details), ...(f.unavailable ? { unavailable: f.unavailable } : {}) }));
       const label = many ? `COPY ${i + 1} OF ${copies.length} (${ref.site}) ` : "";
       return `${label}LISTING KEY: ${ref.site}:${ref.id}\n\n${label}LISTING:\n${JSON.stringify(listing, null, 1)}\n\n${label}DESCRIPTION:\n${detail.description ?? "(none)"}\n\n${label}FILES:\n${JSON.stringify(fileList, null, 1)}\n\n`;
     });
