@@ -116,8 +116,8 @@ export function parser() {
         const d = text.charCodeAt(at + 1) - 48, after = text.charCodeAt(at + 2);
         const single = !(after >= 48 && after <= 57);
         if (single && d >= 0 && d <= 3) {
-          const stop = text.indexOf(";", at);
-          move(d, text.slice(at + 2, stop >= 0 && stop < end ? stop : end));
+          const line = text.slice(at + 2, end), stop = line.indexOf(";");
+          move(d, stop < 0 ? line : line.slice(0, stop));
         } else if (!single && d === 9) {
           const code = (after - 48) + 90;
           if (code === 90) { absolute = true; absoluteE = true; } else if (code === 91) { absolute = false; absoluteE = false; }

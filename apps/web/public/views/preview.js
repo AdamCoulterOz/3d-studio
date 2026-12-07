@@ -151,21 +151,24 @@ export function showPreview(el, id, path) {
 
   // ---------- reading the file ----------
   const parseLines = (bytes) => new Promise((ok, no) => {
+    worker?.terminate();   // a plate picked while another is still being read replaces it
     worker = new Worker(new URL("../lib/gcode-worker.js", import.meta.url), { type: "module" });
     worker.onmessage = (e) => e.data.ok ? ok(e.data) : no(new Error(e.data.message));
     worker.onerror = () => no(new Error("The plate's print moves couldn't be read."));
     const copy = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer;
     worker.postMessage(copy, [copy]);
   });
+  let opening = 0;
   const openPlate = async (number) => {
+    const mine = ++opening, current = () => alive && mine === opening;   // only the latest pick is shown
     plateNo = number;
     const zipped = file.zip?.get(`Metadata/plate_${number}.gcode`);
     say("Reading the print moves…");
     const bytes = zipped ? await read(file.buffer, zipped) : new Uint8Array(file.buffer);
-    if (!alive) return;
-    const parsed = await parseLines(bytes);
+    if (!current()) return;
+    const parsed = await parseLines(bytes).catch((e) => { if (current()) throw e; });
+    if (!current()) return;
     worker?.terminate(); worker = null;
-    if (!alive) return;
     if (!parsed.count || !parsed.layers.length) return fail("This plate has no print moves this page can read.");
     data = parsed; info = file.plates.find((p) => p.index === number) || (file.plates.length === 1 ? file.plates[0] : null);
     view ??= start($("#pCanvas", el));
@@ -174,7 +177,7 @@ export function showPreview(el, id, path) {
     if (width > 0 && depth > 0) view.bed(width, depth);
     view.lines(data.buffer, data.count);
     view.colours({ tools: Array.from({ length: 32 }, (_, t) => toolColour(t)), kinds: KIND_COLOURS });
-    view.frame(data.box, data.layers[data.layers.length - 1].z);
+    view.frame(data.box, Math.max(...data.layers.map((layer) => layer.z)));   // printed object by object, the last layer is not the highest
     top = data.layers.length; off = new Set(); offTools = new Set();
     $("#pLayer", el).max = data.layers.length;
     $("#pEmpty", el).hidden = true; for (const sel of ["#pBar", "#pShowBtn", "#pSetBtn"]) $(sel, el).hidden = false;
