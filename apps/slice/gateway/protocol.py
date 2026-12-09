@@ -374,8 +374,9 @@ class Router:
                     names=sorted((o.get('index'),o.get('name')) for o in self._all_objects(generation,request,headers,'slice_set_setup') if isinstance(o.get('index'),int))
                     if names!=sorted((o.get('object'),o.get('name')) for o in (record.get('usage') or {}).get('all') or []):
                         self.workspace.clear_move(studio); record=None
-                if not moving and record is None and stored is not None:
-                    # The same machine: a source that is still loaded keeps its filament number.
+                if not switching and record is None and stored is not None:
+                    # The same printer preset (a change of the right nozzle's size alone included): a source that is
+                    # still loaded keeps its filament number.
                     try: planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
                     except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
                 if (switching or stored is None) and record is None:

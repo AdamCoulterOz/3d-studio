@@ -413,6 +413,19 @@ class OpenTests(unittest.TestCase):
         self.assertNotIn('preset_select',[n for n,a in self.sent if a.get('type')=='printer'])
         self.assertEqual(self.machine,('Bambu Lab X2D','0.6,0.6'))
         self.assertNotIn('moved',result)
+    def test_a_change_of_the_right_nozzles_size_alone_keeps_every_filament_number(self):
+        router=self.router(FakePrint(self.mixed_setup(0.4,0.6))); self.open(router,{'setup':'X2D'})
+        first,_=self.set_setup(router,'X2D'); loaded=[f['source'] for f in first['filaments']]
+        emptied=self.mixed_setup(0.4,0.6); next(source for source in emptied['sources'] if source['source']==loaded[0])['reel']=None
+        router.print_app=FakePrint(emptied); before,_=self.set_setup(router,'X2D')
+        numbers=[(f['filament'],f['source']) for f in before['filaments']]
+        self.assertEqual(numbers[0][0],2)
+        right=x2d_setup(); next(source for source in right['sources'] if source['source']==loaded[0])['reel']=None
+        router.print_app=FakePrint(right); self.sent.clear()
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text)
+        self.assertEqual([(f['filament'],f['source']) for f in result['filaments']],numbers)
+        self.assertEqual(self.machine,('Bambu Lab X2D','0.4,0.4'))
     def test_emptying_a_source_keeps_every_other_filament_number(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
         first,_=self.set_setup(router,'X2D'); loaded=[f['source'] for f in first['filaments']]
