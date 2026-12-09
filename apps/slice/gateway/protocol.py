@@ -267,7 +267,7 @@ class Router:
         # A setup that stopped part way is finished on the slicer as it stands: still running, or from its checkpoint.
         if running: result={'workspace':studio}
         elif self.workspace.has_checkpoint(studio): result=self.workspace.open_studio(studio)
-        else: result=self.workspace.open_studio(studio,model,planned['machine'][1])
+        else: result=self.workspace.open_studio(studio,model,planned['base_nozzle'])
         self.workspace.mark_setup_pending(studio,planned['machine'])
         generation=self.workspace.authorize(slot)
         try:
@@ -361,28 +361,32 @@ class Router:
                 # A move to another printer that stopped part way left a record of what the objects printed with.
                 record=self.workspace.stored_move(studio)
                 moving=(model,size)!=tuple(planned['machine'])
+                # Another printer preset: another machine, or another size on the first extruder. A change of the second
+                # extruder's size alone is a setting on the same preset, which keeps the project's filaments.
+                switching=(model,setup_plan.base_size(size))!=(planned['machine'][0],planned['base_nozzle'])
                 # A record is only good while the project is on the machine that move switched it to, where its objects have
                 # lost their filaments. On any other machine (the one it started from, or another project opened since)
                 # the project itself is read afresh.
-                if record is not None and [model,size]!=record.get('to'):
+                if record is not None and [model,setup_plan.base_size(size)]!=record.get('to'):
                     self.workspace.clear_move(studio); record=None
                 if record is not None:
                     # The same machine is not yet the same project: one opened since has other objects, and the record is not its.
                     names=sorted((o.get('index'),o.get('name')) for o in self._all_objects(generation,request,headers,'slice_set_setup') if isinstance(o.get('index'),int))
                     if names!=sorted((o.get('object'),o.get('name')) for o in (record.get('usage') or {}).get('all') or []):
                         self.workspace.clear_move(studio); record=None
-                if not moving and record is None and stored is not None:
-                    # The same machine: a source that is still loaded keeps its filament number.
+                if not switching and record is None and stored is not None:
+                    # The same printer preset (a change of the right nozzle's size alone included): a source that is
+                    # still loaded keeps its filament number.
                     try: planned=setup_plan.plan(setup,self.filaments,{f['source']:f['filament'] for f in before['filaments']})
                     except setup_plan.SetupError as exc: raise WorkspaceError(str(exc)) from exc
-                if (moving or stored is None) and record is None:
+                if (switching or stored is None) and record is None:
                     # Another printer or nozzle size: the slicer drops the project's filaments when its printer changes, so what
                     # every object prints with is written down first and put back on the new setup's filaments after. A project
                     # that never had a setup is treated the same way: its own filaments are matched to the setup's by what they are.
                     rows=self._project_filaments(generation,request,headers)
-                    record={'from':[model,size],'to':list(planned['machine']),'old':setup_plan.identities(rows,before['filaments']),'usage':self._filament_usage(generation,request,headers)}
+                    record={'from':[model,size],'to':[planned['machine'][0],planned['base_nozzle']],'old':setup_plan.identities(rows,before['filaments']),'usage':self._filament_usage(generation,request,headers)}
                     self.workspace.store_move(studio,record)
-                if moving:
+                if switching:
                     try:
                         switched=self._native_call(generation,request,headers,'preset_select',{'type':'printer','name':planned['printer_preset']},
                                                    answers={'Transfer or discard changes':['Transfer','Discard']})
@@ -395,10 +399,15 @@ class Router:
                         self.workspace.clear_move(studio)
                         raise
                     model_now,size_now,item=self._project_machine(generation,request,headers)
-                    if (model_now,size_now)!=tuple(planned['machine']):
+                    if (model_now,setup_plan.base_size(size_now))!=(planned['machine'][0],planned['base_nozzle']):
                         raise WorkspaceError(f'the slicer has not finished switching to {planned["printer_preset"]} (it is on {model_now or "an unknown printer"}); read app_state')
                 project=self._project_filaments(generation,request,headers)
+                planned['write_sizes']=moving
                 for name,arguments in setup_plan.steps(planned,item,max(1,len(project))): self._native_call(generation,request,headers,name,arguments)
+                if moving:
+                    model_now,size_now,_=self._project_machine(generation,request,headers)
+                    if (model_now,size_now)!=tuple(planned['machine']):
+                        raise WorkspaceError(f'the slicer did not take the planned nozzle sizes ({planned["machine"][1]} mm; it has {size_now or "unknown"} mm); read settings_get nozzle_diameter')
                 if record is not None: moved=self._carry_over(generation,request,headers,record,planned)
             except WorkspaceError as exc:
                 raise WorkspaceError(f'{exc}. The change is not finished: once that is sorted out, call slice_set_setup with the same setup again.') from exc
@@ -421,9 +430,9 @@ class Router:
         items={i.get('key'):i for i in read.get('items') or [] if isinstance(i,dict)}
         model=str((items.get('printer_model') or {}).get('value') or '')
         value=(items.get('nozzle_diameter') or {}).get('value')
-        # Every nozzle counts: a setup is planned with one size on all of them, so a project with any other size is another machine.
-        sizes=sorted({str(part).strip() for part in (value if isinstance(value,list) else str(value or '').split(','))})
-        return model,'/'.join(sizes),items.get('nozzle_type')
+        # Every nozzle counts, in extruder order: one size when all have it, else each one's, like 0.6/0.4.
+        sizes=[str(part).strip() for part in (value if isinstance(value,list) else str(value or '').split(','))]
+        return model,setup_plan.machine_size(sizes),items.get('nozzle_type')
     def _all_objects(self, generation, request, headers, what):
         """Every object of the project with its detail, read page by page."""
         rows=[]; offset=0

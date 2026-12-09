@@ -34,6 +34,25 @@ const WORDS: Record<string, string> = { stainless_steel: "stainless steel", hard
   standard: "standard flow", high_flow: "high flow", hybrid: "hybrid flow", tpu_high_flow: "TPU high flow", e3d_high_flow: "E3D high flow", extra_high_flow: "extra high flow" };
 const word = (value: string | undefined) => value ? WORDS[value] ?? value : "unknown";
 
+/**
+ * The nozzles a plate is checked on. When the inspection names the nozzles the plate prints with
+ * (printedNozzleIndices, with every nozzle listed in the printer's order), only those count: a nozzle
+ * the plate never prints with may hold any hotend. Otherwise every nozzle the file lists counts.
+ */
+export function printedNozzles(inspection: Record<string, any>): { nozzle_diameters: number[]; nozzle_types: string[] | null; nozzle_flows: string[] | null; used_nozzles: number[] | null } {
+  const diameters = Array.isArray(inspection.nozzleDiameters) ? inspection.nozzleDiameters.map(Number) : [];
+  const types = Array.isArray(inspection.nozzleTypes) ? inspection.nozzleTypes.map(String) : null;
+  const flows = Array.isArray(inspection.nozzleFlows) ? inspection.nozzleFlows.map(String) : null;
+  const printed = Array.isArray(inspection.printedNozzleIndices) ? inspection.printedNozzleIndices.map(Number) : null;
+  const whole = (values: unknown[] | null) => values === null || values.length === diameters.length;
+  if (printed?.length && new Set(printed).size === printed.length && printed.every(id => Number.isInteger(id) && id >= 0 && id < diameters.length) && whole(types) && whole(flows)) {
+    const pick = <T>(values: T[] | null) => values === null ? null : printed.map(id => values[id]);
+    return { nozzle_diameters: pick(diameters)!, nozzle_types: pick(types), nozzle_flows: pick(flows), used_nozzles: printed };
+  }
+  return { nozzle_diameters: diameters, nozzle_types: types, nozzle_flows: flows,
+    used_nozzles: Array.isArray(inspection.usedNozzleIndices) ? inspection.usedNozzleIndices.map(Number) : null };
+}
+
 /** The nozzles a plate declares, by the printer's own numbers, with the size, material and flow the file wants there. */
 function declaredNozzles(plate: PlateInspection, nozzleCount: number): Array<{ id: number; diameter_mm: number; material?: string; flow?: string }> {
   // One declared nozzle on a two-nozzle printer stands for both, as the printer's own check takes it.

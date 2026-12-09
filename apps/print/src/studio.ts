@@ -27,6 +27,7 @@ import { readPrinter } from "./drying/reading.js";
 import { DryingError, DryingStore } from "./drying/store.js";
 import { DRYING_COMMAND_EVENT, DRYING_EVENT, dryingTools, handleDryingTool, isDryingTool } from "./drying/tools.js";
 import { trayFeeds } from "./setup/model.js";
+import { printedNozzles } from "./setup/validate.js";
 import { SetupError, handlePrinterSetup, isSetupTool, setupTools } from "./setup/tools.js";
 import { matchFilamentLibrary } from "bambu-printer-mcp/dist/filament-library.js";
 import { STUDIO_ANNOTATIONS } from "./annotations.js";
@@ -288,12 +289,10 @@ export class Studio implements ServerExtension {
         const receipt = await this.server.readTool("inspect_print_file", { file_path: filePath, bambu_model: model, plate_index: plateIndex });
         const inspection = receipt.inspection ?? {};
         const seconds = receipt.sliced?.estimate?.seconds, grams = receipt.sliced?.estimate?.grams;
-        return { sha256: String(inspection.sha256 ?? receipt.artifact?.sha256 ?? ""), nozzle_diameters: Array.isArray(inspection.nozzleDiameters) ? inspection.nozzleDiameters.map(Number) : [],
+        return { sha256: String(inspection.sha256 ?? receipt.artifact?.sha256 ?? ""),
           materials: Array.isArray(inspection.materials) ? inspection.materials.map(String) : [], bed_type: typeof inspection.bedType === "string" ? inspection.bedType : null,
           filament_nozzles: Array.isArray(inspection.filamentNozzleIndices) ? inspection.filamentNozzleIndices.map(Number) : null,
-          nozzle_types: Array.isArray(inspection.nozzleTypes) ? inspection.nozzleTypes.map(String) : null,
-          nozzle_flows: Array.isArray(inspection.nozzleFlows) ? inspection.nozzleFlows.map(String) : null,
-          used_nozzles: Array.isArray(inspection.usedNozzleIndices) ? inspection.usedNozzleIndices.map(Number) : null,
+          ...printedNozzles(inspection),
           minutes: typeof seconds === "number" ? Math.round(seconds / 60) : null, grams: typeof grams === "number" ? Math.round(grams * 10) / 10 : null };
       },
       filaments: async (filePath, plateIndex) => (await analyze3MFAmsRequirements(filePath, plateIndex)).filaments.map(filament => ({
