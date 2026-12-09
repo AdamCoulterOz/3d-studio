@@ -100,10 +100,28 @@ class PlanTests(unittest.TestCase):
         planned=setup_plan.plan(setup,self.index)
         self.assertEqual(planned['printer_preset'],'Bambu Lab X2D 0.6 nozzle')
         self.assertEqual([f['preset'] for f in planned['filaments']],['Bambu PLA Matte @BBL X2D 0.6 nozzle'])
+    def test_nozzles_of_different_sizes_slice_on_the_first_extruders_preset_with_each_size_written(self):
+        setup=x2d_setup()
+        left=next(n for n in setup['nozzles'] if n['nozzle']=='left'); left.update(diameter_mm=0.6)
+        planned=setup_plan.plan(setup,self.index)
+        self.assertEqual(planned['printer_preset'],'Bambu Lab X2D 0.6 nozzle')
+        self.assertEqual(planned['machine'],('Bambu Lab X2D','0.6/0.4'))
+        self.assertEqual(planned['base_nozzle'],'0.6')
+        calls=setup_plan.steps(planned)
+        printer=next(arguments['values'] for name,arguments in calls if name=='settings_set' and arguments.get('type')=='printer')
+        self.assertEqual(printer['nozzle_diameter'],'0.6,0.4')
+        # The other way round: the left (first extruder) names the preset.
+        for n in setup['nozzles']: n['diameter_mm']=0.6 if n['nozzle']=='right' else 0.4
+        planned=setup_plan.plan(setup,self.index)
+        self.assertEqual((planned['printer_preset'],planned['machine'][1]),('Bambu Lab X2D 0.4 nozzle','0.4/0.6'))
+    def test_machine_sizes_read_one_size_or_each_extruders(self):
+        self.assertEqual(setup_plan.machine_size(['0.4','0.4']),'0.4')
+        self.assertEqual(setup_plan.machine_size(['0.6','0.4']),'0.6/0.4')
+        self.assertEqual(setup_plan.base_size('0.6/0.4'),'0.6')
+        self.assertEqual(setup_plan.base_size('0.4'),'0.4')
     def test_setups_the_slicer_cannot_take_are_refused_in_plain_words(self):
         for change,words in [(lambda s: s.update(model='ender3'),'no machine'),
                              (lambda s: s['nozzles'][0].update(diameter_mm='unknown'),'size in the setup is unknown'),
-                             (lambda s: s['nozzles'][1].update(diameter_mm=0.6),'two nozzle sizes'),
                              (lambda s: s.update(nozzles=[]),'names no nozzles')]:
             setup=x2d_setup(); change(setup)
             with self.assertRaisesRegex(SetupError,words): setup_plan.plan(setup,self.index)
@@ -197,6 +215,8 @@ class OpenTests(unittest.TestCase):
             return 200,json.dumps({'result':{'content':[{'type':'text','text':json.dumps({'status':'running','job':'j9'})}]}}).encode()
         if call['name']=='app_wait' and self.pending_switch:
             name=self.pending_switch; self.pending_switch=None; self.machine=(name.rsplit(' ',2)[0],name.rsplit(' ',2)[1]); self.rows[:]=[{'filament_slot':1,'mixed':False,'preset':'Default filament','type':'PLA'}]
+        if call['name']=='settings_set' and args.get('type')=='printer' and 'nozzle_diameter' in args.get('values',{}):
+            self.machine=(self.machine[0],args['values']['nozzle_diameter'])
         if call['name']=='preset_select' and args.get('type')=='printer':
             # As the slicer does: another printer drops the project's filaments to one of its own, and may ask about unsaved changes.
             self.machine=(args['name'].rsplit(' ',2)[0],','.join([args['name'].rsplit(' ',2)[1]]*(2 if 'X2D' in args['name'] else 1)))
@@ -366,6 +386,33 @@ class OpenTests(unittest.TestCase):
         self.assertEqual(result['changed_filaments'],[1,2]); self.assertEqual(result['unused_filaments'],[])
         self.assertNotIn('filament_add',[name for name,_ in self.sent]); self.assertEqual(len(self.rows),3)
         self.assertIn(('project_set_settings',{'values':{'curr_bed_type':'Engineering Plate'}}),self.sent)
+    def mixed_setup(self, left=0.6, right=0.4):
+        setup=x2d_setup()
+        for n in setup['nozzles']: n['diameter_mm']=left if n['nozzle']=='left' else right
+        return setup
+    def test_a_new_workspace_opens_on_nozzles_of_different_sizes(self):
+        result,text=self.open(self.router(FakePrint(self.mixed_setup())),{'setup':'X2D'})
+        self.assertIsNone(text)
+        self.assertEqual(self.backend.printer,('Bambu Lab X2D','0.6'))
+        printer=next(a['values'] for n,a in self.sent if n=='settings_set' and a.get('type')=='printer')
+        self.assertEqual(printer['nozzle_diameter'],'0.6,0.4')
+        self.assertTrue(result['setup_applied'])
+    def test_a_workspace_moves_to_and_from_nozzles_of_different_sizes(self):
+        router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
+        # 0.4 on both -> left 0.6: the first extruder's size changes, so the 0.6 preset is picked and the right is set to 0.4.
+        router.print_app=FakePrint(self.mixed_setup()); self.sent.clear()
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text)
+        self.assertIn(('preset_select',{'type':'printer','name':'Bambu Lab X2D 0.6 nozzle'}),[(n,{k:v for k,v in a.items() if k in ('type','name')}) for n,a in self.sent])
+        self.assertEqual(self.machine,('Bambu Lab X2D','0.6,0.4'))
+        self.assertEqual(result['moved']['to'],{'machine':'Bambu Lab X2D','nozzle_mm':'0.6/0.4'})
+        # left 0.6, right 0.4 -> 0.6 on both: the same preset, so only the sizes are written and the filaments stay.
+        router.print_app=FakePrint(self.mixed_setup(0.6,0.6)); self.sent.clear()
+        result,text=self.set_setup(router,'X2D')
+        self.assertIsNone(text)
+        self.assertNotIn('preset_select',[n for n,a in self.sent if a.get('type')=='printer'])
+        self.assertEqual(self.machine,('Bambu Lab X2D','0.6,0.6'))
+        self.assertNotIn('moved',result)
     def test_emptying_a_source_keeps_every_other_filament_number(self):
         router=self.router(FakePrint(x2d_setup())); self.open(router,{'setup':'X2D'})
         first,_=self.set_setup(router,'X2D'); loaded=[f['source'] for f in first['filaments']]

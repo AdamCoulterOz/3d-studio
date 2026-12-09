@@ -76,6 +76,15 @@ def _nozzle_text(value):
     text=f'{value:g}' if isinstance(value,(int,float)) and not isinstance(value,bool) else str(value)
     return text if text in NOZZLES else None
 
+def machine_size(sizes):
+    """The nozzle part of a machine: one size when every extruder has it, else each extruder's in order, like 0.6/0.4."""
+    sizes=[str(size).strip() for size in sizes]
+    return sizes[0] if len(set(sizes))==1 else '/'.join(sizes)
+
+def base_size(size):
+    """The first extruder's size from a machine's nozzle part: the size its printer preset is named for."""
+    return str(size or '').split('/')[0]
+
 def plan(setup, index, numbers=None):
     """What to do in the slicer for this setup. Raises SetupError when the slicer cannot be put on it.
     `numbers` is {source: filament number} from the setup the project is on now: a source that is still loaded keeps
@@ -90,8 +99,8 @@ def plan(setup, index, numbers=None):
     if len(nozzles)>2 or len({EXTRUDERS[n['nozzle']] for n in nozzles})!=len(nozzles): raise SetupError('the setup names a nozzle twice')
     sizes=[_nozzle_text(n.get('diameter_mm')) for n in nozzles]
     if None in sizes: raise SetupError('a nozzle size in the setup is unknown; say which size is fitted, or plan one with printer_setup change')
-    if len(set(sizes))>1:
-        raise SetupError(f'the slicer cannot yet slice for two nozzle sizes at once ({", ".join(sizes)} mm); plan both nozzles at one size')
+    # Nozzles of different sizes slice on the first extruder's preset with each extruder's own diameter written in
+    # (nozzle_diameter 0.6,0.4 on the 0.6 nozzle preset), as OrcaSlicer's X2D support does.
     printer_preset=f'{ORCA_MODELS[model]} {sizes[0]} nozzle'
     notes=[]
     bed=BUILD_PLATES.get(setup.get('build_plate'))
@@ -132,7 +141,7 @@ def plan(setup, index, numbers=None):
             filament['filament']=free; taken.add(free)
     filaments.sort(key=lambda f: f['filament'])
     if not filaments: notes.append('No reel in the setup could be loaded as a filament, so the slicer keeps its default filament.')
-    return {'machine':(ORCA_MODELS[model],sizes[0]),'printer_preset':printer_preset,'build_plate':bed,'extruders':extruders,
+    return {'machine':(ORCA_MODELS[model],machine_size(sizes)),'base_nozzle':sizes[0],'nozzle_sizes':sizes,'printer_preset':printer_preset,'build_plate':bed,'extruders':extruders,
             'filaments':filaments,'skipped':skipped,'notes':notes}
 
 def nozzle_type_value(current, variants, extruders):
@@ -159,6 +168,10 @@ def steps(planned, nozzle_type=None, have=1):
     if isinstance(nozzle_type,dict):
         value=nozzle_type_value(nozzle_type.get('value',''),(nozzle_type.get('meta') or {}).get('variants'),planned['extruders'])
         if value: printer['nozzle_type']=value
+    # Each extruder's own size, when they differ, or when the caller says the project on this preset has other sizes
+    # (write_sizes: going from 0.6/0.4 back to 0.6 on the same preset).
+    sizes=planned.get('nozzle_sizes') or []
+    if len(sizes)>1 and (len(set(sizes))>1 or planned.get('write_sizes')): printer['nozzle_diameter']=','.join(sizes)
     flows=[e['flow'] for e in planned['extruders']]
     if all(flows): printer['nozzle_volume_type']=','.join(flows)
     if printer: calls.append(('settings_set',{'type':'printer','values':printer}))

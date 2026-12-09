@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { QueueTools } from "../dist/queue/tools.js";
-import { feedReasons, plateDifferences, plateNozzles, plateReasons } from "../dist/setup/validate.js";
+import { feedReasons, plateDifferences, plateNozzles, plateReasons, printedNozzles } from "../dist/setup/validate.js";
 
 const equipment = { hotends_mm: [0.4, 0.4, 0.2, 0.6], installed_hotends_mm: [0.4, 0.4], plates: ["textured_plate", "engineering_plate"], installed_plate: "textured_plate", accessories: [] };
 const fitted = [{ index: 0, diameter: 0.4, type: "hardenedsteel", flow: "standard" }, { index: 1, diameter: 0.4, type: "hardenedsteel", flow: "standard" }];
@@ -26,6 +26,24 @@ test("each reason names the field, the file's value and the setup's value", () =
     { field: "nozzles.material", file: "undefine", setup: "hardened_steel" },
   ]);
   assert.deepEqual(plateReasons("X2D", "x2d", plate({ nozzle_types: ["hardened_steel", "hardened_steel"], nozzle_flows: ["Standard", "Standard"] }), { equipment, fitted }), []);
+});
+
+test("only the nozzles a plate prints with are checked for size and ownership", () => {
+  // Sliced with 0.6 on both nozzles but printing only from the left (1); one 0.6 hotend is owned.
+  const inspection = { nozzleDiameters: [0.6, 0.6], nozzleTypes: ["hardened_steel", "hardened_steel"], nozzleFlows: ["standard", "standard"], printedNozzleIndices: [1] };
+  const leftOnly = { ...plate(), ...printedNozzles(inspection) };
+  assert.deepEqual(leftOnly.nozzle_diameters, [0.6]); assert.deepEqual(leftOnly.used_nozzles, [1]);
+  assert.deepEqual(plateReasons("X2D", "x2d", leftOnly, { equipment, fitted }), []);
+  assert.deepEqual(plateNozzles("x2d", leftOnly), [{ nozzle: "left", diameter_mm: 0.6, material: "hardened_steel", flow: "standard" }]);
+  assert.deepEqual(plateDifferences("x2d", leftOnly, { fitted }), [{ field: "nozzles.diameter_mm", nozzle: "left", current: 0.4, needed: 0.6 }]);
+  // Both nozzles printed: both need their own 0.6 hotend.
+  const both = { ...plate(), ...printedNozzles({ ...inspection, printedNozzleIndices: [0, 1] }) };
+  assert.equal(plateReasons("X2D", "x2d", both, { equipment, fitted })[0].field, "nozzles.diameter_mm");
+  // Left 0.6 TPU, right 0.4 support: the 0.6 owned and the 0.4s are enough.
+  const mixed = { ...plate(), ...printedNozzles({ nozzleDiameters: [0.4, 0.6], printedNozzleIndices: [0, 1] }) };
+  assert.deepEqual(plateReasons("X2D", "x2d", mixed, { equipment, fitted }), []);
+  // No list, or a malformed one: every nozzle counts.
+  for (const printedNozzleIndices of [undefined, [2], [1, 1]]) assert.deepEqual(printedNozzles({ ...inspection, printedNozzleIndices }).nozzle_diameters, [0.6, 0.6]);
 });
 
 test("a filament bound to a nozzle nothing feeds is refused", () => {

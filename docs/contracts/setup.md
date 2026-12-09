@@ -62,6 +62,9 @@ Print's `printer_setup` answers three questions with this shape:
 - Slice: `slice_set_setup {workspace, setup}` moves an open workspace to another setup of the same
   machine (build plate, nozzle material and flow, loaded reels) and replaces the kept setup. Slice
   reads the machine the project is on now; another printer model or nozzle size is a move (below).
+  The two nozzles may have different sizes: Slice uses the left (first extruder) size's printer preset
+  and writes each nozzle's own size (`nozzle_diameter 0.6,0.4`). A change of the right nozzle's size
+  alone keeps the preset and the project's filaments.
   `changed_filaments` are the filament numbers whose product, colour, reel, source or nozzle is now
   different; `unused_filaments` are numbers the new setup no longer loads, which stay in the project.
 - Slice: `slice_assign` names a filament by its number or by its `source`, using the kept setup, and
