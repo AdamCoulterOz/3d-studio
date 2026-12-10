@@ -14,7 +14,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@studio/workspace-store": "file:../../packages/workspace-store",
-    "bambu-printer-mcp": "https://codeload.github.com/AdamCoulterOz/bambu-printer-mcp/tar.gz/e4ba3399522c66d643858bceb745f1b1e3228ecf"
+    "bambu-printer-mcp": "https://codeload.github.com/AdamCoulterOz/bambu-printer-mcp/tar.gz/af9e89310c6dcee285625d0230cd6720b51f04d9"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
