@@ -36,7 +36,8 @@ Home Lab's lab-app platform and share one `workspaces` folder. How they fit toge
 - **lab-app** on ZimaOS runs every app and signs callers in. Home Lab owns lab-app, Caddy, sign-in,
   DNS and the router; we only send app records. MCPs are at `https://mcp.adamcoulter.au/<app>`.
 - **Home Assistant** runs in its own container on ZimaOS, not on lab-app.
-- **Printers**: an X2D (the default) and an A1, both on the Bambu account and in cloud mode.
+- **Printers**: an X2D (the default) and an A1, both on the Bambu account and in cloud mode. Home Lab
+  keeps their LAN address reservations on the router.
 
 ## Rules
 

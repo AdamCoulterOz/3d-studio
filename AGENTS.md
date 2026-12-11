@@ -29,8 +29,9 @@ Start with [README.md](README.md) and [docs/architecture.md](docs/architecture.m
 
 - Follow [docs/runbooks/deploy.md](docs/runbooks/deploy.md). Every apply to lab-app needs Adam's OK
   first, each time.
-- Keep the X2D in cloud mode, never LAN-only. Prepare and send prints as separate steps, and check the
-  bed is clear before sending.
+- Keep the X2D in cloud mode, never LAN-only or developer mode. Print sends signed commands, so it
+  doesn't need either, and cloud mode keeps Bambu cloud, Bambu Studio and Bambu Handy working. Prepare
+  and send prints as separate steps, and check the bed is clear before sending.
 
 ## Pull requests
 
